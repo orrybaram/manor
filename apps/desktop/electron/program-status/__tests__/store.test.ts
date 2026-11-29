@@ -39,7 +39,7 @@ describe("ProgramStatusStore", () => {
     const { s, published } = store();
     s.update("p1", [rec({ state: "done" }), rec({ id: "w", state: "working", seq: 2 }), rec({ id: "e", state: "error", seq: 3 })]);
     s.markSeen("p1");
-    expect(published.at(-1)?.records.map((r) => r.id)).toEqual(["w"]);
+    expect(published[published.length - 1]?.records.map((r) => r.id)).toEqual(["w"]);
     // The same done, still held by the daemon, stays hidden.
     s.update("p1", [rec({ state: "done" }), rec({ id: "w", state: "working", seq: 2 })]);
     expect(s.all()[0].records.map((r) => r.id)).toEqual(["w"]);
@@ -52,10 +52,10 @@ describe("ProgramStatusStore", () => {
     const { s, published } = store();
     s.update("p1", [rec({ state: "working" })]);
     s.update("p1", []);
-    expect(published.at(-1)).toEqual({ paneId: "p1", records: [] });
+    expect(published[published.length - 1]).toEqual({ paneId: "p1", records: [] });
     s.update("p2", [rec({ state: "done" })]);
     s.forget("p2");
-    expect(published.at(-1)).toEqual({ paneId: "p2", records: [] });
+    expect(published[published.length - 1]).toEqual({ paneId: "p2", records: [] });
     expect(s.all()).toEqual([]);
   });
 });

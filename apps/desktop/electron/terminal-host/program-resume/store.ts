@@ -160,8 +160,9 @@ export class ResumeStore {
     this.panes.set(paneId, state);
     const file = this.read(paneId);
     if (!file || file.daemonId === this.daemonId) return;
-    // An offer nobody acted on survives another restart.
-    state.pending = file.pending ?? chooseRecord(file.records, this.uid);
+    // What ran when that daemon ended; else an offer nobody acted on, which
+    // survives another restart.
+    state.pending = chooseRecord(file.records, this.uid) ?? file.pending;
     if (state.pending && state.pending.uid !== this.uid) state.pending = null;
     this.persist(paneId);
   }

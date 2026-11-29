@@ -302,6 +302,17 @@ describe("ResumeStore — restoring", () => {
     expect(c.offer(PANE)).not.toBeNull();
   });
 
+  it("a program reported after an unanswered offer wins at the next restore", async () => {
+    const b = await restored({ cwd: dir });
+    probe.add(201, SHELL);
+    const htop = report(`pid=201:time=${T()}:argv=${b64("htop")}`);
+    expect(await b.report(PANE, htop, ctx())).toBe("report");
+    b.freeze();
+    const c = makeStore("daemon-c");
+    c.open(PANE);
+    expect(c.offer(PANE)?.argv).toEqual(["htop"]);
+  });
+
   it("run takes the offer before it runs, writes the run file and types the trigger", async () => {
     const b = await restored({ cwd: dir });
     const s = session();

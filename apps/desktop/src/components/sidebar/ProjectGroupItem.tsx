@@ -20,6 +20,7 @@ import { Tooltip } from "../ui/Tooltip/Tooltip";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog/NewWorkspaceDialog";
 import { NewFolderDialog } from "./NewFolderDialog";
 import { ProjectSetUpMenu } from "./ProjectSetUpMenu";
+import { OpenRepoMenuItem } from "./OpenRepoMenuItem";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import { useGroupAgentStatus } from "../../hooks/useProjectAgentStatus";
 import { useHostStore } from "../../store/host-store";
@@ -219,6 +220,7 @@ export function ProjectGroupItem(props: ProjectGroupItemProps) {
             <ContextMenu.Item className={styles.contextMenuItem} onSelect={onOpenSettings}>
               Project Settings
             </ContextMenu.Item>
+            {transferSource && <OpenRepoMenuItem projectId={transferSource.id} />}
             {transferSource && <ProjectSetUpMenu project={transferSource} />}
             {hiddenWorkspaces.length > 0 && (
               <ContextMenu.Sub>

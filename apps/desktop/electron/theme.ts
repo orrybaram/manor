@@ -172,11 +172,11 @@ export interface GhosttyThemeSetting {
   themeName: string | null;
 }
 
-/** Read the Ghostty config's theme line. Throws only if the file can't be read. */
-export function readGhosttyThemeSetting(): GhosttyThemeSetting {
+/** Read the Ghostty config's theme line. Rejects only if the file can't be read. */
+export async function readGhosttyThemeSetting(): Promise<GhosttyThemeSetting> {
   const configPath = ghosttyConfigPath();
   if (!configPath) return { configPath: null, themeName: null };
-  const { config } = parseGhosttyFile(fs.readFileSync(configPath, "utf-8"));
+  const { config } = parseGhosttyFile(await fs.promises.readFile(configPath, "utf-8"));
   const themeName = config.get("theme")?.trim();
   return { configPath, themeName: themeName ? themeName : null };
 }

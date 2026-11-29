@@ -68,7 +68,7 @@ function makeRepo(...segments: string[]): string {
 function deps(overrides: Partial<SetupFactsDeps> & { shell: ShellBackend }): SetupFactsDeps {
   return {
     homeDir: home,
-    ghostty: () => ({ configPath: null, themeName: null }),
+    ghostty: async () => ({ configPath: null, themeName: null }),
     projectPaths: async () => [],
     timeoutMs: 200,
     ...overrides,
@@ -86,7 +86,7 @@ describe("detectSetupFacts", () => {
           ghSignedIn: true,
           commits: { [repo]: 1_700_000_000 },
         }),
-        ghostty: () => ({ configPath: "/g/config", themeName: "Catppuccin Mocha" }),
+        ghostty: async () => ({ configPath: "/g/config", themeName: "Catppuccin Mocha" }),
       }),
     );
 
@@ -217,6 +217,17 @@ describe("detectSetupFacts", () => {
         { name: "fresh", path: empty, lastCommitAt: null },
       ],
     });
+  });
+
+  it("offers a repo symlinked into a code folder", async () => {
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "setup-facts-link-"));
+    fs.mkdirSync(path.join(elsewhere, ".git"));
+    fs.mkdirSync(path.join(home, "src"), { recursive: true });
+    const link = path.join(home, "src", "linked");
+    fs.symlinkSync(elsewhere, link);
+    const facts = await detectSetupFacts(deps({ shell: fakeShell({ commits: { [link]: 3 } }) }));
+    if (facts.repos.status !== "ok") throw new Error(facts.repos.reason);
+    expect(facts.repos.candidates.map((c) => c.path)).toContain(link);
   });
 
   it("counts ~/Code and ~/code once when they are the same folder", async () => {

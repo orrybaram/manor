@@ -60,7 +60,7 @@ export interface SetupFactsDeps {
   /** The local home directory. */
   homeDir: string;
   /** The Ghostty config's theme line (`readGhosttyThemeSetting`). */
-  ghostty: () => GhosttyThemeSetting;
+  ghostty: () => Promise<GhosttyThemeSetting>;
   /** Paths of projects already in Manor on this host; never offered as candidates. */
   projectPaths: () => Promise<string[]>;
   /** Per-probe deadline; tests shorten it. */
@@ -93,8 +93,19 @@ async function settle<T>(
   }
 }
 
-/** `$0 --version`'s stdout, or its stderr when stdout says nothing. */
-const VERSION_SCRIPT = 'v=$("$0" --version 2>/dev/null); if [ -n "$v" ]; then printf "%s" "$v"; else "$0" --version 2>&1; fi';
+/**
+ * `$0 --version`'s stdout, or its stderr when stdout says nothing. The CLI
+ * runs as a background child the script waits on, so the TERM a timeout sends
+ * the script is passed on to it: a hung `--version` is never left running.
+ */
+const VERSION_SCRIPT = [
+  'o=$(mktemp) e=$(mktemp)',
+  'trap \'kill "$p" 2>/dev/null; rm -f "$o" "$e"; exit 143\' TERM',
+  '"$0" --version >"$o" 2>"$e" & p=$!',
+  'wait "$p"',
+  'if [ -s "$o" ]; then cat "$o"; else cat "$e"; fi',
+  'rm -f "$o" "$e"',
+].join("; ");
 
 /**
  * `<bin> --version`'s first non-empty line, or null if it has none or fails.
@@ -145,30 +156,49 @@ async function probeGh(shell: ShellBackend, timeoutMs: number): Promise<GhFact> 
   return { installed: true, path: found, version, signedIn };
 }
 
-function isDirectory(p: string): boolean {
+async function isDirectory(p: string): Promise<boolean> {
   try {
-    return fs.statSync(p).isDirectory();
+    return (await fs.promises.stat(p)).isDirectory();
   } catch {
     return false;
   }
 }
 
 /** A directory's identity, so `~/Code` and `~/code` on a case-insensitive disk are one. */
-function identity(dir: string): string | null {
+async function identity(dir: string): Promise<string | null> {
   try {
-    const stat = fs.statSync(dir);
+    const stat = await fs.promises.stat(dir);
     return stat.isDirectory() ? `${stat.dev}:${stat.ino}` : null;
   } catch {
     return null;
   }
 }
 
+/** How many `git log`s run at once, so a folder of hundreds of repos doesn't fork hundreds. */
+const GIT_CONCURRENCY = 8;
+
+/** `fn` over `items`, at most `limit` at a time, results in input order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+// Filesystem reads here are async on purpose: a sync read of a hung network
+// or cloud-synced folder would block the server, past the probe's deadline.
 async function probeRepos(deps: SetupFactsDeps, timeoutMs: number): Promise<{
   candidates: RepoCandidate[];
 }> {
   const taken = new Set<string>();
   for (const p of await deps.projectPaths()) {
-    const id = identity(p);
+    const id = await identity(p);
     if (id) taken.add(id);
   }
 
@@ -176,43 +206,42 @@ async function probeRepos(deps: SetupFactsDeps, timeoutMs: number): Promise<{
   const repos: string[] = [];
   for (const root of REPO_ROOTS) {
     const dir = path.join(deps.homeDir, root);
-    const id = identity(dir);
+    const id = await identity(dir);
     if (!id || seenRoots.has(id)) continue;
     seenRoots.add(id);
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      // A symlink to a repo elsewhere counts; `identity` follows it.
+      if (!(entry.isDirectory() || entry.isSymbolicLink()) || entry.name.startsWith(".")) continue;
       const repo = path.join(dir, entry.name);
       // A directory, not a file: a linked worktree's `.git` is a file, and
       // its repo is offered (or already added) through its main checkout.
-      if (!isDirectory(path.join(repo, ".git"))) continue;
-      const repoId = identity(repo);
+      if (!(await isDirectory(path.join(repo, ".git")))) continue;
+      const repoId = await identity(repo);
       if (!repoId || taken.has(repoId)) continue;
       taken.add(repoId);
       repos.push(repo);
     }
   }
 
-  const candidates = await Promise.all(
-    repos.map(async (repo): Promise<RepoCandidate> => {
-      let lastCommitAt: number | null = null;
-      try {
-        const out = await deps.shell.exec("git", ["-C", repo, "log", "-1", "--format=%ct"], {
-          timeout: timeoutMs,
-        });
-        const seconds = Number.parseInt(out.trim(), 10);
-        if (Number.isFinite(seconds)) lastCommitAt = seconds * 1000;
-      } catch {
-        // No commits yet, or git couldn't read it: still a candidate, listed last.
-      }
-      return { name: path.basename(repo), path: repo, lastCommitAt };
-    }),
-  );
+  const candidates = await mapLimit(repos, GIT_CONCURRENCY, async (repo): Promise<RepoCandidate> => {
+    let lastCommitAt: number | null = null;
+    try {
+      const out = await deps.shell.exec("git", ["-C", repo, "log", "-1", "--format=%ct"], {
+        timeout: timeoutMs,
+      });
+      const seconds = Number.parseInt(out.trim(), 10);
+      if (Number.isFinite(seconds)) lastCommitAt = seconds * 1000;
+    } catch {
+      // No commits yet, or git couldn't read it: still a candidate, listed last.
+    }
+    return { name: path.basename(repo), path: repo, lastCommitAt };
+  });
   candidates.sort((a, b) => (b.lastCommitAt ?? -1) - (a.lastCommitAt ?? -1));
   return { candidates: candidates.slice(0, MAX_REPO_CANDIDATES) };
 }

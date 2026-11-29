@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { PromptOverrides } from "../src/lib/prompts/catalog";
+import type { TrustedProgram } from "../src/lib/program-resume";
 import { manorDataDir } from "./paths";
 
 export interface AppPreferences {
@@ -95,6 +96,13 @@ export interface AppPreferences {
    * push — see `isSharedPreferenceKey`.
    */
   promptOverrides: PromptOverrides;
+  /**
+   * Settings › Terminal › Programs that resume on their own: a restored
+   * pane whose resume record runs one of these resumes it without asking.
+   * Written only through `preferences.setResumeTrusted` — see
+   * `isSharedPreferenceKey`.
+   */
+  resumeTrustedPrograms: TrustedProgram[];
 }
 
 const DEFAULTS: AppPreferences = {
@@ -141,6 +149,7 @@ const DEFAULTS: AppPreferences = {
   deleteWorkspaceAfterMerge: true,
   mergeCleanups: {},
   promptOverrides: {},
+  resumeTrustedPrograms: [],
 };
 
 /**
@@ -168,8 +177,16 @@ export function isPreferenceKey(key: string): key is keyof AppPreferences {
  */
 export function isSharedPreferenceKey(
   key: string,
-): key is Exclude<keyof AppPreferences, "remoteControlOnLaunch" | "promptOverrides"> {
-  return isPreferenceKey(key) && key !== "remoteControlOnLaunch" && key !== "promptOverrides";
+): key is Exclude<
+  keyof AppPreferences,
+  "remoteControlOnLaunch" | "promptOverrides" | "resumeTrustedPrograms"
+> {
+  return (
+    isPreferenceKey(key) &&
+    key !== "remoteControlOnLaunch" &&
+    key !== "promptOverrides" &&
+    key !== "resumeTrustedPrograms"
+  );
 }
 
 export class PreferencesManager {

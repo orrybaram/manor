@@ -45,6 +45,7 @@ import type {
 } from "../../../src/electron.d";
 import { byPane, method, type Caller, type HandlerCtx } from "../method";
 import { sessionGrid, type BridgeServerDeps } from "../server";
+import { ptyGetResumeOffer, ptyResolveResume } from "./program-resume";
 
 /**
  * Read git branch synchronously from a repo or worktree root, for this
@@ -504,6 +505,9 @@ export const pty = {
   claimWinsize: method(ptyClaimWinsize, { route: byPane(0) }),
   close: method(ptyClose, { mutating: true, route: byPane(0) }),
   detach: method(ptyDetach, { route: byPane(0) }),
+  // A restored pane's Program resume offer, on the pane's own host.
+  getResumeOffer: method(ptyGetResumeOffer, { route: byPane(0) }),
+  resolveResume: method(ptyResolveResume, { mutating: true, route: byPane(0) }),
   // One prewarmed session per host, and its cwd tracks the primary window's
   // workspace: a device adopting it gets a shell somewhere else, and a device
   // moving it moves the desktop's out from under it.

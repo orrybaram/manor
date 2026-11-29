@@ -1,5 +1,7 @@
 import type { TerminalHostClient } from "../terminal-host/client";
 import type { PtyBackend, StreamEventHandler } from "./types";
+import type { ResumeOffer } from "../terminal-host/program-resume/store";
+import type { ResumeAction } from "../terminal-host/program-resume/link";
 import type {
   SessionInfo,
   TerminalSnapshot,
@@ -58,6 +60,10 @@ export class DaemonPtyBackend implements PtyBackend {
 
   async getPaneFacts(sessionId: string): Promise<PaneFacts | null> {
     return this.client.getPaneFacts(sessionId);
+  }
+
+  async resume(sessionId: string, action: ResumeAction): Promise<ResumeOffer | null> {
+    return this.client.resume(sessionId, action);
   }
 
   async listSessions(): Promise<SessionInfo[]> {

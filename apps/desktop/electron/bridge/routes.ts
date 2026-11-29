@@ -120,6 +120,8 @@ export const ROUTES: Record<string, RouteRule | "merge" | "split" | "home"> = {
   "pty.claimWinsize": byPane(0),
   "pty.close": byPane(0),
   "pty.detach": byPane(0),
+  "pty.getResumeOffer": byPane(0),
+  "pty.resolveResume": byPane(0),
 
   "chat.getHistory": byPane(0),
   "chat.getTaskHistory": byPane(0),

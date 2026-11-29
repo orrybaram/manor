@@ -2,6 +2,7 @@ import type { InboxKind } from "./lib/inbox";
 import type { PrComment } from "./lib/pr-info";
 import type { HostId } from "./lib/hosts";
 import type { PromptOverrides } from "./lib/prompts/catalog";
+import type { TrustedProgram } from "./lib/program-resume";
 import type { BridgeApi } from "../electron/bridge/contract";
 import type { InvokeFrame, ResultFrame } from "../electron/bridge/types";
 import type { NativeApi } from "../electron/preload";
@@ -71,6 +72,8 @@ export interface AppPreferences {
   mergeCleanups: Record<string, string>;
   /** Read-only here: set through `preferences.setPrompt`. */
   promptOverrides: PromptOverrides;
+  /** Read-only here: set through `preferences.setResumeTrusted`. */
+  resumeTrustedPrograms: TrustedProgram[];
 }
 
 export type AgentLifecycleStatus =

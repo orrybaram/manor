@@ -59,6 +59,7 @@ import {
   type PtyResetResult,
   type PtyViewerDeps,
 } from "../bridge/handlers/pty";
+import { ptyGetResumeOffer, ptyResolveResume } from "../bridge/handlers/program-resume";
 import {
   projectsAdd,
   projectsCanQuickMerge,
@@ -551,6 +552,9 @@ const METHODS = flatten({
     resize: method(ptyResize),
     claimWinsize: method(ptyClaimWinsize),
     detach: method(ptyDetach),
+    // This host's daemon keeps the pane's resume record and runs it.
+    getResumeOffer: method(ptyGetResumeOffer),
+    resolveResume: method(ptyResolveResume, { mutating: true }),
   },
   agents: {
     getAll: method(agentsGetAll),

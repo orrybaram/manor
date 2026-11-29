@@ -20,7 +20,9 @@ import { openSettings } from "./helpers/settings";
 function plantCli(dir: string, name: string, record?: string): void {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, name);
-  const log = record ? `printf '%s' "$*" > '${record}'\n` : "";
+  // Appends: a prewarmed pane runs the bare command too, and must not
+  // overwrite the launch that carried a prompt.
+  const log = record ? `printf '%s\\n' "$*" >> '${record}'\n` : "";
   fs.writeFileSync(
     file,
     `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 9.9.9; exit 0; fi\n${log}`,

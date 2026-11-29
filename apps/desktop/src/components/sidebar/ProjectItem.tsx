@@ -73,6 +73,7 @@ import { useHostStore } from "../../store/host-store";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog/NewWorkspaceDialog";
 import { PrPopover } from "./PrPopover";
 import { ProjectSetUpMenu } from "./ProjectSetUpMenu";
+import { OpenRepoMenuItem } from "./OpenRepoMenuItem";
 import { WorkspaceMoveToHostMenu } from "./WorkspaceMoveToHostMenu";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import { DeleteWorktreeDialog } from "./DeleteWorktreeDialog";
@@ -1291,6 +1292,7 @@ export function ProjectItem(props: ProjectItemProps) {
             >
               Project Settings
             </ContextMenu.Item>
+            {!isSection && <OpenRepoMenuItem projectId={project.id} />}
             {!isSection && <ProjectSetUpMenu project={project} />}
             {hiddenWorkspaces.length > 0 && (
               <ContextMenu.Sub>

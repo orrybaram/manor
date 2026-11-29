@@ -332,7 +332,9 @@ export function videoDir(): string | undefined {
  * directory is linked into a shim directory that takes its place.
  */
 function pathWithoutAgents(currentPath: string, tempHome: string): string {
-  const agents = ["claude", "codex"];
+  // Every agent kind Manor knows, so Setup facts on the Welcome screen see
+  // only the CLIs a test plants.
+  const agents = ["claude", "codex", "opencode", "pi"];
   const isExecutable = (file: string) => {
     try {
       fs.accessSync(file, fs.constants.X_OK);

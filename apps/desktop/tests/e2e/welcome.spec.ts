@@ -12,26 +12,11 @@ import { expect, test } from "./fixtures";
  * the project with the picked agent and no setup wizard.
  */
 
-const LIGHT_THEME = "E2E Light";
-
 function plantCli(dir: string, name: string): void {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, name);
   fs.writeFileSync(file, "#!/bin/sh\necho 9.9.9\n");
   fs.chmodSync(file, 0o755);
-}
-
-function installLightTheme(tempHome: string): void {
-  const dir = path.join(tempHome, "Library", "Application Support", "ghostty", "themes");
-  fs.mkdirSync(dir, { recursive: true });
-  const palette = [
-    "#24292f", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#6e7781",
-    "#57606a", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#8c959f",
-  ];
-  fs.writeFileSync(
-    path.join(dir, LIGHT_THEME),
-    [...palette.map((c, i) => `palette = ${i}=${c}`), "background = #ffffff", "foreground = #1f2328", ""].join("\n"),
-  );
 }
 
 function ghosttyConfig(tempHome: string, theme: string): void {
@@ -59,14 +44,41 @@ function shot(testInfo: TestInfo, name: string): string {
   return path.join(dir, `${name}.png`);
 }
 
+/**
+ * `target` in the current (dark) theme, then in Catppuccin Latte, then back
+ * to whatever was selected, so the screenshot never changes what the test
+ * goes on to check (Finish names the theme).
+ */
 async function both(window: Page, target: Locator, testInfo: TestInfo, name: string): Promise<void> {
+  const bg = () => window.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
   await target.screenshot({ path: shot(testInfo, `${name}-dark`) });
-  await window.evaluate((n) => window.electronAPI.theme.setSelected(n), LIGHT_THEME);
-  await window.waitForTimeout(500);
+  const previous = await window.evaluate(() => window.electronAPI.theme.getSelectedName());
+  const darkBg = await bg();
+  await window.evaluate(() => window.electronAPI.theme.setSelected("Catppuccin Latte"));
+  await expect.poll(bg).not.toBe(darkBg);
+  await window.waitForTimeout(200);
   await target.screenshot({ path: shot(testInfo, `${name}-light`) });
-  await window.evaluate(() => window.electronAPI.theme.setSelected("__default__"));
-  await window.waitForTimeout(300);
+  await window.evaluate((n) => window.electronAPI.theme.setSelected(n), previous);
+  await expect.poll(bg).toBe(darkBg);
 }
+
+/**
+ * A `$SHELL` that is not a login shell. Setup facts look CLIs up with
+ * `$SHELL -lc`, and a real login shell's `path_helper` puts
+ * `/usr/local/bin` back on PATH, so an agent CLI installed on the machine
+ * running the tests would show up beside the ones a test plants.
+ */
+test.use({
+  appLaunch: async ({ tempHome }, use) => {
+    const shell = path.join(tempHome, ".e2e-shell");
+    fs.writeFileSync(
+      shell,
+      '#!/bin/sh\nif [ "$1" = "-lc" ]; then shift; exec /bin/sh -c "$1"; fi\nexec /bin/sh "$@"\n',
+    );
+    fs.chmodSync(shell, 0o755);
+    await use({ env: { SHELL: shell } });
+  },
+});
 
 test("Welcome fills its steps from Setup facts and adds a repo without the wizard", async ({
   window,
@@ -74,7 +86,6 @@ test("Welcome fills its steps from Setup facts and adds a repo without the wizar
 }, testInfo) => {
   test.setTimeout(120_000);
   plantCli(path.join(tempHome, ".local", "bin"), "claude");
-  installLightTheme(tempHome);
   ghosttyConfig(tempHome, "Synthwave Everything");
   seedRepo(tempHome, "alpha", 2);
   seedRepo(tempHome, "beta", 30);
@@ -117,6 +128,9 @@ test("Welcome fills its steps from Setup facts and adds a repo without the wizar
   await expect(window.getByTestId("welcome-done-list")).toContainText("Project alpha added", {
     timeout: 15_000,
   });
+  await expect(window.getByTestId("welcome-done-list")).toContainText(
+    "Synthwave Everything (from Ghostty)",
+  );
   await expect(window.getByTestId("welcome-skipped-list")).toContainText("GitHub");
   await expect(window.getByTestId("project-setup-wizard")).toHaveCount(0);
   await both(window, welcome, testInfo, "welcome-finish");

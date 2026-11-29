@@ -597,6 +597,45 @@ describe("parseArgs", () => {
     );
   });
 
+  it("reads update-project --commands as one JSON array, from a flag, a file or stdin", async () => {
+    const list = [
+      { name: "Test", command: "pnpm test" },
+      { name: "Lint", command: "pnpm lint" },
+    ];
+    const tool = toolFor("update-project");
+    expect(
+      parseArgs("update-project", tool, ["--project-id", "p1", "--commands", JSON.stringify(list)]),
+    ).toEqual({ projectId: "p1", commands: list });
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manor-cli-commands-"));
+    try {
+      const file = path.join(dir, "commands.json");
+      fs.writeFileSync(file, JSON.stringify(list));
+      expect(parseArgs("update-project", tool, ["--commands", `@${file}`])).toEqual({
+        commands: list,
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+
+    const http = fakeHttp({ post: async () => ({ id: "p1", name: "App" }) });
+    const io = captureIo(JSON.stringify(list));
+    expect(
+      await runCli(["update-project", "--project-id", "p1", "--commands", "-"], http, io.io),
+    ).toBe(0);
+    expect(http.post).toHaveBeenCalledWith("/projects/p1/update", { commands: list });
+  });
+
+  it("rejects update-project --commands that isn't a JSON array", () => {
+    const tool = toolFor("update-project");
+    expect(() => parseArgs("update-project", tool, ["--commands", "pnpm test"])).toThrow(
+      /--commands expects a JSON array/,
+    );
+    expect(() =>
+      parseArgs("update-project", tool, ["--commands", '{"name":"Test","command":"x"}']),
+    ).toThrow(/--commands expects a JSON array/);
+  });
+
   it("takes a value starting with a dash", () => {
     const tool = toolFor("list-agents");
     expect(parseArgs("list-agents", tool, ["--limit", "-1"])).toEqual({

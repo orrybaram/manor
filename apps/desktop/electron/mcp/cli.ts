@@ -126,6 +126,14 @@ function renderGlobalHelp(): string {
   return lines.join("\n");
 }
 
+/** What a flag's value is, for help: its choices, `json`, or its type. */
+function valueLabel(schema: PropSchema): string {
+  if (schema.enum) return schema.enum.join("|");
+  if (schema.type === "object") return "json";
+  if (schema.type === "array" && schema.items?.type === "object") return "json";
+  return schema.type ?? "string";
+}
+
 function renderCommandHelp(command: string, tool: ToolDef): string {
   const props = properties(tool);
   const required = requiredProps(tool);
@@ -137,7 +145,7 @@ function renderCommandHelp(command: string, tool: ToolDef): string {
     const labels = new Map(
       entries.map(([prop, schema]) => [
         prop,
-        `--${toFlagName(prop)} <${schema.enum ? schema.enum.join("|") : (schema.type ?? "string")}>`,
+        `--${toFlagName(prop)} <${valueLabel(schema)}>`,
       ]),
     );
     const width = Math.max(...Array.from(labels.values(), (l) => l.length));
@@ -297,6 +305,18 @@ export function parseArgs(
 
     if (schema.type === "number") {
       args[prop] = coerceNumber(value, flag);
+    } else if (schema.type === "array" && schema.items?.type === "object") {
+      // A list of records is one JSON array, not a repeated flag.
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        throw new UsageError(`${flag} expects a JSON array, got "${value}".`);
+      }
+      if (!Array.isArray(parsed)) {
+        throw new UsageError(`${flag} expects a JSON array, got "${value}".`);
+      }
+      args[prop] = parsed;
     } else if (schema.type === "array") {
       const list = (args[prop] as unknown[] | undefined) ?? [];
       list.push(

@@ -910,6 +910,19 @@ const tools: ToolDef[] = [
           description: "Command used to launch an agent in this project.",
         },
         themeName: { type: "string", description: "Terminal theme name." },
+        commands: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              command: { type: "string" },
+            },
+            required: ["name", "command"],
+          },
+          description:
+            'Replaces the project\'s commands (the command palette\'s per-project commands) with this list, as a JSON array: [{"name": "Test", "command": "pnpm test"}]. An empty array removes them all.',
+        },
         setupComplete: {
           type: "boolean",
           description: "Whether the project's setup flow has been completed.",
@@ -1463,6 +1476,7 @@ const handlers: ToolModule["handlers"] = {
       "worktreeTeardownScript",
       "color",
       "agentCommand",
+      "commands",
       "themeName",
       "setupComplete",
       "portlessEnabled",

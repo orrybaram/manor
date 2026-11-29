@@ -1,0 +1,75 @@
+import type { ReactNode } from "react";
+import Check from "lucide-react/dist/esm/icons/check";
+import Loader2 from "lucide-react/dist/esm/icons/loader-2";
+import type { ProbeResult } from "../../../electron/first-run/setup-facts";
+import styles from "./Welcome.module.css";
+
+export type RowTone = "done" | "todo" | "warn" | "loading";
+
+/** A row's leading mark: a check, an empty ring, a "!" or a spinner. */
+export function RowIcon({ tone }: { tone: RowTone }) {
+  if (tone === "loading") return <Loader2 size={16} className={`${styles.icon} ${styles.spin}`} />;
+  if (tone === "done")
+    return (
+      <span className={`${styles.icon} ${styles.iconDone}`}>
+        <Check size={11} strokeWidth={3} />
+      </span>
+    );
+  if (tone === "warn") return <span className={`${styles.icon} ${styles.iconWarn}`}>!</span>;
+  return <span className={`${styles.icon} ${styles.iconTodo}`} />;
+}
+
+/** One thing Manor found (or is looking for), with an action on the right. */
+export function StateRow(props: {
+  tone: RowTone;
+  title: ReactNode;
+  detail?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  "data-testid"?: string;
+}) {
+  const { tone, title, detail, action, className } = props;
+  return (
+    <div className={className ?? styles.state} data-testid={props["data-testid"]}>
+      <RowIcon tone={tone} />
+      <div className={styles.stateText}>
+        <span className={styles.stateTitle}>{title}</span>
+        {detail && <span className={styles.muted}>{detail}</span>}
+      </div>
+      {action && (
+        <>
+          <span className={styles.spacer} />
+          {action}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A probe that couldn't tell: say so, and let the user carry on. */
+export function CouldNotCheck(props: { what: string; probe: ProbeResult<object> }) {
+  const reason = props.probe.status === "unknown" ? props.probe.reason.replace(/\.$/, "") : null;
+  return (
+    <StateRow
+      tone="warn"
+      title={`Couldn't check ${props.what}`}
+      detail={reason ? `${reason}. You can carry on without it.` : "You can carry on without it."}
+      data-testid="welcome-could-not-check"
+    />
+  );
+}
+
+/** The open step's header: "Step N of 5", a heading and one line of context. */
+export function StepHeader(props: { index: number; total: number; heading: string; context: ReactNode }) {
+  return (
+    <div className={styles.header}>
+      <span className={styles.stepNumber}>
+        Step {props.index + 1} of {props.total}
+      </span>
+      <h1 id="welcome-heading" className={styles.heading}>
+        {props.heading}
+      </h1>
+      <p className={styles.context}>{props.context}</p>
+    </div>
+  );
+}

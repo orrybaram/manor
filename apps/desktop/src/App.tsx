@@ -25,6 +25,7 @@ import { WorkspaceEmptyState } from "./components/sidebar/WorkspaceEmptyState";
 import { HomeEmptyState } from "./components/sidebar/HomeEmptyState";
 import { TasksView } from "./components/tasks/TasksView";
 import { Onboarding } from "./components/onboarding/Onboarding";
+import { Welcome, type WelcomeOutcome } from "./components/onboarding/Welcome";
 import { ManorLogo } from "./components/ui/ManorLogo";
 import { CloseAgentPaneDialog } from "./components/CloseAgentPaneDialog";
 import { UnsavedEditsDialog } from "./components/unsaved-edits/UnsavedEditsDialog";
@@ -134,6 +135,7 @@ function App() {
   const themedSettingsProjectId = useThemeStore((s) => s.settingsProjectId);
   const loadProjects = useProjectStore((s) => s.loadProjects);
   const projectsLoadError = useProjectStore((s) => s.loadError);
+  const projectsInitialLoadDone = useProjectStore((s) => s.initialLoadDone);
   const [appReady, setAppReady] = useState(false);
   // One hook decides phone vs. desk for every renderer. A
   // detached window (OWN_CLAIM below) holds a claim, and the hook always
@@ -308,6 +310,60 @@ function App() {
     }
   }, [addProject, openWizardForLatestProject]);
 
+  // Welcome: the desktop's first run. "unseen" until the first project load
+  // finds none, then "open" until its Finish; it doesn't come back this run.
+  const [welcome, setWelcome] = useState<"unseen" | "open" | "closed">("unseen");
+  /**
+   * Set once Welcome adds (or starts to add) a project, which keeps it up for
+   * its Finish. A project that arrives any other way (a remote host
+   * connecting, the CLI) puts the app back as it would without Welcome.
+   */
+  const [welcomeAdding, setWelcomeAdding] = useState(false);
+  /** The agent Welcome picked, for a project it adds through the clone dialog. */
+  const welcomeAgentRef = useRef<string | null>(null);
+  // Welcome's projects skip the setup wizard: the agent it picked is the
+  // project's, and the commands are the seeded ones.
+  const settleWelcomeProject = useCallback(
+    async (projectId: string) => {
+      const agentCommand = welcomeAgentRef.current;
+      await updateProject(projectId, {
+        setupComplete: true,
+        ...(agentCommand ? { agentCommand } : {}),
+      });
+    },
+    [updateProject],
+  );
+  const addWelcomeProject = useCallback(
+    async (repo: { name: string; path: string }, agentCommand: string | null) => {
+      welcomeAgentRef.current = agentCommand;
+      setWelcomeAdding(true);
+      const project = await addProject(repo.name, repo.path);
+      await settleWelcomeProject(project.id);
+    },
+    [addProject, settleWelcomeProject],
+  );
+  const handleWelcomeAddLocal = useCallback(
+    async (agentCommand: string | null) => {
+      const selected = await window.electronAPI.dialog.openDirectory();
+      if (!selected) return;
+      const name = selected.split("/").pop() || "Untitled";
+      await addWelcomeProject({ name, path: selected }, agentCommand);
+    },
+    [addWelcomeProject],
+  );
+  const finishWelcome = useCallback(
+    (outcome: WelcomeOutcome) => {
+      setWelcome("closed");
+      if (!outcome.projectId) return;
+      const all = useProjectStore.getState().projects;
+      const index = all.findIndex((p) => p.id === outcome.projectId);
+      if (index < 0) return;
+      selectProject(index);
+      if (all[index].workspaces[0]) selectWorkspace(all[index].id, 0);
+    },
+    [selectProject, selectWorkspace],
+  );
+
   const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
   const [addProjectDialogMode, setAddProjectDialogMode] = useState<AddProjectMode>("folder");
   const handleAddProject = useCallback(() => {
@@ -319,10 +375,22 @@ function App() {
     setAddProjectDialogMode("clone");
     setAddProjectDialogOpen(true);
   }, []);
-  // A clone onto this machine gets the same setup wizard as "Open folder".
+  // A clone onto this machine gets the same setup wizard as "Open folder",
+  // except from Welcome, whose projects skip it.
   const handleLocalProjectCloned = useCallback(
-    (project: ProjectInfo) => openWizardForProject(project.id),
-    [openWizardForProject],
+    (project: ProjectInfo) => {
+      if (welcome === "open" && welcomeAdding) void settleWelcomeProject(project.id);
+      else openWizardForProject(project.id);
+    },
+    [welcome, welcomeAdding, settleWelcomeProject, openWizardForProject],
+  );
+  const handleWelcomeClone = useCallback(
+    (agentCommand: string | null) => {
+      welcomeAgentRef.current = agentCommand;
+      setWelcomeAdding(true);
+      handleCloneRepository();
+    },
+    [handleCloneRepository],
   );
   const closeAddProjectDialog = useCallback(() => {
     setAddProjectDialogOpen(false);
@@ -535,6 +603,14 @@ function App() {
   // screen in onboarding's place.
   const projectsLoadFailed = projectsLoadError !== null && !hasProjects;
   const showOnboarding = !hasProjects && !projectsLoadFailed;
+  // Desktop only: the web app keeps the Onboarding card. Once open, Welcome
+  // stays up past the project it adds, until its Finish.
+  if (welcome === "unseen" && showOnboarding && projectsInitialLoadDone && !isWebApp()) {
+    setWelcome("open");
+  }
+  const showWelcome = welcome === "open" && (!hasProjects || welcomeAdding);
+  // The sidebar and window lead wait for Welcome to finish.
+  const showProjectChrome = hasProjects && !showWelcome;
   // The Tasks view covers the active workspace, which stays active
   // (and mounted) underneath.
   const showTasksView = tasksViewShown && hasProjects;
@@ -826,7 +902,7 @@ function App() {
             {/* Around the sidebar too: its workspace rows take a pane or
                 tab dropped on them (`useWorkspaceMoveDrop`). */}
             <PaneDragProvider>
-            {hasProjects && layoutMode === "desk" && (
+            {showProjectChrome && layoutMode === "desk" && (
               <div
                 className="sidebar-column"
                 style={{ width: sidebarColumnWidth(sidebarMode, sidebarWidth) }}
@@ -849,7 +925,7 @@ function App() {
               </div>
             )}
               <div
-                className={`main-content ${hasProjects && layoutMode === "desk" ? "" : "main-content--gutter-left"}`}
+                className={`main-content ${showProjectChrome && layoutMode === "desk" ? "" : "main-content--gutter-left"}`}
               >
                 {/* The phone shell — top bar, sidebar drawer and pane
                     switcher — sits around the workspace stack, not inside it. */}
@@ -871,17 +947,19 @@ function App() {
                   {/* `workspaceLayouts` is keyed by `WorkspaceKey`. */}
                   <WorkspaceStack
                     visibleKey={
-                      hasTabs && !showOnboarding && !projectsLoadFailed && !showTasksView && !composerShown
+                      hasTabs && !showWelcome && !showOnboarding && !projectsLoadFailed && !showTasksView && !composerShown
                         ? activeWorkspaceKey
                         : null
                     }
                     onNewAgent={handleNewAgent}
                   />
-                  {(showOnboarding || projectsLoadFailed || showTasksView || composerShown || !(activeWorkspacePath && hasTabs)) && (
+                  {(showWelcome || showOnboarding || projectsLoadFailed || showTasksView || composerShown || !(activeWorkspacePath && hasTabs)) && (
                     <div className="empty-surface">
                       <div className="surface-header">
                         <span className="surface-title">
-                          {wizardStillValid && wizardProjectId
+                          {showWelcome
+                            ? "Welcome"
+                            : wizardStillValid && wizardProjectId
                             ? "Project setup"
                             : projectsLoadFailed
                             ? "Projects"
@@ -895,7 +973,16 @@ function App() {
                         </span>
                       </div>
                       <div className="terminal-container">
-                        {wizardStillValid && wizardProjectId
+                        {showWelcome
+                          ? (
+                              <Welcome
+                                onAddRepo={addWelcomeProject}
+                                onAddLocal={handleWelcomeAddLocal}
+                                onClone={handleWelcomeClone}
+                                onFinish={finishWelcome}
+                              />
+                            )
+                          : wizardStillValid && wizardProjectId
                           ? <Suspense fallback={null}><ProjectSetupWizard projectId={wizardProjectId} onClose={closeWizard} /></Suspense>
                           : projectsLoadFailed
                           ? (
@@ -943,7 +1030,7 @@ function App() {
                 `-webkit-app-region`s in DOM order, so when the lead overlaps the
                 top-left tab bar (rail and hidden modes) its buttons must come
                 after the bar's drag region or clicks on them never arrive. */}
-            {hasProjects && layoutMode === "desk" && <WindowLead />}
+            {showProjectChrome && layoutMode === "desk" && <WindowLead />}
           </div>
           <Suspense fallback={null}>
             <CommandPalette

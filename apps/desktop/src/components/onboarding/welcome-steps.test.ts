@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import {
+  INITIAL_PROGRESS,
+  WELCOME_STEPS,
+  agentForCommand,
+  lastCommitLabel,
+  railState,
+  skippedInOrder,
+  tildePath,
+  welcomeReducer,
+  type WelcomeAction,
+  type WelcomeProgress,
+  type WelcomeStepId,
+} from "./welcome-steps";
+
+const run = (...actions: WelcomeAction[]): WelcomeProgress =>
+  actions.reduce(welcomeReducer, INITIAL_PROGRESS);
+
+const FINISH = WELCOME_STEPS.length - 1;
+
+describe("welcomeReducer", () => {
+  it("skips only the open step, marks it skipped and moves on", () => {
+    const p = run({ type: "skip" });
+    expect(p.current).toBe(1);
+    expect(p.skipped).toEqual(["agent"]);
+    expect(p.completed).toEqual([]);
+  });
+
+  it("has no Skip on Finish", () => {
+    const atFinish = run({ type: "jump", step: FINISH });
+    expect(welcomeReducer(atFinish, { type: "skip" })).toBe(atFinish);
+  });
+
+  it("continuing past a skipped step clears its skip", () => {
+    const p = run({ type: "skip" }, { type: "jump", step: 0 }, { type: "continue" });
+    expect(p.skipped).toEqual([]);
+    expect(p.completed).toEqual(["agent"]);
+    expect(p.current).toBe(1);
+  });
+
+  it("skipping a finished step takes back its finish", () => {
+    const p = run({ type: "continue" }, { type: "back" }, { type: "skip" });
+    expect(p.completed).toEqual([]);
+    expect(p.skipped).toEqual(["agent"]);
+  });
+
+  it("back and jump stay inside the steps and keep what was done", () => {
+    expect(run({ type: "back" }).current).toBe(0);
+    expect(run({ type: "jump", step: 99 }).current).toBe(FINISH);
+    const p = run({ type: "skip" }, { type: "jump", step: 0 });
+    expect(p.current).toBe(0);
+    expect(p.skipped).toEqual(["agent"]);
+  });
+
+  it("continue on Finish stays on Finish", () => {
+    const p = run({ type: "jump", step: FINISH }, { type: "continue" });
+    expect(p.current).toBe(FINISH);
+    expect(p.completed).toEqual([]);
+  });
+});
+
+describe("railState", () => {
+  const none = new Set<WelcomeStepId>();
+
+  it("reads current, skipped, done and to do", () => {
+    const p = run({ type: "skip" }, { type: "continue" }, { type: "continue" });
+    const done = new Set<WelcomeStepId>(["github", "theme"]);
+    expect(WELCOME_STEPS.map((_, i) => railState(p, i, done))).toEqual([
+      "skipped",
+      "done",
+      "done",
+      "current",
+      "todo",
+    ]);
+  });
+
+  it("a step only continued past is still to do until it has what it was for", () => {
+    const p = run({ type: "continue" }, { type: "continue" });
+    expect(railState(p, 1, none)).toBe("todo");
+  });
+
+  it("the open step reads current even when skipped before", () => {
+    const p = run({ type: "skip" }, { type: "back" });
+    expect(railState(p, 0, none)).toBe("current");
+  });
+});
+
+describe("skippedInOrder", () => {
+  it("lists skipped steps in rail order, not skip order", () => {
+    const p = run(
+      { type: "jump", step: 3 },
+      { type: "skip" },
+      { type: "jump", step: 0 },
+      { type: "skip" },
+    );
+    expect(skippedInOrder(p)).toEqual(["agent", "project"]);
+  });
+});
+
+describe("lastCommitLabel", () => {
+  const now = Date.UTC(2026, 10, 29, 12);
+  const ago = (ms: number) => lastCommitLabel(now - ms, now);
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+
+  it("writes today in short units", () => {
+    expect(ago(10_000)).toBe("last commit just now");
+    expect(ago(5 * MIN)).toBe("last commit 5m ago");
+    expect(ago(2 * HOUR)).toBe("last commit 2h ago");
+  });
+
+  it("writes older commits in words", () => {
+    expect(ago(DAY + HOUR)).toBe("last commit yesterday");
+    expect(ago(3 * DAY)).toBe("last commit 3 days ago");
+    expect(ago(7 * DAY)).toBe("last commit 1 week ago");
+    expect(ago(21 * DAY)).toBe("last commit 3 weeks ago");
+    expect(ago(65 * DAY)).toBe("last commit 2 months ago");
+    expect(ago(400 * DAY)).toBe("last commit 1 year ago");
+  });
+
+  it("a commit from the future reads just now, and none says so", () => {
+    expect(lastCommitLabel(now + HOUR, now)).toBe("last commit just now");
+    expect(lastCommitLabel(null, now)).toBe("no commits yet");
+  });
+});
+
+describe("tildePath", () => {
+  it("writes a home folder as ~", () => {
+    expect(tildePath("/Users/ada/Code/manor")).toBe("~/Code/manor");
+    expect(tildePath("/home/ada/src/site")).toBe("~/src/site");
+    expect(tildePath("/opt/repos/x")).toBe("/opt/repos/x");
+  });
+});
+
+describe("agentForCommand", () => {
+  it("finds the agent a stored command starts", () => {
+    expect(agentForCommand("codex --yolo")?.label).toBe("Codex");
+    expect(agentForCommand(null)).toBeNull();
+    expect(agentForCommand("my-agent")).toBeNull();
+  });
+});

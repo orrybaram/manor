@@ -1,0 +1,180 @@
+/**
+ * Welcome's steps as plain data: which step is open, which were skipped or
+ * finished, and how each reads in the rail. No React and no stores, so the
+ * rules are tested on their own.
+ */
+
+import type { SetupFacts } from "../../../electron/first-run/setup-facts";
+import type { AgentKind } from "../../../electron/terminal-host/types";
+
+export const WELCOME_STEPS = [
+  { id: "agent", label: "Your agent" },
+  { id: "github", label: "GitHub" },
+  { id: "theme", label: "Theme" },
+  { id: "project", label: "First project" },
+  { id: "finish", label: "Finish" },
+] as const;
+
+export type WelcomeStepId = (typeof WELCOME_STEPS)[number]["id"];
+
+/** Where the user is in Welcome: the open step, and what they did on the others. */
+export interface WelcomeProgress {
+  /** Index into `WELCOME_STEPS`. */
+  current: number;
+  /** Steps left with Skip, until the user continues past them. */
+  skipped: readonly WelcomeStepId[];
+  /** Steps left with Continue (or an action that finishes them). */
+  completed: readonly WelcomeStepId[];
+}
+
+export type WelcomeAction =
+  /** Skip only the open step, then move on. Finish has no Skip. */
+  | { type: "skip" }
+  /** Finish the open step, then move on. */
+  | { type: "continue" }
+  | { type: "back" }
+  /** A rail click. */
+  | { type: "jump"; step: number };
+
+export const INITIAL_PROGRESS: WelcomeProgress = { current: 0, skipped: [], completed: [] };
+
+const LAST = WELCOME_STEPS.length - 1;
+
+function idAt(index: number): WelcomeStepId {
+  return WELCOME_STEPS[index].id;
+}
+
+function clamp(index: number): number {
+  return Math.min(LAST, Math.max(0, index));
+}
+
+export function welcomeReducer(state: WelcomeProgress, action: WelcomeAction): WelcomeProgress {
+  const id = idAt(state.current);
+  switch (action.type) {
+    case "skip":
+      if (state.current === LAST) return state;
+      return {
+        current: state.current + 1,
+        skipped: state.skipped.includes(id) ? state.skipped : [...state.skipped, id],
+        completed: state.completed.filter((s) => s !== id),
+      };
+    case "continue":
+      return {
+        current: clamp(state.current + 1),
+        skipped: state.skipped.filter((s) => s !== id),
+        completed:
+          id === "finish" || state.completed.includes(id)
+            ? state.completed
+            : [...state.completed, id],
+      };
+    case "back":
+      return { ...state, current: clamp(state.current - 1) };
+    case "jump":
+      return { ...state, current: clamp(action.step) };
+  }
+}
+
+export type RailState = "current" | "done" | "skipped" | "todo";
+
+/**
+ * How step `index` reads in the rail. `done` says which steps have what they
+ * were for (an agent picked, gh signed in, a project added): a step only
+ * continued past is still to do.
+ */
+export function railState(
+  progress: WelcomeProgress,
+  index: number,
+  done: ReadonlySet<WelcomeStepId>,
+): RailState {
+  if (index === progress.current) return "current";
+  const id = idAt(index);
+  if (progress.skipped.includes(id)) return "skipped";
+  if (done.has(id)) return "done";
+  return "todo";
+}
+
+/** The skipped steps in rail order, for Finish's Skipped list. */
+export function skippedInOrder(progress: WelcomeProgress): WelcomeStepId[] {
+  return WELCOME_STEPS.map((s) => s.id).filter((id) => progress.skipped.includes(id));
+}
+
+/**
+ * A repo's newest commit as the First project step writes it: "last commit
+ * 2h ago". Short units for today, words after that.
+ */
+export function lastCommitLabel(at: number | null, now: number): string {
+  if (at === null) return "no commits yet";
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  let ago: string;
+  if (minutes < 1) ago = "just now";
+  else if (minutes < 60) ago = `${minutes}m ago`;
+  else if (hours < 24) ago = `${hours}h ago`;
+  else if (days === 1) ago = "yesterday";
+  else if (days < 7) ago = plural(days, "day");
+  else if (days < 30) ago = plural(Math.floor(days / 7), "week");
+  else if (days < 365) ago = plural(Math.floor(days / 30), "month");
+  else ago = plural(Math.floor(days / 365), "year");
+  return `last commit ${ago}`;
+}
+
+/** A path under a home directory, written from `~`. */
+export function tildePath(p: string): string {
+  return p.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, "~");
+}
+
+/** What Welcome shows and runs for each agent CLI. */
+export interface WelcomeAgent {
+  kind: AgentKind;
+  label: string;
+  /** The project's agent command when picked: the connector's default. */
+  command: string;
+  /** How to install it, for the none-found case; absent to leave it out. */
+  install?: string;
+}
+
+/** Mirrors the connectors' labels and default commands (`electron/agent-connectors.ts`). */
+export const WELCOME_AGENTS: readonly WelcomeAgent[] = [
+  {
+    kind: "claude",
+    label: "Claude Code",
+    command: "claude",
+    install: "curl -fsSL https://claude.ai/install.sh | bash",
+  },
+  { kind: "codex", label: "Codex", command: "codex --yolo", install: "npm install -g @openai/codex" },
+  { kind: "opencode", label: "OpenCode", command: "opencode" },
+  { kind: "pi", label: "Pi", command: "pi" },
+];
+
+/** Each agent CLI's probe, read for the Your agent step: null facts are still loading. */
+export function agentsFound(facts: SetupFacts | null): {
+  installed: Array<WelcomeAgent & { path: string; version: string | null }>;
+  unknown: WelcomeAgent[];
+  loading: boolean;
+} {
+  if (!facts) return { installed: [], unknown: [], loading: true };
+  const installed: Array<WelcomeAgent & { path: string; version: string | null }> = [];
+  const unknown: WelcomeAgent[] = [];
+  for (const agent of WELCOME_AGENTS) {
+    const probe = facts.agents[agent.kind];
+    if (!probe || probe.status === "unknown") unknown.push(agent);
+    else if (probe.installed) installed.push({ ...agent, path: probe.path, version: probe.version });
+  }
+  return { installed, unknown, loading: false };
+}
+
+/** The agent a command starts, for Finish's Done list. */
+export function agentForCommand(command: string | null): WelcomeAgent | null {
+  if (!command) return null;
+  return WELCOME_AGENTS.find((a) => a.command === command) ?? null;
+}
+
+/** What skipping each step means, for Finish's Skipped list. */
+export const SKIPPED_MEANS: Record<Exclude<WelcomeStepId, "finish">, string> = {
+  agent: "New workspaces start Claude Code until you pick another in the project's settings.",
+  github: "Pull requests and issues stay hidden until you sign in.",
+  theme: "Manor keeps its current theme.",
+  project: "You can add one on the next screen.",
+};

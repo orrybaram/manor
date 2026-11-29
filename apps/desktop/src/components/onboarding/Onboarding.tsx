@@ -15,7 +15,9 @@ export interface OnboardingProps {
 
 /**
  * The zero-projects onboarding screen: the logo and an
- * "Add a project" card. Shown in place of every surface until a project exists.
+ * "Add a project" card. Shown in place of every surface until a project
+ * exists: the web app's first run, and the desktop's once Welcome is done
+ * with no project added. Its projects get the setup wizard.
  */
 export function Onboarding(props: OnboardingProps) {
   const { onAddLocal, onClone } = props;

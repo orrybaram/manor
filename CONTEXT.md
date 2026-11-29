@@ -147,6 +147,13 @@ path and version, `gh` and its sign-in, the Ghostty theme, and recent git repos 
 the usual code folders. Each is found best-effort, and one it can't check says so.
 _Avoid_: environment, diagnostics, health check (that is a remote project's)
 
+**Welcome**:
+The desktop app's first run with zero projects: five guided steps (Your agent, GitHub,
+Theme, First project, Finish) filled from **Setup facts**. Each step can be skipped; a
+project added from it skips the project setup wizard. The web app keeps the plain
+"Add a project" card.
+_Avoid_: onboarding (the older card, still the web app's), setup wizard (that is a project's), checklist
+
 **Set up on** / **Remove from host**:
 Adding a project's repo to a host (clone or adopt a checkout), and dropping a host's
 checkout without deleting files. A "move" is both.

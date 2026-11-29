@@ -48,14 +48,20 @@ export function StateRow(props: {
   );
 }
 
-/** A probe that couldn't tell: say so, and let the user carry on. */
+/**
+ * A probe that couldn't tell: say so in plain words, and let the user carry
+ * on. The probe's own reason is a raw error (a command line, a full path),
+ * so it goes to the console, not the screen.
+ */
 export function CouldNotCheck(props: { what: string; probe: ProbeResult<object> }) {
-  const reason = props.probe.status === "unknown" ? props.probe.reason.replace(/\.$/, "") : null;
+  const reason = props.probe.status === "unknown" ? props.probe.reason : null;
+  if (reason) console.warn(`[welcome] couldn't check ${props.what}:`, reason);
+  const why = reason?.startsWith("Timed out") ? "It didn't answer in time. " : "";
   return (
     <StateRow
       tone="warn"
       title={`Couldn't check ${props.what}`}
-      detail={reason ? `${reason}. You can carry on without it.` : "You can carry on without it."}
+      detail={`${why}You can carry on without it.`}
       data-testid="welcome-could-not-check"
     />
   );

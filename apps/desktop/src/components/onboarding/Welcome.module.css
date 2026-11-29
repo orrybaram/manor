@@ -198,6 +198,11 @@
   font-size: 19px;
 }
 
+/* The phone's progress row already says "Step N of 5". */
+.phone .stepNumber {
+  display: none;
+}
+
 .context {
   margin: 0;
   max-width: 60ch;

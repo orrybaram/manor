@@ -11,7 +11,7 @@ import * as path from "node:path";
 import type { AgentKind } from "./terminal-host/types";
 import { errorMessage } from "./lib/errors";
 import { writeFileAtomic } from "./lib/fs-atomic";
-import { shellQuote } from "./terminal-host/ssh-config";
+import { forkCommand, freshCommand, resumeCommand } from "./agent-resume-rules";
 import { commandAfterCd } from "../src/lib/command-after-cd";
 import { OPENCODE_PLUGIN_FILE, opencodePluginSource, opencodePluginsDir } from "./opencode-plugin";
 
@@ -28,8 +28,10 @@ export interface AgentConnector {
   readonly defaultCommand: string;
 
   /**
-   * Build a command to resume an existing session.
-   * Returns null if the agent doesn't support session resume.
+   * `baseCommand` resuming `sessionId`, keeping only the flags the kind's
+   * resume rule keeps (`./agent-resume-rules.ts`): a session picker such as
+   * `-c` or `--resume <other>` in it gives way to `sessionId`. Null without
+   * an id.
    */
   getResumeCommand(baseCommand: string, sessionId: string): string | null;
 
@@ -41,17 +43,11 @@ export interface AgentConnector {
   getForkCommand(baseCommand: string, sessionId: string, sessionPath: string): string | null;
 
   /**
-   * `baseCommand` without any argument that picks a session (`-c`,
-   * `--resume <id>`, …), so a chosen session's id can be added to it: a
-   * project command that always continues would resume the wrong one.
+   * `baseCommand` for a new session: without anything that picks a session
+   * (`-c`, `--resume <id>`, …), a prompt, or a flag the resume rule doesn't
+   * keep.
    */
-  withoutSessionArgs(baseCommand: string): string;
-
-  /**
-   * Build a command to start a new session with an initial prompt.
-   * Returns null if the agent doesn't support inline prompts.
-   */
-  getPromptCommand(baseCommand: string, prompt: string): string;
+  getFreshCommand(baseCommand: string): string;
 
   /**
    * Register lifecycle hooks in the agent's config so it calls back to Manor.
@@ -72,32 +68,25 @@ export interface AgentConnector {
 
 // ── Shared helpers ──
 
-/**
- * True if the command already specifies session resume, so we must not append again.
- * Matches on whole space-delimited tokens only, to avoid false positives.
- */
-function hasResumeToken(command: string, tokens: string[]): boolean {
-  const args = command.split(/\s+/);
-  return tokens.some((tok) => args.includes(tok));
-}
+/** Resume, fork and fresh commands from the kind's resume rule. */
+abstract class RuleResumedConnector implements AgentConnector {
+  abstract readonly kind: AgentKind;
+  abstract readonly label: string;
+  abstract readonly defaultCommand: string;
+  abstract registerHooks(hookScriptPath: string): string[];
+  abstract registerMcp(mcpServerScriptPath: string): string[];
 
-/**
- * `command` without the flags in `bare` and, with the word after them when
- * it isn't another flag, those in `valued` (also as `--flag=value`).
- */
-function dropArgs(command: string, valued: string[], bare: string[]): string {
-  const args = command.trim().split(/\s+/);
-  const kept: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (bare.includes(arg) || valued.some((v) => arg.startsWith(`${v}=`))) continue;
-    if (valued.includes(arg)) {
-      if (args[i + 1] !== undefined && !args[i + 1].startsWith("-")) i++;
-      continue;
-    }
-    kept.push(arg);
+  getResumeCommand(baseCommand: string, sessionId: string): string | null {
+    return resumeCommand(this.kind, baseCommand, sessionId);
   }
-  return kept.join(" ");
+
+  getForkCommand(baseCommand: string, sessionId: string, sessionPath: string): string | null {
+    return forkCommand(this.kind, baseCommand, sessionId, sessionPath);
+  }
+
+  getFreshCommand(baseCommand: string): string {
+    return freshCommand(this.kind, baseCommand);
+  }
 }
 
 /**
@@ -180,37 +169,11 @@ const CLAUDE_HOOK_ENTRIES = [
   { event: "SessionEnd", matcher: undefined },
 ];
 
-export class ClaudeConnector implements AgentConnector {
+export class ClaudeConnector extends RuleResumedConnector {
   readonly kind: AgentKind = "claude";
   readonly label = "Claude Code";
   readonly defaultCommand = "claude";
 
-  getResumeCommand(baseCommand: string, sessionId: string): string | null {
-    if (!sessionId) return null;
-    if (hasResumeToken(baseCommand, ["--resume", "-r", "--continue", "-c"])) {
-      return baseCommand;
-    }
-    return `${baseCommand} --resume ${shellQuote(sessionId)}`;
-  }
-
-  getForkCommand(baseCommand: string, sessionId: string, _sessionPath: string): string | null {
-    if (!sessionId) return null;
-    return `${baseCommand} --resume ${shellQuote(sessionId)} --fork-session`;
-  }
-
-  withoutSessionArgs(baseCommand: string): string {
-    return dropArgs(baseCommand, ["--resume", "-r", "--session-id"], ["--continue", "-c", "--fork-session"]);
-  }
-
-  getPromptCommand(baseCommand: string, prompt: string): string {
-    const escaped = prompt
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
-      .replace(/\$/g, "\\$")
-      .replace(/`/g, "\\`")
-      .replace(/!/g, "\\!");
-    return `${baseCommand} "${escaped}"`;
-  }
 
   registerHooks(hookScriptPath: string): string[] {
     const settingsPath = path.join(
@@ -324,44 +287,11 @@ const CODEX_HOOK_ENTRIES = [
   { event: "Stop" },
 ];
 
-export class CodexConnector implements AgentConnector {
+export class CodexConnector extends RuleResumedConnector {
   readonly kind: AgentKind = "codex";
   readonly label = "Codex";
   readonly defaultCommand = "codex --yolo";
 
-  getResumeCommand(baseCommand: string, sessionId: string): string | null {
-    if (!sessionId) return null;
-    if (hasResumeToken(baseCommand, ["resume"])) {
-      return baseCommand;
-    }
-    // Codex resume is a subcommand; top-level flags like --yolo are intentionally
-    // dropped as they do not compose cleanly after the resume subcommand.
-    const binary = baseCommand.split(" ")[0] ?? "codex";
-    return `${binary} resume ${shellQuote(sessionId)}`;
-  }
-
-  getForkCommand(baseCommand: string, sessionId: string, _sessionPath: string): string | null {
-    if (!sessionId) return null;
-    // The user's top-level flags come before the subcommand.
-    return `${baseCommand.trim() || "codex"} fork ${shellQuote(sessionId)}`;
-  }
-
-  withoutSessionArgs(baseCommand: string): string {
-    // `resume` and `fork` are subcommands: everything from one on goes.
-    const args = baseCommand.trim().split(/\s+/);
-    const at = args.findIndex((a, i) => i > 0 && (a === "resume" || a === "fork"));
-    return (at < 0 ? args : args.slice(0, at)).join(" ");
-  }
-
-  getPromptCommand(baseCommand: string, prompt: string): string {
-    const escaped = prompt
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
-      .replace(/\$/g, "\\$")
-      .replace(/`/g, "\\`")
-      .replace(/!/g, "\\!");
-    return `${baseCommand} "${escaped}"`;
-  }
 
   registerHooks(hookScriptPath: string): string[] {
     const hooksPath = path.join(
@@ -496,38 +426,11 @@ export class CodexConnector implements AgentConnector {
 
 // ── Pi Connector ──
 
-export class PiConnector implements AgentConnector {
+export class PiConnector extends RuleResumedConnector {
   readonly kind: AgentKind = "pi";
   readonly label = "Pi";
   readonly defaultCommand = "pi";
 
-  getResumeCommand(baseCommand: string, sessionId: string): string | null {
-    if (!sessionId) return null;
-    if (hasResumeToken(baseCommand, ["--session"])) {
-      return baseCommand;
-    }
-    return `${baseCommand} --session ${shellQuote(sessionId)}`;
-  }
-
-  getForkCommand(baseCommand: string, _sessionId: string, sessionPath: string): string | null {
-    // pi forks a session file.
-    if (!sessionPath) return null;
-    return `${baseCommand} --fork ${shellQuote(sessionPath)}`;
-  }
-
-  withoutSessionArgs(baseCommand: string): string {
-    return dropArgs(baseCommand, ["--session", "--fork"], ["--continue", "-c"]);
-  }
-
-  getPromptCommand(baseCommand: string, prompt: string): string {
-    const escaped = prompt
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
-      .replace(/\$/g, "\\$")
-      .replace(/`/g, "\\`")
-      .replace(/!/g, "\\!");
-    return `${baseCommand} "${escaped}"`;
-  }
 
   registerHooks(_hookScriptPath: string): string[] {
     // Pi uses extensions for hooks, not config files.
@@ -676,37 +579,11 @@ export default function (pi: ExtensionAPI) {
 
 // ── Opencode Connector ──
 
-export class OpencodeConnector implements AgentConnector {
+export class OpencodeConnector extends RuleResumedConnector {
   readonly kind: AgentKind = "opencode";
   readonly label = "OpenCode";
   readonly defaultCommand = "opencode";
 
-  getResumeCommand(baseCommand: string, sessionId: string): string | null {
-    if (!sessionId) return null;
-    if (hasResumeToken(baseCommand, ["--session", "-s", "--continue", "-c"])) {
-      return baseCommand;
-    }
-    return `${baseCommand} --session ${shellQuote(sessionId)}`;
-  }
-
-  getForkCommand(baseCommand: string, sessionId: string, _sessionPath: string): string | null {
-    if (!sessionId) return null;
-    return `${baseCommand} --session ${shellQuote(sessionId)} --fork`;
-  }
-
-  withoutSessionArgs(baseCommand: string): string {
-    return dropArgs(baseCommand, ["--session", "-s"], ["--continue", "-c", "--fork"]);
-  }
-
-  getPromptCommand(baseCommand: string, prompt: string): string {
-    const escaped = prompt
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
-      .replace(/\$/g, "\\$")
-      .replace(/`/g, "\\`")
-      .replace(/!/g, "\\!");
-    return `${baseCommand} "${escaped}"`;
-  }
 
   /**
    * opencode has no hook config: Manor's plugin (`./opencode-plugin.ts`) in

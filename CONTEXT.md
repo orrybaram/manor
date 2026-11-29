@@ -43,6 +43,12 @@ _Avoid_: detector state, agent state
 The one module, in Electron main, that turns a pane's **Status signals** into its **Agent status**.
 _Avoid_: detector, relay
 
+**Resume rule**:
+Per **Agent kind**, the arguments that resume or fork a **Session**, and each flag the
+agent was launched with, kept (it shapes the session: model, permissions) or dropped
+(it picks a session or runs one prompt). Applies to resume, fork and fresh launches.
+_Avoid_: resume flags, session args
+
 ### Reaching the machine
 
 **Desktop app**:

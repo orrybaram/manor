@@ -95,6 +95,11 @@ export interface AppPreferences {
    * push — see `isSharedPreferenceKey`.
    */
   promptOverrides: PromptOverrides;
+  /**
+   * The agent command picked on Welcome's "Your agent" step (a connector's
+   * default command, such as `claude` or `codex --yolo`); null until picked.
+   */
+  defaultAgentCommand: string | null;
 }
 
 const DEFAULTS: AppPreferences = {
@@ -141,6 +146,7 @@ const DEFAULTS: AppPreferences = {
   deleteWorkspaceAfterMerge: true,
   mergeCleanups: {},
   promptOverrides: {},
+  defaultAgentCommand: null,
 };
 
 /**

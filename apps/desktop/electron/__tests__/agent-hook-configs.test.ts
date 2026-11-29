@@ -12,6 +12,13 @@ import {
 } from "../agent-hook-configs";
 import { CopilotConnector, GeminiConnector } from "../agent-connectors";
 
+// Which CLIs are "installed": the real lookup reads this machine's PATH.
+const installed = vi.hoisted(() => new Set<string>());
+vi.mock("../backend/find-cli", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../backend/find-cli")>()),
+  findCliSync: (cli: string) => installed.has(cli),
+}));
+
 const SCRIPT = "/home/me/.manor/hooks/notify.sh";
 
 describe("hook event mapping", () => {
@@ -128,6 +135,7 @@ describe("registerHooks on disk", () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), "manor-hook-configs-"));
     process.env.HOME = home;
     delete process.env.COPILOT_HOME;
+    installed.clear();
   });
 
   afterEach(() => {
@@ -152,9 +160,29 @@ describe("registerHooks on disk", () => {
     expect(fs.statSync(file).mtimeMs).toBe(mtime);
   });
 
-  it("creates Gemini's settings when Gemini CLI has never run", () => {
+  it("writes nothing for a CLI that isn't installed and has no config folder", () => {
     expect(new GeminiConnector().registerHooks(SCRIPT)).toEqual([]);
+    expect(new CopilotConnector().registerHooks(SCRIPT)).toEqual([]);
+    expect(fs.existsSync(path.join(home, ".gemini"))).toBe(false);
+    expect(fs.existsSync(path.join(home, ".copilot"))).toBe(false);
+  });
+
+  it("installs for a CLI on the machine that has never run, creating its config", () => {
+    installed.add("gemini");
+    installed.add("copilot");
+    expect(new GeminiConnector().registerHooks(SCRIPT)).toEqual([]);
+    expect(new CopilotConnector().registerHooks(SCRIPT)).toEqual([]);
     expect(JSON.parse(fs.readFileSync(path.join(home, ".gemini", "settings.json"), "utf-8")).hooks).toBeDefined();
+    expect(fs.existsSync(path.join(home, ".copilot", "hooks", "manor.json"))).toBe(true);
+  });
+
+  it("installs when the config folder exists though the CLI isn't found", () => {
+    fs.mkdirSync(path.join(home, ".gemini"));
+    fs.mkdirSync(path.join(home, ".copilot"));
+    new GeminiConnector().registerHooks(SCRIPT);
+    new CopilotConnector().registerHooks(SCRIPT);
+    expect(fs.existsSync(path.join(home, ".gemini", "settings.json"))).toBe(true);
+    expect(fs.existsSync(path.join(home, ".copilot", "hooks", "manor.json"))).toBe(true);
   });
 
   it("leaves a Gemini settings file it can't parse untouched, and says so", () => {
@@ -180,5 +208,28 @@ describe("registerHooks on disk", () => {
     expect(fs.readFileSync(other, "utf-8")).toBe('{"version":1,"hooks":{}}');
     expect(new CopilotConnector().registerHooks(SCRIPT)).toEqual([]);
     expect(fs.readFileSync(file, "utf-8")).toBe(written);
+  });
+});
+
+describe("findCliSync", () => {
+  it("finds an executable on PATH or in a per-user folder, and nothing else", async () => {
+    const { findCliSync: real } = await vi.importActual<typeof import("../backend/find-cli")>("../backend/find-cli");
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "find-cli-sync-"));
+    try {
+      const bin = path.join(root, "bin");
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, "gemini-test-cli"), "#!/bin/sh\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, "not-executable-cli"), "", { mode: 0o644 });
+      fs.mkdirSync(path.join(root, "home", "go", "bin"), { recursive: true });
+      fs.writeFileSync(path.join(root, "home", "go", "bin", "crush-test-cli"), "", { mode: 0o755 });
+      const env = { PATH: bin };
+      const home = path.join(root, "home");
+      expect(real("gemini-test-cli", env, home)).toBe(true);
+      expect(real("crush-test-cli", env, home)).toBe(true);
+      expect(real("not-executable-cli", env, home)).toBe(false);
+      expect(real("missing-test-cli", env, home)).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

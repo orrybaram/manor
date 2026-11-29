@@ -15,6 +15,7 @@ import { forkCommand, freshCommand, resumeCommand } from "./agent-resume-rules";
 import { commandAfterCd } from "../src/lib/command-after-cd";
 import { OPENCODE_PLUGIN_FILE, opencodePluginSource, opencodePluginsDir } from "./opencode-plugin";
 import { copilotHooksFile, withGeminiHooks } from "./agent-hook-configs";
+import { findCliSync } from "./backend/find-cli";
 
 // ── Interface ──
 
@@ -628,6 +629,16 @@ export class OpencodeConnector extends RuleResumedConnector {
 
 // ── Gemini CLI, Copilot CLI and Crush Connectors ──
 
+/**
+ * Whether an agent CLI is in use on this machine: installed (`findCliSync`),
+ * or its config folder exists. Hooks are installed only then, so a machine
+ * without the CLI gets no config folder of it; one installed later is picked
+ * up by the next startup's (or remote connect's) registration.
+ */
+function cliInUse(cli: string, configDir: string): boolean {
+  return fs.existsSync(configDir) || findCliSync(cli);
+}
+
 /** No MCP server of Manor's registered with these yet. */
 abstract class NoMcpConnector extends RuleResumedConnector {
   registerMcp(_mcpServerScriptPath: string): string[] {
@@ -644,7 +655,9 @@ export class GeminiConnector extends NoMcpConnector {
   override readonly promptArg = "-i";
 
   registerHooks(hookScriptPath: string): string[] {
-    const settingsPath = path.join(process.env.HOME || "/tmp", ".gemini", "settings.json");
+    const configDir = path.join(process.env.HOME || "/tmp", ".gemini");
+    if (!cliInUse("gemini", configDir)) return [];
+    const settingsPath = path.join(configDir, "settings.json");
     // A settings file with comments (Gemini allows them) doesn't parse, and is left alone.
     const result = readJsonConfig<Record<string, unknown>>(settingsPath, "Gemini CLI hook registration");
     if (!result.ok) {
@@ -672,6 +685,7 @@ export class CopilotConnector extends NoMcpConnector {
 
   registerHooks(hookScriptPath: string): string[] {
     const home = process.env.COPILOT_HOME || path.join(process.env.HOME || "/tmp", ".copilot");
+    if (!cliInUse("copilot", home)) return [];
     const hooksPath = path.join(home, "hooks", "manor.json");
     const content = JSON.stringify(copilotHooksFile(hookScriptPath), null, 2) + "\n";
     let existing = "";

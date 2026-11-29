@@ -15,15 +15,23 @@ import {
 } from "../lib/program-resume";
 import { usePreferencesStore } from "./preferences-store";
 
+/** A pane's offer, and whether the last try found its shell busy. */
+export interface ShownOffer {
+  offer: ResumeOfferView;
+  /** Resume was asked for while a program ran in front of the shell. */
+  busy: boolean;
+}
+
 interface ResumeOfferState {
-  offers: Record<string, ResumeOfferView>;
-  show(paneId: string, offer: ResumeOfferView): void;
+  offers: Record<string, ShownOffer>;
+  show(paneId: string, offer: ResumeOfferView, busy?: boolean): void;
   clear(paneId: string): void;
 }
 
 export const useResumeOfferStore = create<ResumeOfferState>((set) => ({
   offers: {},
-  show: (paneId, offer) => set((s) => ({ offers: { ...s.offers, [paneId]: offer } })),
+  show: (paneId, offer, busy = false) =>
+    set((s) => ({ offers: { ...s.offers, [paneId]: { offer, busy } } })),
   clear: (paneId) =>
     set((s) => {
       if (!(paneId in s.offers)) return s;
@@ -31,6 +39,29 @@ export const useResumeOfferStore = create<ResumeOfferState>((set) => ({
       return { offers };
     }),
 }));
+
+/** How long a pane waits on preferences before treating nothing as trusted. */
+const PREFERENCES_WAIT_MS = 5_000;
+
+/**
+ * Resolve with whether preferences have loaded, waiting for them: the
+ * trusted list read before then is the default, empty one. A pane that gives
+ * up asks rather than running anything unasked.
+ */
+function preferencesLoaded(): Promise<boolean> {
+  if (usePreferencesStore.getState().loaded) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (loaded: boolean) => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve(loaded);
+    };
+    const timer = setTimeout(() => done(false), PREFERENCES_WAIT_MS);
+    const unsubscribe = usePreferencesStore.subscribe((s) => {
+      if (s.loaded) done(true);
+    });
+  });
+}
 
 /**
  * Ask a pane's daemon for its offer and act on it: run a trusted program at
@@ -49,24 +80,43 @@ export async function offerProgramResume(
   } catch {
     return;
   }
+  if (opts.disposed() || !offer) return;
+  const loaded = await preferencesLoaded();
   if (opts.disposed()) return;
-  const trusted = usePreferencesStore.getState().preferences.resumeTrustedPrograms ?? [];
+  const trusted = loaded
+    ? (usePreferencesStore.getState().preferences.resumeTrustedPrograms ?? [])
+    : [];
   switch (resumeDecision({ offer, trusted, agentPane: opts.agentPane })) {
     case "auto":
-      void api.resolveResume(paneId, "run").catch(() => {});
+      await runOffer(paneId, offer);
       return;
     case "ask":
-      useResumeOfferStore.getState().show(paneId, offer!);
+      useResumeOfferStore.getState().show(paneId, offer);
       return;
     case "none":
       return;
   }
 }
 
+/**
+ * Ask the daemon to run the pane's offer. A shell that isn't at its prompt
+ * keeps the offer, and the strip stays (or appears) saying so.
+ */
+async function runOffer(paneId: string, offer: ResumeOfferView): Promise<void> {
+  let status: string;
+  try {
+    status = (await window.electronAPI.pty.resolveResume(paneId, "run")).status;
+  } catch {
+    return;
+  }
+  if (status === "busy") useResumeOfferStore.getState().show(paneId, offer, true);
+  else useResumeOfferStore.getState().clear(paneId);
+}
+
 /** The strip's Resume: run the offer at the pane's prompt. */
 export function resumeOffer(paneId: string): void {
-  useResumeOfferStore.getState().clear(paneId);
-  void window.electronAPI.pty.resolveResume(paneId, "run").catch(() => {});
+  const shown = useResumeOfferStore.getState().offers[paneId];
+  if (shown) void runOffer(paneId, shown.offer);
 }
 
 /**

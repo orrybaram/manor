@@ -24,8 +24,9 @@ type ResumeStripProps = {
  */
 export function ResumeStrip(props: ResumeStripProps) {
   const { paneId, onAnswered } = props;
-  const offer = useResumeOfferStore((s) => s.offers[paneId]);
-  if (!offer) return null;
+  const shown = useResumeOfferStore((s) => s.offers[paneId]);
+  if (!shown) return null;
+  const { offer, busy } = shown;
   // Escaped: a command may hold characters that hide or reorder text.
   const command = displayArgv(offer.argv);
   const full = offer.cwd ? `${command}\nin ${displayArgv([offer.cwd])}` : command;
@@ -37,6 +38,11 @@ export function ResumeStrip(props: ResumeStripProps) {
       <span className={styles.command} title={full} data-testid="resume-strip-command">
         {command}
       </span>
+      {busy && (
+        <span className={styles.busy} data-testid="resume-strip-busy">
+          Finish what's running here first
+        </span>
+      )}
       <Button
         variant="primary"
         size="sm"

@@ -35,6 +35,12 @@
   font-size: 11px;
 }
 
+.busy {
+  flex: none;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
 .strip .button {
   flex: none;
   height: 20px;

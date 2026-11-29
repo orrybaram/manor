@@ -7,6 +7,7 @@ import ChevronRight from "lucide-react/dist/esm/icons/chevron-right";
 import Palette from "lucide-react/dist/esm/icons/palette";
 import Settings from "lucide-react/dist/esm/icons/settings";
 import Keyboard from "lucide-react/dist/esm/icons/keyboard";
+import SquareTerminal from "lucide-react/dist/esm/icons/square-terminal";
 import Bell from "lucide-react/dist/esm/icons/bell";
 import Link from "lucide-react/dist/esm/icons/link";
 import Smartphone from "lucide-react/dist/esm/icons/smartphone";
@@ -18,6 +19,7 @@ import { useThemeStore } from "../../../store/theme-store";
 import { useRestoreFocus } from "../../../hooks/useRestoreFocus";
 import { GeneralSettingsPage } from "../GeneralSettingsPage";
 import { AppSettingsPage } from "../AppSettingsPage";
+import { TerminalSettingsPage } from "../TerminalSettingsPage";
 import { KeybindingsPage } from "../KeybindingsPage";
 import { NotificationsPage } from "../NotificationsPage";
 import { IntegrationsPage } from "../IntegrationsPage";
@@ -388,6 +390,16 @@ export function SettingsModal(props: SettingsModalProps) {
                   </button>
 
                   <button
+                    data-testid="settings-nav-terminal"
+                    className={`${styles.navItem} ${page.type === "terminal" ? styles.navItemActive : ""}`}
+                    aria-current={page.type === "terminal" ? "page" : undefined}
+                    onClick={() => setPage({ type: "terminal" })}
+                  >
+                    <SquareTerminal size={14} />
+                    <span>Terminal</span>
+                  </button>
+
+                  <button
                     data-testid="settings-nav-keybindings"
                     className={`${styles.navItem} ${page.type === "keybindings" ? styles.navItemActive : ""}`}
                     aria-current={page.type === "keybindings" ? "page" : undefined}
@@ -501,6 +513,7 @@ export function SettingsModal(props: SettingsModalProps) {
                 <div className={styles.content} ref={contentRef} tabIndex={-1}>
                   {page.type === "general" && <GeneralSettingsPage />}
                   {page.type === "app" && <AppSettingsPage />}
+                  {page.type === "terminal" && <TerminalSettingsPage />}
                   {page.type === "keybindings" && <KeybindingsPage />}
                   {page.type === "notifications" && <NotificationsPage />}
                   {page.type === "integrations" && <IntegrationsPage />}

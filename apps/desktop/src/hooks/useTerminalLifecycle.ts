@@ -30,6 +30,7 @@ import { classifyShellOutput } from "../lib/shell-ready";
 import { installKittyKeyboard } from "../lib/kitty-keyboard";
 import { paneCreateHostId, useTerminalConnection } from "./useTerminalConnection";
 import { useRemotePaneStore } from "../store/remote-pane-store";
+import { offerProgramResume } from "../store/resume-offer-store";
 import {
   isRemotePane,
   pasteClipboardImage,
@@ -643,6 +644,12 @@ export function useTerminalLifecycle(
               const resumeAgent = activeAgents.find(
                 (t) => t.paneId === paneId && !t.resumedAt,
               );
+              // Not an agent's pane: the program it ran may have left a
+              // Resume record to come back with.
+              if (!resumeAgent && !disposed) {
+                const agentPane = activeAgents.some((t) => t.paneId === paneId);
+                void offerProgramResume(paneId, { agentPane, disposed: () => disposed });
+              }
               if (!resumeAgent || disposed) return;
 
               // Mark resumed immediately to prevent double-launch on re-mount
@@ -654,6 +661,11 @@ export function useTerminalLifecycle(
               const command = resumeCmd ?? resumeAgent.agentCommand;
               if (command) sendOnShellReady(command, { submit: true });
             })();
+          } else {
+            // A warm reattach still shows an offer nobody answered before
+            // the app restarted.
+            const agentPane = !!useAppStore.getState().paneAgentStatus[paneId]?.kind;
+            void offerProgramResume(paneId, { agentPane, disposed: () => disposed });
           }
         },
         (err: unknown) => {

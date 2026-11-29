@@ -21,6 +21,7 @@ describe("getAgentKindForCommand", () => {
   it("names copilot copilot, though it holds pi", () => {
     expect(getAgentKindForCommand("copilot --yolo")).toBe("copilot");
     expect(getAgentKindForCommand("pi")).toBe("pi");
+    expect(getAgentKindForCommand("claude-copilot")).toBe("claude");
     expect(getAgentKindForCommand("gemini -y")).toBe("gemini");
     expect(getAgentKindForCommand("/home/me/go/bin/crush")).toBe("crush");
   });

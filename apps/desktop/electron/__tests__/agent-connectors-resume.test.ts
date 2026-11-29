@@ -8,9 +8,11 @@ import {
   GeminiConnector,
   CopilotConnector,
   CrushConnector,
+  getAllConnectors,
   getConnector,
   getConnectorForCommand,
 } from "../agent-connectors";
+import { droppedPromptWarning } from "../../src/lib/agent-command";
 
 // ── ClaudeConnector ────────────────────────────────────────────────────────────
 
@@ -200,7 +202,7 @@ describe("getConnector registry", () => {
 
 // ── Gemini CLI, Copilot CLI, Crush ──────────────────────────────────────────
 
-describe("connectors for the kinds Manor doesn't hook", () => {
+describe("connectors for gemini, copilot and crush", () => {
   it.each([
     ["gemini", GeminiConnector, "Gemini CLI"],
     ["copilot", CopilotConnector, "Copilot CLI"],
@@ -213,11 +215,11 @@ describe("connectors for the kinds Manor doesn't hook", () => {
     expect(getConnectorForCommand(kind)).toBe(connector);
   });
 
-  it("registers no hooks or MCP server", () => {
+  it("registers no MCP server, and crush no hooks", () => {
     for (const kind of ["gemini", "copilot", "crush"] as const) {
-      expect(getConnector(kind).registerHooks("/x/hook.sh")).toEqual([]);
       expect(getConnector(kind).registerMcp("/x/mcp.js")).toEqual([]);
     }
+    expect(getConnector("crush").registerHooks("/x/hook.sh")).toEqual([]);
   });
 
   it.each([
@@ -245,6 +247,12 @@ describe("connectors for the kinds Manor doesn't hook", () => {
     expect(getConnector("crush").promptArg).toBe("none");
     expect(getConnector("claude").promptArg).toBe("positional");
   });
+
+  it("warns about a dropped prompt for exactly the kinds that take none", () => {
+    for (const connector of getAllConnectors()) {
+      expect(droppedPromptWarning(connector.kind) !== null).toBe(connector.promptArg === "none");
+    }
+  });
 });
 
 describe("getConnectorForCommand", () => {
@@ -255,6 +263,7 @@ describe("getConnectorForCommand", () => {
     ["cd /repo && gemini -y", "gemini"],
     ["/home/me/go/bin/crush", "crush"],
     ["my-claude-wrapper", "claude"],
+    ["claude-copilot", "claude"],
     ["/repo/pipelines/tests/fake-agents/gemini", "gemini"],
     ["/opt/codex-tools/run", "codex"],
     ["aider", "claude"],

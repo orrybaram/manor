@@ -14,6 +14,7 @@ import { writeFileAtomic } from "./lib/fs-atomic";
 import { forkCommand, freshCommand, resumeCommand } from "./agent-resume-rules";
 import { commandAfterCd } from "../src/lib/command-after-cd";
 import { OPENCODE_PLUGIN_FILE, opencodePluginSource, opencodePluginsDir } from "./opencode-plugin";
+import { copilotHooksFile, withGeminiHooks } from "./agent-hook-configs";
 
 // ── Interface ──
 
@@ -627,43 +628,79 @@ export class OpencodeConnector extends RuleResumedConnector {
 
 // ── Gemini CLI, Copilot CLI and Crush Connectors ──
 
-/**
- * An agent Manor launches, detects and resumes, but doesn't wire into: it has
- * no hooks or MCP server of Manor's yet, so its Agent status comes from its
- * process and output alone.
- */
-abstract class UnhookedConnector extends RuleResumedConnector {
-  registerHooks(_hookScriptPath: string): string[] {
-    return [];
-  }
-
+/** No MCP server of Manor's registered with these yet. */
+abstract class NoMcpConnector extends RuleResumedConnector {
   registerMcp(_mcpServerScriptPath: string): string[] {
     return [];
   }
 }
 
-export class GeminiConnector extends UnhookedConnector {
+/** Gemini CLI: hooks under `hooks` in `~/.gemini/settings.json` (`./agent-hook-configs.ts`). */
+export class GeminiConnector extends NoMcpConnector {
   readonly kind: AgentKind = "gemini";
   readonly label = "Gemini CLI";
   readonly defaultCommand = "gemini";
   // A positional prompt runs one-shot when gemini thinks it's headless (`CI=true`).
   override readonly promptArg = "-i";
+
+  registerHooks(hookScriptPath: string): string[] {
+    const settingsPath = path.join(process.env.HOME || "/tmp", ".gemini", "settings.json");
+    // A settings file with comments (Gemini allows them) doesn't parse, and is left alone.
+    const result = readJsonConfig<Record<string, unknown>>(settingsPath, "Gemini CLI hook registration");
+    if (!result.ok) {
+      console.warn(`[agent-connectors] ${result.warning}`);
+      return [result.warning];
+    }
+    const next = withGeminiHooks(result.data, hookScriptPath);
+    if (next === result.data) return [];
+    try {
+      writeFileAtomic(settingsPath, JSON.stringify(next, null, 2) + "\n");
+    } catch (err) {
+      return [`Gemini CLI hooks not installed in ${settingsPath}: ${errorMessage(err)}`];
+    }
+    return [];
+  }
 }
 
-export class CopilotConnector extends UnhookedConnector {
+/** Copilot CLI: its own user-level hooks file, `~/.copilot/hooks/manor.json`. */
+export class CopilotConnector extends NoMcpConnector {
   readonly kind: AgentKind = "copilot";
   readonly label = "Copilot CLI";
   readonly defaultCommand = "copilot";
   // No positional prompt: a bare word reads as a subcommand.
   override readonly promptArg = "-i";
+
+  registerHooks(hookScriptPath: string): string[] {
+    const home = process.env.COPILOT_HOME || path.join(process.env.HOME || "/tmp", ".copilot");
+    const hooksPath = path.join(home, "hooks", "manor.json");
+    const content = JSON.stringify(copilotHooksFile(hookScriptPath), null, 2) + "\n";
+    let existing = "";
+    try {
+      existing = fs.readFileSync(hooksPath, "utf-8");
+    } catch {
+      // Not written yet.
+    }
+    if (existing === content) return [];
+    try {
+      writeFileAtomic(hooksPath, content);
+    } catch (err) {
+      return [`Copilot CLI hooks not installed at ${hooksPath}: ${errorMessage(err)}`];
+    }
+    return [];
+  }
 }
 
-export class CrushConnector extends UnhookedConnector {
+/** Crush has no hook system: its Agent status comes from its process and output alone. */
+export class CrushConnector extends NoMcpConnector {
   readonly kind: AgentKind = "crush";
   readonly label = "Crush";
   readonly defaultCommand = "crush";
   // Only `crush run` takes a prompt, and it isn't interactive.
   override readonly promptArg = "none";
+
+  registerHooks(_hookScriptPath: string): string[] {
+    return [];
+  }
 }
 
 // ── Registry ──
@@ -713,7 +750,8 @@ export function getAllAgentKinds(): AgentKind[] {
 /**
  * Detect which connector matches a given agent command string: the kind
  * whose name the command's first word contains, its basename before the
- * rest of its path, the longest such name winning (`copilot` holds `pi`).
+ * rest of its path. The name found earliest wins, then the longest
+ * (`copilot` holds `pi`; `claude-copilot` is claude).
  * Falls back to the default (Claude) connector if no match. Mirrors
  * `getAgentKindForCommand` in `src/agent-defaults.ts`.
  */
@@ -722,13 +760,15 @@ export function getConnectorForCommand(command: string): AgentConnector {
   const firstToken = commandAfterCd(command).split(" ")[0]?.toLowerCase() ?? "";
   const base = firstToken.split("/").pop() ?? "";
   for (const word of [base, firstToken]) {
-    let best: AgentConnector | null = null;
+    let best: { connector: AgentConnector; at: number } | null = null;
     for (const connector of connectors.values()) {
-      if (word.includes(connector.kind) && connector.kind.length > (best?.kind.length ?? 0)) {
-        best = connector;
+      const at = word.indexOf(connector.kind);
+      if (at < 0) continue;
+      if (!best || at < best.at || (at === best.at && connector.kind.length > best.connector.kind.length)) {
+        best = { connector, at };
       }
     }
-    if (best) return best;
+    if (best) return best.connector;
   }
   return connectors.get("claude")!;
 }

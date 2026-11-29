@@ -1079,3 +1079,78 @@ describe("agent-hook.js — the file a PostToolUse wrote", () => {
     expect(without.searchParams.has("filePath")).toBe(false);
   });
 });
+
+describe("agent-hook.js — Gemini CLI and Copilot CLI events", () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = path.join(os.tmpdir(), `manor-hook-js-test-${crypto.randomUUID()}`);
+    fs.mkdirSync(path.join(tmpDir, ".manor"), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, ".manor", "hook-port"), "54321");
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  async function send(payload: object, env: Record<string, string>) {
+    const { fn, calls } = makeFetch();
+    const stdout = makeStdout();
+    await agentHook.main({
+      argv: ["node", "agent-hook.js"],
+      stdin: makeStdin(JSON.stringify(payload)),
+      env: { MANOR_PANE_ID: "pane-1", ...env },
+      homeDir: tmpDir,
+      fetch: fn,
+      stderr: makeStderr(),
+      stdout,
+    });
+    expect(stdout.lines).toEqual([]);
+    expect(calls).toHaveLength(1);
+    return new URL(calls[0]!.url).searchParams;
+  }
+
+  it("reports Gemini's AfterAgent as the Manor event in its env, with the payload's session", async () => {
+    const params = await send(
+      {
+        hook_event_name: "AfterAgent",
+        session_id: "g-1",
+        transcript_path: "/h/.gemini/tmp/x/chats/session-1.jsonl",
+      },
+      // The pane was started for claude; the hook says it is gemini's.
+      { MANOR_AGENT_KIND: "claude", MANOR_HOOK_KIND: "gemini", MANOR_HOOK_EVENT: "Stop" },
+    );
+    expect(params.get("kind")).toBe("gemini");
+    expect(params.get("eventType")).toBe("Stop");
+    expect(params.get("sessionId")).toBe("g-1");
+    expect(params.get("transcriptPath")).toBe("/h/.gemini/tmp/x/chats/session-1.jsonl");
+  });
+
+  it("reads Copilot's camelCase sessionId and transcriptPath", async () => {
+    const params = await send(
+      { sessionId: "c-1", transcriptPath: "/h/.copilot/session-state/c-1/events.jsonl", stopReason: "end_turn" },
+      { MANOR_HOOK_KIND: "copilot", MANOR_HOOK_EVENT: "Stop" },
+    );
+    expect(params.get("kind")).toBe("copilot");
+    expect(params.get("eventType")).toBe("Stop");
+    expect(params.get("sessionId")).toBe("c-1");
+    expect(params.get("transcriptPath")).toBe("/h/.copilot/session-state/c-1/events.jsonl");
+  });
+
+  it("marks a mapped permission notification as a permission prompt", async () => {
+    const params = await send(
+      { hook_event_name: "Notification", session_id: "g-1", notification_type: "ToolPermission" },
+      { MANOR_HOOK_KIND: "gemini", MANOR_HOOK_EVENT: "Notification", MANOR_HOOK_NOTIFICATION: "permission_prompt" },
+    );
+    expect(params.get("eventType")).toBe("Notification");
+    expect(params.get("notificationKind")).toBe("permission_prompt");
+  });
+
+  it("prints no Claude hint for a Gemini SessionStart", async () => {
+    const params = await send(
+      { hook_event_name: "SessionStart", session_id: "g-1", source: "startup" },
+      { MANOR_HOOK_KIND: "gemini", MANOR_HOOK_EVENT: "SessionStart" },
+    );
+    expect(params.get("eventType")).toBe("SessionStart");
+  });
+});

@@ -37,13 +37,33 @@ const AGENT_KIND_BY_NAME: ReadonlyArray<readonly [name: string, kind: AgentKind]
 export const AGENT_NAMES: readonly string[] = AGENT_KIND_BY_NAME.map(([name]) => name);
 
 /**
+ * The agents whose name is a common word in a path (`~/code/gemini-chat`,
+ * `copilot-demo`), so a command line counts as one only in its install
+ * shape: a path through its npm package, or a word whose basename (less
+ * `.js`/`.mjs`/`.cjs`) is the name. Mirrored by `STRICT_AGENT_PACKAGES` in
+ * `native/manor-pty/src/foreground.rs`.
+ */
+const STRICT_AGENT_PACKAGES: Readonly<Record<string, string>> = {
+  gemini: "@google/gemini-cli",
+  copilot: "@github/copilot",
+  crush: "@charmland/crush",
+};
+
+function commandPattern(name: string): RegExp {
+  const pkg = STRICT_AGENT_PACKAGES[name];
+  if (!pkg) return new RegExp(`\\b${name}\\b`, "i");
+  return new RegExp(`/${pkg}/|(?:^|[\\s/])${name}(?:\\.[cm]?js)?(?=\\s|$)`, "i");
+}
+
+/**
  * Patterns that find a known agent CLI in a process's command line (e.g.
  * `node /usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.mjs`), in
  * match order. Used by `pty-subprocess.ts` when the foreground process is a
- * JS runtime or a version string.
+ * JS runtime or a version string. A name as a word, except the
+ * `STRICT_AGENT_PACKAGES` ones.
  */
 export const AGENT_COMMAND_PATTERNS: ReadonlyArray<readonly [RegExp, AgentKind]> =
-  AGENT_KIND_BY_NAME.map(([name, kind]) => [new RegExp(`\\b${name}\\b`, "i"), kind] as const);
+  AGENT_KIND_BY_NAME.map(([name, kind]) => [commandPattern(name), kind] as const);
 
 /** The Agent kind of a foreground process name, or null for anything else. */
 export function agentKindForProcess(name: string): AgentKind | null {

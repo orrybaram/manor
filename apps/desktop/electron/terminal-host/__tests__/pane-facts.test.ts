@@ -58,6 +58,18 @@ describe("agentKindForProcess", () => {
     expect(kindOf("node /opt/lib/node_modules/@charmland/crush/run-crush.js")).toBe("crush");
     expect(kindOf("node /srv/api/server.js")).toBeNull();
   });
+
+  it("doesn't take a project folder named like gemini, copilot or crush for the agent", () => {
+    const kindOf = (line: string) =>
+      AGENT_COMMAND_PATTERNS.find(([re]) => re.test(line))?.[1] ?? null;
+    expect(kindOf("node /Users/me/code/gemini-chat/node_modules/.bin/next dev")).toBeNull();
+    expect(kindOf("node /Users/me/code/copilot-demo/server.js")).toBeNull();
+    expect(kindOf("node /Users/me/code/crush-game/index.js")).toBeNull();
+    expect(kindOf("node /Users/me/gemini/node_modules/.bin/vite")).toBeNull();
+    // claude and pi keep matching as words.
+    expect(kindOf("node /opt/Claude/bin/run")).toBe("claude");
+    expect(kindOf("node /usr/lib/node_modules/pi-coding-agent/dist/cli.js")).toBe("pi");
+  });
 });
 
 describe("PaneFactsExtractor", () => {

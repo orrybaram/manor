@@ -58,12 +58,16 @@
  *  F3  Otherwise facts decide every status: foreground kind, then title rules
  *      for the matching Agent kind only, then the output hint.
  *
- *  F4  A Program status on the pane (see P1) outranks the title and output
- *      hint rules of F3: they are skipped while it has one.
+ *  F4  A working or blocked Program status (see P1) outranks the title and
+ *      output hint rules of F3: they are skipped while the pane has one. A
+ *      settled done / error does not, nor does any record reported before
+ *      the agent was detected (P0).
  *
  * Program status (`reconcileProgramStatus`; also run by a `paneFacts` signal
  * whose records changed)
- *  P1  The pane's worst OSC 7501 record (blocked > error > working > done >
+ *  P0  Only records reported after the tracked agent was detected count:
+ *      newly seeing an agent sets `programSeqFloor` to the newest `seq`.
+ *  P1  The pane's worst counted OSC 7501 record (blocked > error > working > done >
  *      idle) is recorded. Hook-driven panes and panes with no agent tracked
  *      take nothing else from it (hooks win; a plain pane's Program status is
  *      not an Agent status). Otherwise: blocked → requires_input, working →
@@ -216,6 +220,7 @@ export function initialPaneState(paneId: string): PaneAgentState {
     lastUnattributedHookAt: null,
     lastFacts: null,
     programState: null,
+    programSeqFloor: 0,
     kind: null,
     status: "idle",
     statusReason: "no agent",
@@ -863,8 +868,8 @@ function reconcileFacts(
   ctx: ReconcileContext,
 ): ReconcileResult {
   const records = facts.programStatus ?? [];
-  const summary = programSummary(records);
-  const fromFacts = reconcileFactsRules(state, facts, summary, ctx);
+  const fromFacts = reconcileFactsRules(state, facts, records, ctx);
+  const summary = programSummary(countedRecords(records, fromFacts.state.programSeqFloor));
   if (sameSummary(summary, state.programState)) return fromFacts;
   const fromProgram = reconcileProgramStatus(fromFacts.state, records, ctx);
   const effects = [...fromFacts.effects, ...fromProgram.effects].filter(
@@ -876,7 +881,7 @@ function reconcileFacts(
 function reconcileFactsRules(
   state: PaneAgentState,
   facts: PaneFacts,
-  program: ProgramSummary | null,
+  records: readonly ProgramStatusRecord[],
   ctx: ReconcileContext,
 ): ReconcileResult {
   const prevFacts = state.lastFacts;
@@ -926,7 +931,8 @@ function reconcileFactsRules(
   if (fgKind && fgKind !== state.kind) {
     // A newly seen agent stays idle until something shows it is busy.
     reason = `${fgKind} process in the foreground`;
-    next = { ...withStatus(next, "idle", reason), kind: fgKind };
+    // P0 — what programs reported before it is not this agent's status.
+    next = { ...withStatus(next, "idle", reason), kind: fgKind, programSeqFloor: newestSeq(records) };
   }
 
   if (!next.kind) {
@@ -939,8 +945,10 @@ function reconcileFactsRules(
     return result(state, next, `pane facts debounced: hook ${sinceHook}ms ago`);
   }
 
-  // F4 — the program's own word outranks the heuristics below.
-  if (program) {
+  // F4 — a program's own word that it is busy or waiting outranks the
+  // heuristics below; a settled or earlier record does not.
+  const program = programSummary(countedRecords(records, next.programSeqFloor));
+  if (program && (program.state === "working" || program.state === "blocked")) {
     return result(state, next, "pane facts heuristics skipped: program status reported");
   }
 
@@ -983,6 +991,20 @@ function programSummary(records: readonly ProgramStatusRecord[]): ProgramSummary
   return { state: worst.state, kind: worst.state === "blocked" ? (worst.kind ?? null) : null };
 }
 
+/** The records that count for the tracked agent (P0). */
+function countedRecords(
+  records: readonly ProgramStatusRecord[],
+  floor: number,
+): readonly ProgramStatusRecord[] {
+  return floor === 0 ? records : records.filter((r) => r.seq > floor);
+}
+
+function newestSeq(records: readonly ProgramStatusRecord[]): number {
+  let max = 0;
+  for (const r of records) if (r.seq > max) max = r.seq;
+  return max;
+}
+
 function sameSummary(a: ProgramSummary | null, b: ProgramSummary | null): boolean {
   return a === b || (a !== null && b !== null && a.state === b.state && a.kind === b.kind);
 }
@@ -993,7 +1015,7 @@ function reconcileProgramStatus(
   records: readonly ProgramStatusRecord[],
   ctx: ReconcileContext,
 ): ReconcileResult {
-  const summary = programSummary(records);
+  const summary = programSummary(countedRecords(records, state.programSeqFloor));
   const recorded: PaneAgentState = { ...state, programState: summary };
   if (state.hookDriven) {
     return result(state, recorded, "program status ignored: pane is hook-driven");

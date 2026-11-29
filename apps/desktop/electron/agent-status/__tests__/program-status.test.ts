@@ -116,6 +116,55 @@ describe("reconcile — Program status on an agent pane with no hooks", () => {
   });
 });
 
+describe("reconcile — Program status left by an earlier program", () => {
+  it("a done from `make` before the agent started does not silence its heuristics", () => {
+    const leftover = [rec({ state: "done", app: "make", seq: 7 })];
+    const rs = run([
+      facts({ foreground: { name: "make", kind: null }, programStatus: leftover }),
+      facts({ foreground: null, programStatus: leftover }),
+      facts({ programStatus: leftover }),
+      facts({ programStatus: leftover, outputHint: { hint: "thinking", at: 1 } }),
+      facts({ programStatus: leftover, outputHint: { hint: "requires_input", at: 2 } }),
+    ]);
+    expect(rs.map((r) => r.status)).toEqual(["idle", "idle", "idle", "thinking", "requires_input"]);
+    expect(rs[2].state.programSeqFloor).toBe(7);
+    expect(rs[2].state.programState).toBeNull();
+  });
+
+  it("a record from before the agent was detected never decides its status", () => {
+    const stale = [rec({ id: "w", state: "blocked", kind: "auth", seq: 3 })];
+    const rs = run([
+      facts({ foreground: null, programStatus: stale }),
+      facts({ programStatus: stale }),
+      facts({ programStatus: stale, outputHint: { hint: "working", at: 1 } }),
+    ]);
+    expect(rs.map((r) => r.status)).toEqual(["idle", "idle", "working"]);
+  });
+
+  it("the agent's own reports after detection count", () => {
+    const stale = rec({ state: "done", seq: 3 });
+    const rs = run([
+      facts({ foreground: null, programStatus: [stale] }),
+      facts({ programStatus: [stale] }),
+      facts({ programStatus: [rec({ state: "working", seq: 4 })] }),
+      facts({ programStatus: [rec({ state: "working", seq: 4 })], outputHint: { hint: "idle", at: 1 } }),
+      facts({ programStatus: [rec({ state: "done", seq: 5 })] }),
+    ]);
+    expect(rs.map((r) => r.status)).toEqual(["idle", "idle", "working", "working", "responded"]);
+  });
+
+  it("a settled done after detection does not silence later heuristics", () => {
+    const done = [rec({ state: "done", seq: 2 })];
+    const rs = run([
+      facts(),
+      facts({ programStatus: [rec({ state: "working", seq: 1 })] }),
+      facts({ programStatus: done }),
+      facts({ programStatus: done, outputHint: { hint: "thinking", at: 1 } }),
+    ]);
+    expect(rs.map((r) => r.status)).toEqual(["idle", "working", "responded", "thinking"]);
+  });
+});
+
 describe("reconcile — Program status on a hook-driven pane", () => {
   it("hooks win: a blocked report does not move a thinking turn", () => {
     const rs = run([

@@ -150,11 +150,18 @@ export interface PaneAgentState {
   /** The last Pane facts received, or null. */
   readonly lastFacts: PaneFacts | null;
   /**
-   * The pane's worst Program status record's state (and `kind`, for
-   * `blocked`), or null when it has none. While set, the Pane facts
-   * heuristics (title, output hint) decide nothing.
+   * The worst state (and `kind`, for `blocked`) of the pane's Program status
+   * records that count (`programSeqFloor`), or null when none do. While it is
+   * `working` or `blocked`, the Pane facts heuristics (title, output hint)
+   * decide nothing.
    */
   readonly programState: ProgramSummary | null;
+  /**
+   * Program status records with a `seq` at or below this were reported before
+   * the tracked agent was detected — a `done` left by an earlier `make`, say —
+   * and count for nothing in its status. Set whenever an agent is newly seen.
+   */
+  readonly programSeqFloor: number;
   /** The Agent kind currently tracked on the pane, or null. */
   readonly kind: AgentKind | null;
   /** The pane's current Agent status. */

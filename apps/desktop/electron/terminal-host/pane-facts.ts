@@ -14,7 +14,7 @@
  * subprocess both import it.
  */
 
-import type { AgentKind, OutputHint, PaneFacts } from "./types";
+import type { AgentKind, OutputHint, PaneFacts, ProgramStatusRecord } from "./types";
 
 // ── Agent kinds ──
 
@@ -275,6 +275,7 @@ export class PaneFactsExtractor {
   private foreground: PaneFacts["foreground"] = null;
   private title: string | null = null;
   private outputHint: PaneFacts["outputHint"] = null;
+  private programStatus: ProgramStatusRecord[] = [];
 
   /** The last hint detected since the foreground changed (not necessarily emitted). */
   private lastHint: OutputHint | null = null;
@@ -291,6 +292,9 @@ export class PaneFactsExtractor {
       foreground: this.foreground ? { ...this.foreground } : null,
       title: this.title,
       outputHint: this.outputHint ? { ...this.outputHint } : null,
+      ...(this.programStatus.length > 0
+        ? { programStatus: this.programStatus.map((record) => ({ ...record })) }
+        : {}),
     };
   }
 
@@ -324,6 +328,16 @@ export class PaneFactsExtractor {
     this.foreground = next;
     // The next hint is new whatever it is: it belongs to whatever is now running.
     this.lastHint = null;
+    this.emit();
+  }
+
+  /**
+   * The pane's Program status records changed (OSC 7501, a prompt, an exit
+   * or a reset; see `program-status.ts`). The caller only calls on a change.
+   */
+  setProgramStatus(records: ProgramStatusRecord[]): void {
+    if (records.length === 0 && this.programStatus.length === 0) return;
+    this.programStatus = records;
     this.emit();
   }
 

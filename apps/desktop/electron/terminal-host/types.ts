@@ -467,6 +467,46 @@ export interface PaneFacts {
    * re-applies the hint only when `at` changes.
    */
   outputHint: { hint: OutputHint; at: number } | null;
+  /**
+   * The pane's Program status records (OSC 7501), root first. Absent when
+   * there are none, and from a daemon that predates them.
+   */
+  programStatus?: ProgramStatusRecord[];
+}
+
+// ── Program status (OSC 7501) ──
+
+/** A Program status record's state (`clear` is a command, never stored). */
+export type ProgramState = "idle" | "working" | "done" | "blocked" | "error";
+
+/** What a `blocked` record waits on. */
+export type ProgramBlockedKind = "permission" | "question" | "auth";
+
+/**
+ * One Program status record, as a program last reported it over OSC 7501
+ * (`program-status.ts`). Distinct from Agent status: any program in any pane
+ * can report one, and the daemon only stores what it was told.
+ */
+export interface ProgramStatusRecord {
+  /** The record's id path; `""` is the root record. */
+  id: string;
+  state: ProgramState;
+  /** `blocked` only. */
+  kind?: ProgramBlockedKind;
+  /** 0–100, `working` / `blocked` only; absent means indeterminate. */
+  progress?: number;
+  /** The program's stable identifier, inherited from the nearest ancestor that has one. */
+  app?: string;
+  /** Decoded `title`: one line, no control characters. */
+  title?: string;
+  /** Decoded `msg`: one line, no control characters. */
+  msg?: string;
+  /**
+   * Increases with every report the daemon applies to this pane, so a
+   * replaced record is a new one (a `done` the user saw, reported again, is
+   * unseen again).
+   */
+  seq: number;
 }
 
 // ── Stream socket event types ──

@@ -1,0 +1,144 @@
+/*
+ * The key bar: a pill floating just above the soft keyboard. It is portaled
+ * to `body`, outside the phone shell, because `KeyboardLift` lifts the shell
+ * with a `translate`, which would carry a fixed child up with it.
+ * `TerminalKeyBar` sets `top` from the visual viewport.
+ */
+.bar {
+  position: fixed;
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.pill {
+  pointer-events: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 42px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border-radius: 21px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 6px 20px rgb(0 0 0 / 0.33),
+    inset 0 0 0 1px var(--control-border);
+  color: var(--text-selected);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.folded .pill {
+  flex: 0 0 42px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* The keys before the arrows; they scroll sideways, fading at whichever end
+   has more keys past it (`data-more`, set as it scrolls). */
+.scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  --fade-start: 0px;
+  --fade-end: 0px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+}
+
+.scroll[data-more~="start"] {
+  --fade-start: 28px;
+}
+
+.scroll[data-more~="end"] {
+  --fade-end: 28px;
+}
+
+.scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.divider {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  margin: 0 2px;
+  background: var(--control-border);
+}
+
+.arrows {
+  flex: none;
+  display: flex;
+}
+
+.key {
+  flex: none;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 17px;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 120ms ease,
+    transform 80ms ease;
+}
+
+.key:active,
+.key[data-pressed] {
+  background: var(--hover);
+  transform: scale(0.94);
+}
+
+.key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.key[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.arrows .key {
+  min-width: 30px;
+  padding: 0;
+}
+
+.fold {
+  padding: 0;
+  color: var(--text-dim);
+}
+
+.folded .fold {
+  color: var(--text-selected);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .key {
+    transition: none;
+  }
+}

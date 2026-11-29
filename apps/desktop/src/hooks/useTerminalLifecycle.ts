@@ -42,6 +42,7 @@ import { useTerminalHotkeys } from "./useTerminalHotkeys";
 import { useOwnerFit, useFollowerFit } from "./useTerminalResize";
 import { currentTerminalFont, useTerminalFont } from "./useTerminalFont";
 import { useMountEffect } from "./useMountEffect";
+import { applyCtrl } from "../terminal/ctrl-latch";
 import {
   registerTerminal,
   unregisterTerminal,
@@ -675,7 +676,8 @@ export function useTerminalLifecycle(
       // what the user sees, and what xterm answers from, is the whole stream.
       const dataDisposable = t.onData((data) => {
         catchUp();
-        write(data);
+        // A phone's key bar may have armed a one-shot Ctrl for this key.
+        write(applyCtrl(data));
       });
       const textarea = t.textarea;
       textarea?.addEventListener("focus", catchUp);

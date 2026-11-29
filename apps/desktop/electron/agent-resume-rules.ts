@@ -8,16 +8,23 @@
  *
  * - A leading `cd … &&` and everything up to and including the program's own
  *   word (the first word named like one of the rule's `programs`, such as
- *   `claude` in `FOO=1 npx claude` or `/opt/bin/claude`; else the first word
- *   that isn't a `VAR=value`) is kept exactly as typed: env assignments,
- *   wrappers and paths.
+ *   `claude` in `FOO=1 npx claude` or `/opt/bin/claude`; else every word
+ *   before the first flag, as in `npx opencode-ai` or `ccr code`) is kept
+ *   exactly as typed: env assignments, wrappers and paths.
  * - After it, each flag the rule lists is kept or dropped with the values its
  *   arity says it takes. A flag the rule doesn't list is dropped and logged
- *   once; the command still resumes.
- * - Positionals (a prompt, a subcommand) never come back, nor does anything
+ *   once, with the word after it when that isn't a flag (taken as its
+ *   value); the command still resumes.
+ * - Positionals (a prompt, a subcommand) don't come back, nor does anything
  *   after a bare `--` or an unquoted shell operator (`&&`, `|`, `;`, …).
  *   For a rule with `positionals: "stop"`, the first positional also ends
- *   the flags (codex: `codex --yolo resume --last` is a subcommand's).
+ *   the flags (codex: `codex --yolo resume --last` is a subcommand's). With
+ *   `keep-first`, the first positional comes back unless it is one of the
+ *   rule's `except` words (opencode's `[project]` directory, not `run`).
+ * - A command the shell-words reader can't be sure of (`$'…'`, `$(…)`, a
+ *   backtick, …; see `./lib/shell-words.ts`) comes back as the kind's bare
+ *   program with the session's arguments: lossy, but never a different
+ *   command than the one Manor means to run.
  *
  * Kept words keep their source text, quotes included; only the session id
  * and path Manor adds are quoted, with `shellQuote`.
@@ -61,8 +68,14 @@ export interface ResumeRule {
   /** Arguments after the kept flags that fork one into a new session; null when the kind can't. */
   fork: readonly string[] | null;
   flags: readonly FlagRule[];
-  /** `drop` (default): positionals are left out. `stop`: the first one also ends the flags. */
-  positionals?: "drop" | "stop";
+  /**
+   * `drop` (default): positionals are left out. `stop`: the first one also
+   * ends the flags. `keep-first`: the first one comes back, unless it is one
+   * of `except`.
+   */
+  positionals?: "drop" | "stop" | "keep-first";
+  /** Subcommands that a `keep-first` rule's first positional must not be. */
+  except?: readonly string[];
 }
 
 const keep = (names: string | readonly string[], values: FlagValues = "none"): FlagRule => ({
@@ -233,6 +246,13 @@ export const RESUME_RULES: Record<AgentKind, ResumeRule> = {
   opencode: {
     resume: ["--session", ID],
     fork: ["--session", ID, "--fork"],
+    // `opencode [project]`: the directory it starts in.
+    positionals: "keep-first",
+    except: [
+      "completion", "acp", "mcp", "attach", "run", "debug", "providers", "auth", "agent", "upgrade",
+      "uninstall", "serve", "web", "models", "stats", "export", "import", "github", "pr", "session",
+      "plugin", "plug", "db",
+    ],
     flags: [
       keep("--print-logs"),
       keep("--log-level", "one"),
@@ -262,6 +282,8 @@ export interface FilteredLaunch {
   kept: string[];
   /** Flags the rule doesn't list, left out. */
   unknown: string[];
+  /** True when the command couldn't be read safely, so `program` is the kind's bare one. */
+  unreadable?: boolean;
 }
 
 const flagIndex = new Map<AgentKind, Map<string, FlagRule>>();
@@ -295,10 +317,18 @@ export function filterLaunch(kind: AgentKind, command: string): FilteredLaunch {
     if ("op" in token) break;
     words.push(token);
   }
+  if (!tokens) return { program: `${cd}${programs[0]}`, kept: [], unknown: [], unreadable: true };
   let end = words.findIndex((w) => !ENV_ASSIGNMENT.test(w.value) && programs.includes(programName(w.value)));
-  if (end < 0) end = words.findIndex((w) => !ENV_ASSIGNMENT.test(w.value));
-  if (!tokens || end < 0) {
-    // Nothing to read a program from (an unterminated quote, or only `VAR=value`s).
+  if (end < 0) {
+    // A wrapper that names the agent its own way (`npx opencode-ai`, `ccr code`): every word before a flag.
+    const first = words.findIndex((w) => !ENV_ASSIGNMENT.test(w.value));
+    if (first >= 0) {
+      end = first;
+      while (end + 1 < words.length && !words[end + 1].value.startsWith("-")) end++;
+    }
+  }
+  if (end < 0) {
+    // Nothing to read a program from: only `VAR=value`s.
     return { program: `${cd}${programs[0]}`, kept: [], unknown: [] };
   }
   const program = `${cd}${words
@@ -310,11 +340,17 @@ export function filterLaunch(kind: AgentKind, command: string): FilteredLaunch {
   const kept: string[] = [];
   const unknown: string[] = [];
   const args = words.slice(end + 1);
+  const isFlag = (i: number) => args[i].value.startsWith("-") && args[i].value !== "-";
+  let positionals = 0;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i].value;
     if (arg === "--") break;
-    if (!arg.startsWith("-") || arg === "-") {
+    if (!isFlag(i)) {
       if (rule.positionals === "stop") break;
+      if (rule.positionals === "keep-first" && positionals === 0 && !rule.except?.includes(arg)) {
+        kept.push(args[i].raw);
+      }
+      positionals++;
       continue;
     }
     const eq = arg.startsWith("--") ? arg.indexOf("=") : -1;
@@ -322,6 +358,8 @@ export function filterLaunch(kind: AgentKind, command: string): FilteredLaunch {
     const flag = flags.get(name);
     if (!flag) {
       unknown.push(name);
+      // Its arity is unknown: a word after it is taken as its value, not a subcommand or project.
+      if (eq < 0 && i + 1 < args.length && !isFlag(i + 1)) i++;
       continue;
     }
     const taken = [args[i].raw];
@@ -344,7 +382,10 @@ export function filterLaunch(kind: AgentKind, command: string): FilteredLaunch {
 const loggedUnknown = new Set<string>();
 
 function build(kind: AgentKind, command: string, tail: readonly string[]): string {
-  const { program, kept, unknown } = filterLaunch(kind, command);
+  const { program, kept, unknown, unreadable } = filterLaunch(kind, command);
+  if (unreadable) {
+    console.warn(`[agent-resume-rules] couldn't read the ${kind} command safely, so it comes back as ${program} alone`);
+  }
   for (const flag of unknown) {
     const key = `${kind} ${flag}`;
     if (loggedUnknown.has(key)) continue;

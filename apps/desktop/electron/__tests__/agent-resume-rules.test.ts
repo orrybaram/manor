@@ -165,3 +165,41 @@ describe("filterLaunch", () => {
     expect(filterLaunch("pi", "FOO=1").program).toBe("pi");
   });
 });
+
+describe("resume rules: review fixes", () => {
+  it("resumes a command it can't read safely as the bare program, never a different command", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const launch = "claude --append-system-prompt $'\\''x' $'\\''y' --model 'a;echo INJECTED;' --effort \\'";
+    expect(resumeCommand("claude", launch, "id1")).toBe("claude --resume id1");
+    expect(warn.mock.calls.some(([m]) => String(m).includes("couldn't read"))).toBe(true);
+    expect(resumeCommand("claude", "cd /repo && claude --verbose `x`", "id1")).toBe("cd /repo && claude --resume id1");
+  });
+
+  it("doesn't mangle a substituted value", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(resumeCommand("claude", "claude --model $(whoami) --verbose", "id1")).toBe("claude --resume id1");
+  });
+
+  it.each<[AgentKind, string, string]>([
+    ["opencode", "npx opencode-ai --model x", "npx opencode-ai --model x --session id1"],
+    ["claude", "ccr code --model opus", "ccr code --model opus --resume id1"],
+    ["claude", "node /x/cli.js --model opus -c", "node /x/cli.js --model opus --resume id1"],
+  ])("keeps a wrapper's words when none names the agent: %s: %s", (kind, launch, resumed) => {
+    expect(resumeCommand(kind, launch, "id1")).toBe(resumed);
+  });
+
+  it.each<[string, string]>([
+    ["opencode /my/project --model x", "opencode /my/project --model x --session id1"],
+    ["opencode --model x '/my project' extra", "opencode --model x '/my project' --session id1"],
+    ["opencode run 'fix the tests'", "opencode --session id1"],
+    ["opencode pr 12 --model x", "opencode --model x --session id1"],
+  ])("keeps opencode's [project] directory but not a subcommand: %s", (launch, resumed) => {
+    expect(resumeCommand("opencode", launch, "id1")).toBe(resumed);
+  });
+
+  it("reads the word after an unknown flag as its value, not codex's subcommand", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(resumeCommand("codex", "codex --newflag v --yolo", "id1")).toBe("codex --yolo resume id1");
+    expect(resumeCommand("codex", "codex --newflag --yolo resume --last", "id1")).toBe("codex --yolo resume id1");
+  });
+});

@@ -14,6 +14,15 @@ export type AgentTarget =
 /** The pause between stop keys: two Escs in one read are Alt+Esc. */
 const INTERRUPT_GAP_MS = 50;
 
+/**
+ * After a stop of more than one key (crush's two Escs), the pause before the
+ * prompt, as `chatSteer`'s `STEER_GAP_MS`: Esc then `f` is Alt+F. A one-key
+ * stop keeps its prompt right behind it, as it always has.
+ */
+const STEER_GAP_MS = 500;
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** Each stop key its own write, `INTERRUPT_GAP_MS` apart, then the prompt. */
 async function writeInterruptThenPrompt(
   paneId: string,
@@ -21,9 +30,10 @@ async function writeInterruptThenPrompt(
   prompt: string,
 ): Promise<void> {
   for (const [i, key] of keys.entries()) {
-    if (i > 0) await new Promise((resolve) => setTimeout(resolve, INTERRUPT_GAP_MS));
+    if (i > 0) await pause(INTERRUPT_GAP_MS);
     void window.electronAPI.pty.write(paneId, key);
   }
+  if (keys.length > 1) await pause(STEER_GAP_MS);
   void window.electronAPI.pty.write(paneId, `${flattenPrompt(prompt)}\r`);
 }
 

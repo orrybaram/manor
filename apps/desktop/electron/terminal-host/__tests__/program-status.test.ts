@@ -104,6 +104,16 @@ describe("parseProgramStatus", () => {
     expect(isInvalid(`state=done:${"k".repeat(17)}=1`)).toBe(true);
   });
 
+  it("checks every pair's limits, not only the last of a repeated key", () => {
+    expect(isInvalid(`state=done:msg=${b64("a".repeat(3000))}:msg=b2s=`)).toBe(true);
+    expect(isInvalid(`state=done:msg=a_b:msg=b2s=`)).toBe(true);
+    expect(isInvalid(`state=done:title=${b64("t".repeat(200))}:title=b2s=`)).toBe(true);
+    expect(isInvalid(`state=done:app=${"a".repeat(33)}:app=ok`)).toBe(true);
+    expect(isInvalid(`state=done:id=a//b:id=ok`)).toBe(true);
+    // Within limits, the last value still wins.
+    expect(report("state=done:msg=aGk=:msg=b2s=").msg).toBe("ok");
+  });
+
   it("validates ids", () => {
     expect(report("state=working:id=build/test").id).toBe("build/test");
     expect(isInvalid("state=working:id=")).toBe(true);
@@ -132,6 +142,20 @@ describe("ProgramStatusRecords", () => {
     expect(apply(records, "state=working:app=a")).toBe(true);
     expect(apply(records, "state=working:app=a")).toBe(false);
     expect(records.records()[0].seq).toBe(1);
+  });
+
+  it("gives a repeated done or error a new seq, so a seen one shows again", () => {
+    const records = new ProgramStatusRecords();
+    apply(records, `state=done:msg=${b64("Photos synced")}`);
+    expect(apply(records, `state=done:msg=${b64("Photos synced")}`)).toBe(true);
+    expect(records.records()[0].seq).toBe(2);
+    apply(records, "state=error");
+    expect(apply(records, "state=error")).toBe(true);
+    expect(records.records()[0].seq).toBe(4);
+    // Repeated working / blocked keep theirs.
+    apply(records, "state=blocked:kind=auth");
+    expect(apply(records, "state=blocked:kind=auth")).toBe(false);
+    expect(records.records()[0].seq).toBe(5);
   });
 
   it("keeps a record per id, root first, children inheriting app", () => {

@@ -146,6 +146,25 @@ function validId(id: string): boolean {
   return segments.every((segment) => SEGMENT_RE.test(segment));
 }
 
+/** The limit `key=value` breaks, or null. Run on every pair before any is kept. */
+function pairLimitError(key: string, value: string): string | null {
+  switch (key) {
+    case "id":
+      return validId(value) ? null : "bad id";
+    case "app":
+      return value.length > MAX_APP_BYTES ? `app over ${MAX_APP_BYTES} bytes` : null;
+    case "msg":
+    case "title": {
+      const [maxEncoded, maxDecoded] =
+        key === "msg" ? [MAX_MSG_ENCODED, MAX_MSG_DECODED] : [MAX_TITLE_ENCODED, MAX_TITLE_DECODED];
+      const decoded = decodeText(key, value, maxEncoded, maxDecoded);
+      return "error" in decoded ? decoded.error : null;
+    }
+    default:
+      return null;
+  }
+}
+
 /**
  * One OSC 7501 payload (what follows `7501;`, as xterm's parser hands it
  * over) as a query, a report, or `invalid` — a report is discarded whole for
@@ -167,6 +186,9 @@ export function parseProgramStatus(payload: string): ProgramStatusParse {
     if (key.length === 0 || !KEY_RE.test(key)) continue;
     if (key.length > MAX_KEY_BYTES) return invalid(`key over ${MAX_KEY_BYTES} bytes`);
     if (!VALUE_RE.test(value)) continue;
+    // Every pair is checked, not only the value that wins a repeated key.
+    const broken = pairLimitError(key, value);
+    if (broken) return invalid(broken);
     pairs.set(key, value);
   }
 
@@ -279,7 +301,15 @@ export class ProgramStatusRecords {
       return changed;
     }
     const previous = this.byId.get(report.id);
-    if (previous && sameContent(previous, report)) {
+    // A working / blocked / idle report repeated as is (progress spam) changes
+    // nothing. A done or error is news each time it is reported: it gets a new
+    // seq, so one the user already saw shows (and notifies) again.
+    if (
+      previous &&
+      report.state !== "done" &&
+      report.state !== "error" &&
+      sameContent(previous, report)
+    ) {
       // Still counts as an update for the LRU, but nothing changed.
       this.byId.delete(report.id);
       this.byId.set(report.id, previous);

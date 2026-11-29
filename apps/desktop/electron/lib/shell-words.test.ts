@@ -32,9 +32,24 @@ describe("shellWords", () => {
   it("ends at an unquoted operator or comment, not a quoted one", () => {
     expect(values("claude --verbose && echo done")).toEqual(["claude", "--verbose", { op: "&&" }]);
     expect(values("claude|tee log")).toEqual(["claude", { op: "|" }]);
-    expect(values("claude $(cat args)")).toEqual(["claude", "$", { op: "(" }]);
     expect(values("claude # note")).toEqual(["claude", { op: "#" }]);
     expect(values(`claude "a && b; c|d"`)).toEqual(["claude", "a && b; c|d"]);
+  });
+
+  it.each([
+    ["ANSI-C quoting", "claude --append-system-prompt $'\\''x' $'\\''y' --model 'a;echo INJECTED;' --effort \\'"],
+    ["locale quoting", `claude $"hi"`],
+    ["command substitution", "claude --model $(whoami)"],
+    ["command substitution in double quotes", `claude --model "$(whoami)"`],
+    ["a backtick", "claude --model `whoami`"],
+    ["a backtick in double quotes", 'claude --model "`whoami`"'],
+    ["process substitution", "claude --mcp-config <(cat a.json)"],
+    ["a subshell", "(claude)"],
+    ["brace expansion", "claude --add-dir {a,b}"],
+    ["a parameter in braces", "claude --add-dir ${HOME}"],
+    ["a backslash in single quotes (an escape in fish)", "claude --model 'a\\' --x '"],
+  ])("refuses what it can't be sure of: %s", (_name, line) => {
+    expect(shellWords(line)).toBeNull();
   });
 
   it("refuses an unterminated quote or a trailing backslash", () => {

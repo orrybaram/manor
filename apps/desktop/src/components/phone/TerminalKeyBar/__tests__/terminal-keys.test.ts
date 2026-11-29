@@ -13,7 +13,7 @@ const bytesOf = (id: string, modes = NORMAL) => {
 describe("terminal keys", () => {
   it("orders the core keys first, then the extras", () => {
     expect(SCROLL_KEYS.map((k) => k.label)).toEqual([
-      "Esc", "Tab", "^C", "|", "~", "/", "-", "Home", "End", "PgUp", "PgDn", "⇧Tab",
+      "Esc", "Tab", "Ctrl", "^C", "|", "~", "/", "-", "Home", "End", "PgUp", "PgDn", "⇧Tab",
     ]);
     expect(ARROW_KEYS).toEqual(["left", "up", "down", "right"]);
   });
@@ -38,5 +38,20 @@ describe("terminal keys", () => {
     expect(bytesOf("end")).toBe("\x1b[F");
     expect(bytesOf("home", APP)).toBe("\x1bOH");
     expect(bytesOf("end", APP)).toBe("\x1bOF");
+  });
+
+  it("sends what Ctrl and the key would, with Ctrl armed", () => {
+    const CTRL = { applicationCursor: true, ctrl: true };
+    expect(arrowBytes("up", CTRL)).toBe("\x1b[1;5A");
+    expect(arrowBytes("left", CTRL)).toBe("\x1b[1;5D");
+    expect(bytesOf("home", CTRL)).toBe("\x1b[1;5H");
+    expect(bytesOf("end", CTRL)).toBe("\x1b[1;5F");
+    expect(bytesOf("pgup", CTRL)).toBe("\x1b[5;5~");
+    expect(bytesOf("pgdn", CTRL)).toBe("\x1b[6;5~");
+    expect(bytesOf("slash", CTRL)).toBe("\x1f");
+    expect(bytesOf("dash", CTRL)).toBe("\x1f");
+    expect(bytesOf("pipe", CTRL)).toBe("|");
+    expect(bytesOf("esc", CTRL)).toBe("\x1b");
+    expect(bytesOf("tab", CTRL)).toBe("\t");
   });
 });

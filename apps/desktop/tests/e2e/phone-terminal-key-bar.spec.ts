@@ -125,8 +125,23 @@ test.describe("terminal key bar", () => {
       await key(window, id).click();
       expect(await focusIsTerminal(window), `focus after ${id}`).toBe(true);
     }
+
+    // Ctrl, armed, applies to the next key typed on the keyboard, once, and
+    // to a bar key the same way.
+    const ctrl = key(window, "ctrl");
+    await ctrl.click();
+    await expect(ctrl).toHaveAttribute("aria-pressed", "true");
+    expect(await focusIsTerminal(window)).toBe(true);
+    await film.shot(window, "dark-ctrl-armed");
+    await window.keyboard.type("x");
+    await expect(ctrl).toHaveAttribute("aria-pressed", "false");
+    await window.keyboard.type("x");
+    await ctrl.click();
+    await key(window, "up").click();
+    await expect(ctrl).toHaveAttribute("aria-pressed", "false");
+
     await window.keyboard.press("Enter");
-    await expect.poll(() => paneText(window, paneId)).toContain("^[^[[A^[[5~^[[Z^[[H|~");
+    await expect.poll(() => paneText(window, paneId)).toContain("^[^[[A^[[5~^[[Z^[[H|~^Xx^[[1;5A");
 
     // A held arrow repeats.
     const down = await key(window, "down").boundingBox();
@@ -158,7 +173,9 @@ test.describe("terminal key bar", () => {
     await window.getByTestId("terminal-key-bar-scroll").evaluate((el) => {
       el.scrollLeft = 0;
     });
-    await film.shot(window, "light-keyboard-up");
+    await ctrl.click();
+    await film.shot(window, "light-keyboard-up-ctrl-armed");
+    await ctrl.click();
 
     // Folding leaves one round button where the pill ended, and is remembered.
     await window.getByTestId("terminal-key-fold").click();

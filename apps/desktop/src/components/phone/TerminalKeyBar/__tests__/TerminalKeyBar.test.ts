@@ -13,6 +13,7 @@ vi.hoisted(() => {
 });
 
 import { REPEAT_DELAY_MS, REPEAT_MS, TerminalKeyBar } from "../TerminalKeyBar";
+import { applyCtrl, isCtrlArmed, setCtrlArmed } from "../../../../terminal/ctrl-latch";
 
 function fakeTerm(applicationCursor = false) {
   const input = vi.fn();
@@ -47,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  setCtrlArmed(false);
   host.remove();
   vi.useRealTimers();
 });
@@ -131,5 +133,67 @@ describe("TerminalKeyBar", () => {
     act(() => q("terminal-key-fold")!.click());
     expect(q("terminal-key-bar")!.dataset.folded).toBeUndefined();
     expect(q("terminal-key-esc")).not.toBeNull();
+  });
+
+  it("arms Ctrl for the next key typed on the soft keyboard", () => {
+    const { term } = fakeTerm();
+    render(term);
+    const ctrl = q("terminal-key-ctrl")!;
+    expect(ctrl.getAttribute("aria-pressed")).toBe("false");
+    act(() => ctrl.click());
+    expect(ctrl.getAttribute("aria-pressed")).toBe("true");
+    // What the terminal's onData does with the next key typed.
+    act(() => {
+      expect(applyCtrl("c")).toBe("\x03");
+    });
+    expect(ctrl.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("disarms Ctrl when it is tapped again", () => {
+    const { term } = fakeTerm();
+    render(term);
+    act(() => q("terminal-key-ctrl")!.click());
+    act(() => q("terminal-key-ctrl")!.click());
+    expect(isCtrlArmed()).toBe(false);
+  });
+
+  it("applies Ctrl to a key on the bar, once", () => {
+    const { term, input } = fakeTerm();
+    render(term);
+    act(() => q("terminal-key-ctrl")!.click());
+    act(() => q("terminal-key-pgup")!.click());
+    act(() => q("terminal-key-pgup")!.click());
+    expect(input.mock.calls).toEqual([["\x1b[5;5~", true], ["\x1b[5~", true]]);
+    expect(isCtrlArmed()).toBe(false);
+  });
+
+  it("holds Ctrl for every repeat of a held arrow", () => {
+    vi.useFakeTimers();
+    const { term, input } = fakeTerm();
+    render(term);
+    act(() => q("terminal-key-ctrl")!.click());
+    const right = q("terminal-key-right")!;
+    pointer(right, "pointerdown");
+    act(() => vi.advanceTimersByTime(REPEAT_DELAY_MS + REPEAT_MS));
+    pointer(right, "pointerup");
+    expect(input.mock.calls).toEqual([
+      ["\x1b[1;5C", true],
+      ["\x1b[1;5C", true],
+      ["\x1b[1;5C", true],
+    ]);
+    expect(isCtrlArmed()).toBe(false);
+  });
+
+  it("lets Ctrl go when the bar goes or folds", () => {
+    const { term } = fakeTerm();
+    render(term);
+    act(() => q("terminal-key-ctrl")!.click());
+    act(() => q("terminal-key-fold")!.click());
+    expect(isCtrlArmed()).toBe(false);
+    act(() => q("terminal-key-fold")!.click());
+    act(() => q("terminal-key-ctrl")!.click());
+    act(() => root.unmount());
+    root = createRoot(host);
+    expect(isCtrlArmed()).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThemeCatalog, ThemeListEntry } from "../../../../electron/theme";
-import { copyName, filterCounts, gridMove, visibleThemes } from "./theme-picker";
+import { copyName, filterCounts, gridMove, pinFirst, visibleThemes } from "./theme-picker";
 
 function entry(
   name: string,
@@ -131,5 +131,25 @@ describe("visibleThemes sorted by color", () => {
 
   it("keeps the catalog's order by name", () => {
     expect(names(visibleThemes(wall, "all", ""))).toEqual(names(wall.themes));
+  });
+});
+
+describe("pinFirst", () => {
+  const all = visibleThemes(catalog, "all", "");
+
+  it("moves the named theme to the front, keeping the rest in order", () => {
+    expect(names(pinFirst(all, "Dracula"))).toEqual([
+      "Dracula",
+      "__default__",
+      "__manor__",
+      "custom:Paper",
+      "GitHub Light",
+    ]);
+  });
+
+  it("leaves the list alone when the theme isn't in it or no name is given", () => {
+    expect(pinFirst(all, "Nord")).toBe(all);
+    expect(pinFirst(all, undefined)).toBe(all);
+    expect(pinFirst(all, "__default__")).toBe(all);
   });
 });

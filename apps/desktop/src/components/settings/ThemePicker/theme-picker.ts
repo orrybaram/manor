@@ -135,3 +135,10 @@ export function copyName(base: string, taken: Iterable<string>): string {
     if (!names.has(candidate.toLowerCase())) return candidate;
   }
 }
+
+/** `list` with the theme called `name` moved to the front, if it's there. */
+export function pinFirst(list: ThemeListEntry[], name: string | undefined): ThemeListEntry[] {
+  const i = name === undefined ? -1 : list.findIndex((t) => t.name === name);
+  if (i <= 0) return list;
+  return [list[i], ...list.slice(0, i), ...list.slice(i + 1)];
+}

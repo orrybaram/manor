@@ -48,7 +48,19 @@ describe("diffUnlocks", () => {
     expect(items).toEqual([
       { kind: "badge", id: "first-blood" },
       { kind: "badge", id: "executioner" },
+      { kind: "title", section: "staff", step: "first" },
     ]);
+  });
+
+  it("toasts the halfway rank once, when it is crossed", () => {
+    const tenure = ["week-streak", "month-streak", "regular"];
+    const before = summary({ "week-streak": AT, "month-streak": AT });
+    const after = summary(Object.fromEntries(tenure.map((id) => [id, AT])));
+    expect(diffUnlocks(before, after)).toEqual([
+      { kind: "badge", id: "regular" },
+      { kind: "title", section: "tenure", step: "half" },
+    ]);
+    expect(diffUnlocks(after, after)).toEqual([]);
   });
 
   it("skips badges awarded quietly, and the track they complete", () => {
@@ -57,7 +69,10 @@ describe("diffUnlocks", () => {
       ...summary({ ...TENURE_COMPLETE, "first-blood": AT }),
       quietBadges: ["regular"],
     });
-    expect(items).toEqual([{ kind: "badge", id: "first-blood" }]);
+    expect(items).toEqual([
+      { kind: "badge", id: "first-blood" },
+      { kind: "title", section: "staff", step: "first" },
+    ]);
   });
 
   it("detects a track completing after the badge toasts", () => {

@@ -2,6 +2,7 @@ import type { StatsSummary } from "../../../electron.d";
 import {
   progressRatio,
   trackState,
+  trackTitles,
   type BadgeSectionMeta,
 } from "../../../lib/badges";
 import { BadgeRow, ProgressBar } from "./BadgeRow";
@@ -16,8 +17,8 @@ type TrackPaneProps = {
 };
 
 /**
- * One track: the track card (the title completing it earns and how close you
- * are), then its badges.
+ * One track: the track card (how close you are, and the titles it awards on
+ * the way), then its badges.
  */
 export function TrackPane(props: TrackPaneProps) {
   const { section, summary, revealed, onReveal } = props;
@@ -52,14 +53,25 @@ export function TrackPane(props: TrackPaneProps) {
           label={`${name} progress`}
           tone="track"
         />
-        <span className={styles.trackReward}>
-          {state.complete
-            ? "Earned the title "
-            : "Complete it to earn the title "}
-          <span className={styles.trackTitle}>
-            {hidden ? "???" : section.title}
-          </span>
-        </span>
+        <ol className={styles.trackLadder} aria-label="Titles">
+          {trackTitles(section).map((t) => {
+            const held = state.earned >= t.need;
+            return (
+              <li
+                key={t.step}
+                className={styles.trackRung}
+                data-held={held || undefined}
+              >
+                <span className={styles.trackTitle}>
+                  {hidden ? "???" : t.title}
+                </span>
+                <span className={styles.trackNeed}>
+                  {held ? "earned" : `at ${t.need} badges`}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
       </div>
 
       <div className={styles.rows}>

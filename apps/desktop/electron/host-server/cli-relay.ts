@@ -11,7 +11,8 @@
  * (`../routes/server-routes.ts`), over its own deps.
  *
  * What a CLI here may call is still `REMOTE_CONTROL_ALLOWLIST`: projects,
- * workspaces, folders, issues, agents (list, launch), automations, opening
+ * workspaces, folders, issues, agents (list, launch, read a terminal and
+ * what runs in it), automations, opening
  * a file and `/context`. A route
  * that needs a window — panes, tabs, webviews, the browser, the system
  * routes — answers that it needs Manor desktop. To the host every caller is
@@ -86,6 +87,10 @@ export const REMOTE_CONTROL_ALLOWLIST: readonly RemoteControlRoute[] = [
   // Agents
   route("GET", "/agents"),
   route("POST", "/agents"),
+  // Reading a terminal of this host and what runs in it: read-only, and the
+  // pty is this host's. Forwarding a pane's port is not here: on the box
+  // its port is already local, and a forward is the desktop's.
+  route("POST", "/sessions/(read|process)"),
   // Automations — all of routes/automations.ts: this host's own, which it
   // fires with the lid closed
   route("GET", "/automations"),

@@ -232,6 +232,13 @@ async function handleControlMessage(
       // after a reconnect, and a missing one simply has no facts.
       return { type: "paneFacts", facts: host.getPaneFacts(request.sessionId) };
 
+    case "inspectPane": {
+      const inspection = await host.inspectPane(request.sessionId);
+      return inspection
+        ? { type: "paneInspection", inspection }
+        : { type: "notFound", sessionId: request.sessionId };
+    }
+
     case "disposeDead":
       host.disposeDeadSessions();
       return { type: "disposedDead" };

@@ -1408,3 +1408,52 @@ describe("marksPrompt", () => {
     expect(marksPrompt("/usr/bin/fish", [])).toBe(false);
   });
 });
+
+describe("Session inspection", () => {
+  let session: Session;
+  const table = {
+    foregroundGroup: async () => 4242,
+    groupMembers: async () => [4242],
+    name: async (pid: number) => (pid === 4242 ? "vim" : "zsh"),
+    command: async (pid: number) => (pid === 4242 ? "vim x.md" : "zsh"),
+  };
+
+  beforeEach(() => {
+    session = new Session("inspect-session", "/tmp", 10, 5);
+  });
+
+  it("records the last command's exit status from OSC 133;D", async () => {
+    expect((await session.inspect(table)).lastCommand).toBeNull();
+    pushDataFrame(session, "\x1b]133;A\x1b\\$ false\r\n\x1b]133;D;1\x1b\\\x1b]133;A\x1b\\$ ");
+    const { lastCommand } = await session.inspect(table);
+    expect(lastCommand?.exitCode).toBe(1);
+    expect(lastCommand?.at).toBeGreaterThan(Date.now() - 5_000);
+
+    pushDataFrame(session, "true\r\n\x1b]133;D;0\x1b\\\x1b]133;A\x1b\\$ ");
+    expect((await session.inspect(table)).lastCommand?.exitCode).toBe(0);
+    // A prompt alone (Enter on an empty line) leaves the last status as it was.
+    pushDataFrame(session, "\r\n\x1b]133;A\x1b\\$ ");
+    expect((await session.inspect(table)).lastCommand?.exitCode).toBe(0);
+  });
+
+  it("reports the alternate screen while a TUI has it", async () => {
+    expect((await session.inspect(table)).screen).toBe("primary");
+    pushDataFrame(session, "\x1b[?1049h");
+    expect((await session.inspect(table)).screen).toBe("alternate");
+    pushDataFrame(session, "\x1b[?1049l");
+    expect((await session.inspect(table)).screen).toBe("primary");
+  });
+
+  it("looks up the foreground from its shell's pid, and stops once it exits", async () => {
+    (session as any).pid = 100;
+    expect((await session.inspect(table)).foreground).toEqual({
+      pid: 4242,
+      name: "vim",
+      command: "vim x.md",
+      shell: false,
+    });
+    pushExitFrame(session, 3);
+    const gone = await session.inspect(table);
+    expect(gone).toMatchObject({ alive: false, exitCode: 3, foreground: null, pid: 100 });
+  });
+});

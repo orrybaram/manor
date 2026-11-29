@@ -59,8 +59,8 @@ const server = new Server(
 );
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  // `positional` is the CLI's; an MCP client calls by name.
-  tools: TOOLS.map(({ positional: _positional, ...tool }) => tool),
+  // `positional` and `aliases` are the CLI's; an MCP client calls by name.
+  tools: TOOLS.map(({ positional: _positional, aliases: _aliases, ...tool }) => tool),
 }));
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {

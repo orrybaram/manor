@@ -44,6 +44,22 @@ function describe(item: UnlockItem): ToastView | null {
   }
   const section = BADGE_SECTIONS.find((s) => s.id === item.section);
   if (!section) return null;
+  if (item.kind === "title") {
+    const name = section.ranks?.[item.step];
+    if (!name) return null;
+    return {
+      eyebrow: "Title earned",
+      name,
+      detail:
+        item.step === "first"
+          ? `Your first ${section.name} badge. The title is yours.`
+          : `Halfway through ${section.name}. The title is yours.`,
+      icon: "\u{1F3C5}",
+      tier: "silver",
+      tierLabel: "Title",
+      section: item.section,
+    };
+  }
   return {
     eyebrow: "Track complete",
     name: section.title,
@@ -93,7 +109,7 @@ function Toast({ item, view }: { item: UnlockItem; view: ToastView }) {
           <span className={styles.text}>
             <span className={styles.eyebrow}>
               <span className={styles.tier}>{view.tierLabel}</span>
-              {item.kind === "complete" && ` · ${view.eyebrow}`}
+              {item.kind !== "badge" && ` · ${view.eyebrow}`}
             </span>
             <span className={styles.name}>{view.name}</span>
             <span className={styles.detail}>{view.detail}</span>

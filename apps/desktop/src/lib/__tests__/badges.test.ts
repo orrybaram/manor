@@ -8,6 +8,7 @@ import {
   TIER_LABEL,
   tierTally,
   trackState,
+  trackTitles,
 } from "../badges";
 import type { StatsSummary } from "../../electron.d";
 
@@ -308,12 +309,69 @@ describe("trackState", () => {
   });
 });
 
+describe("trackTitles", () => {
+  it("ranks each track first badge, halfway, then complete", () => {
+    const total = trackState(staff, summary()).total;
+    expect(trackTitles(staff)).toEqual([
+      { section: "staff", title: "Footman", step: "first", need: 1 },
+      {
+        section: "staff",
+        title: "Butler",
+        step: "half",
+        need: Math.ceil(total / 2),
+      },
+      {
+        section: "staff",
+        title: staff.title,
+        step: "complete",
+        need: total,
+      },
+    ]);
+  });
+
+  it("gives Lord of the Manor its one title", () => {
+    expect(trackTitles(manor).map((t) => t.title)).toEqual([
+      "Lord of the Manor",
+    ]);
+  });
+
+  it("names every title once, apart from the starter titles", () => {
+    const all = BADGE_SECTIONS.flatMap(trackTitles).map((t) => t.title);
+    expect(new Set([...all, ...STARTER_TITLES]).size).toBe(
+      all.length + STARTER_TITLES.length,
+    );
+  });
+});
+
 describe("earnedTitles", () => {
-  it("is empty until a track is complete", () => {
+  it("is empty before any badge", () => {
     expect(earnedTitles(summary())).toEqual([]);
   });
 
-  it("orders titles by completion time, using the latest award", () => {
+  it("earns a track's first rank with its first badge", () => {
+    const titles = earnedTitles(summary({ badges: { "first-blood": AT(3) } }));
+    expect(titles).toEqual([
+      { section: "staff", title: "Footman", step: "first", at: AT(3) },
+    ]);
+  });
+
+  it("dates the halfway rank by the badge that reached it", () => {
+    const half = trackTitles(tenure)[1].need;
+    const ids = BADGE_META.filter(
+      (b) => b.section === "tenure" && !b.optional,
+    ).map((b) => b.id);
+    // Awarded out of catalogue order: the dates, not the order, decide.
+    const badges = Object.fromEntries(
+      ids.slice(0, half).map((id, i) => [id, AT(10 - i)]),
+    );
+    const titles = earnedTitles(summary({ badges }));
+    expect(titles.map((t) => [t.title, t.at])).toEqual([
+      ["Lodger", AT(10 - half + 1)],
+      ["Tenant", AT(10)],
+    ]);
+  });
+
+  it("orders titles by when each was earned", () => {
     const badges = {
       ...award("tenure", { start: 10 }), // complete at the 15th
       ...award("staff", { start: 1 }), // would complete at the 12th
@@ -321,17 +379,19 @@ describe("earnedTitles", () => {
       extinction: AT(20),
     };
     const titles = earnedTitles(summary({ badges }));
-    expect(titles.map((t) => t.section)).toEqual(["tenure", "staff"]);
+    const complete = titles.filter((t) => t.step === "complete");
+    expect(complete.map((t) => [t.section, t.at])).toEqual([
+      ["tenure", AT(15)],
+      ["staff", AT(20)],
+    ]);
     expect(titles[0]).toEqual({
-      section: "tenure",
-      title: tenure.title,
-      at: AT(15),
-    });
-    expect(titles[1]).toEqual({
       section: "staff",
-      title: staff.title,
-      at: AT(20),
+      title: "Footman",
+      step: "first",
+      at: AT(1),
     });
+    const ats = titles.map((t) => t.at);
+    expect(ats).toEqual([...ats].sort());
   });
 });
 

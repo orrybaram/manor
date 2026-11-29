@@ -122,7 +122,7 @@ export function TrophyHeader(props: TrophyHeaderProps) {
                 onPick={pick}
               />
               <p className={styles.titleMenuHint}>
-                Complete a track to earn its title.
+                Each track awards a title at its first badge, halfway and on completion.
               </p>
             </div>
           </Popover.Content>

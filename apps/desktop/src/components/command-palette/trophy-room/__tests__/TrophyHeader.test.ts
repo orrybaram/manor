@@ -111,7 +111,12 @@ describe("TrophyHeader", () => {
     expect(menuItems()).toEqual([]);
 
     act(() => pencil().click());
-    expect(menuItems()).toEqual(["Old Guard", ...STARTER_TITLES]);
+    expect(menuItems()).toEqual([
+      "Lodger",
+      "Tenant",
+      "Old Guard",
+      ...STARTER_TITLES,
+    ]);
 
     const tinkerer = Array.from(
       document.querySelectorAll<HTMLElement>("[data-menu-item]"),

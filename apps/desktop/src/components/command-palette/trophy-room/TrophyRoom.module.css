@@ -502,15 +502,34 @@
   color: var(--text-dim);
 }
 
-.trackReward {
+.trackLadder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   color: var(--text-dim);
 }
 
+.trackRung {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
 .trackTitle {
   font-weight: 700;
+}
+
+.trackRung[data-held] .trackTitle {
   color: var(--magenta);
+}
+
+.trackNeed {
+  opacity: 0.7;
 }
 
 /* ── Progress bars ── */

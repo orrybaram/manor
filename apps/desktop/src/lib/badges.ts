@@ -32,7 +32,16 @@ export interface BadgeSectionMeta {
   blurb: string;
   /** Reward name earned by completing the track. */
   title: string;
+  /**
+   * Lesser titles earned on the way: `first` with the track's first required
+   * badge, `half` once half of them are earned. Absent on `manor`, whose one
+   * badge completes it.
+   */
+  ranks?: { first: string; half: string };
 }
+
+/** Where on a track a title is earned. */
+export type TitleStep = "first" | "half" | "complete";
 
 /** Sections in rack order; `manor` last, set apart from the four tracks. */
 export const BADGE_SECTIONS: readonly BadgeSectionMeta[] = [
@@ -41,24 +50,28 @@ export const BADGE_SECTIONS: readonly BadgeSectionMeta[] = [
     name: "Staff",
     blurb: "Agents you hire, run and dismiss.",
     title: "Master of the House",
+    ranks: { first: "Footman", half: "Butler" },
   },
   {
     id: "orders",
     name: "Orders",
     blurb: "Prompts you give, agents you answer, work they do.",
     title: "The Voice",
+    ranks: { first: "Messenger", half: "Herald" },
   },
   {
     id: "grounds",
     name: "Grounds",
     blurb: "Worktrees you plant and work you ship.",
     title: "Groundskeeper",
+    ranks: { first: "Hedgecutter", half: "Head Gardener" },
   },
   {
     id: "tenure",
     name: "Tenure",
     blurb: "Showing up, week after week.",
     title: "Old Guard",
+    ranks: { first: "Lodger", half: "Tenant" },
   },
   {
     id: "manor",
@@ -595,28 +608,72 @@ export function trackState(
   return { earned, total: badges.length, complete: earned === badges.length };
 }
 
+/** One title a track awards, and how many of its required badges it takes. */
+export interface TrackTitle {
+  section: BadgeSection;
+  title: string;
+  step: TitleStep;
+  need: number;
+}
+
+/** A track's titles, lowest first: its ranks, then its completion title. */
+export function trackTitles(section: BadgeSectionMeta): TrackTitle[] {
+  const total = requiredBadges(section).length;
+  const titles: TrackTitle[] = [];
+  if (section.ranks) {
+    titles.push(
+      {
+        section: section.id,
+        title: section.ranks.first,
+        step: "first",
+        need: 1,
+      },
+      {
+        section: section.id,
+        title: section.ranks.half,
+        step: "half",
+        need: Math.ceil(total / 2),
+      },
+    );
+  }
+  titles.push({
+    section: section.id,
+    title: section.title,
+    step: "complete",
+    need: total,
+  });
+  return titles;
+}
+
 export interface EarnedTitle {
   section: BadgeSection;
   title: string;
-  /** When the track was completed: the latest award among its badges. */
+  step: TitleStep;
+  /** When it was earned: the award time of the badge that met its `need`. */
   at: string;
 }
 
-/** Titles for every complete track, earliest completion first. */
+/** Every title held across the tracks, earliest first. */
 export function earnedTitles(summary: StatsSummary): EarnedTitle[] {
   const result: EarnedTitle[] = [];
   for (const section of BADGE_SECTIONS) {
-    if (!trackState(section, summary).complete) continue;
-    const times = requiredBadges(section).map((b) => summary.badges[b.id]);
-    const at = times.reduce((a, b) => (a > b ? a : b));
-    result.push({ section: section.id, title: section.title, at });
+    const times = requiredBadges(section)
+      .map((b) => summary.badges[b.id])
+      .filter((at): at is string => at !== undefined)
+      .sort();
+    for (const t of trackTitles(section)) {
+      if (times.length < t.need) continue;
+      const at = times[t.need - 1];
+      result.push({ section: t.section, title: t.title, step: t.step, at });
+    }
   }
+  // Stable sort keeps a track's ranks in order when awards share a time.
   return result.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
 /**
  * Titles everyone holds from the start, so the header always has one to
- * show. The first is the default until you pick another or complete a track.
+ * show. The first is the default until you pick another or earn one.
  * Kept distinct from every track title.
  */
 export const STARTER_TITLES: readonly string[] = [

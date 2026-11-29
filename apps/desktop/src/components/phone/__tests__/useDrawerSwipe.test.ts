@@ -6,7 +6,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useSwipeToOpenDrawer } from "../useDrawerSwipe";
+import { NO_DRAWER_SWIPE_ATTR, useSwipeToOpenDrawer } from "../useDrawerSwipe";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,12 +33,12 @@ afterEach(() => {
   onOpen.mockReset();
 });
 
-function touch(type: string, x: number, y = 100): void {
+function touch(type: string, x: number, y = 100, target: Element = document.body): void {
   const e = new Event(type, { bubbles: true, cancelable: true });
   const point = { clientX: x, clientY: y };
   Object.defineProperty(e, "touches", { value: type === "touchend" ? [] : [point] });
   Object.defineProperty(e, "changedTouches", { value: [point] });
-  document.body.dispatchEvent(e);
+  target.dispatchEvent(e);
 }
 
 function swipeRight(): void {
@@ -86,6 +86,18 @@ describe("useSwipeToOpenDrawer", () => {
     touch("touchmove", 70);
     mountOverlay("menu");
     touch("touchmove", 120);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("leaves a swipe that starts on a control that opts out", () => {
+    const bar = document.createElement("div");
+    bar.setAttribute(NO_DRAWER_SWIPE_ATTR, "");
+    const key = document.createElement("button");
+    bar.appendChild(key);
+    document.body.appendChild(bar);
+    touch("touchstart", 50, 100, key);
+    touch("touchmove", 70, 100, key);
+    touch("touchmove", 120, 100, key);
     expect(onOpen).not.toHaveBeenCalled();
   });
 });

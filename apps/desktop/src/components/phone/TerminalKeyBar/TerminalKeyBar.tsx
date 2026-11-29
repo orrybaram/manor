@@ -7,6 +7,7 @@ import type { Terminal } from "@xterm/xterm";
 import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useMountEffect } from "../../../hooks/useMountEffect";
+import { NO_DRAWER_SWIPE_ATTR } from "../useDrawerSwipe";
 import { isCtrlArmed, setCtrlArmed, subscribeCtrl } from "../../../terminal/ctrl-latch";
 import { ARROW_KEYS, CTRL_KEY_ID, SCROLL_KEYS, arrowBytes, type ArrowKey, type KeyModes } from "./terminal-keys";
 import styles from "./TerminalKeyBar.module.css";
@@ -127,6 +128,8 @@ export function TerminalKeyBar(props: TerminalKeyBarProps) {
       style={{ top: bottom - GAP_PX - PILL_PX }}
       data-testid="terminal-key-bar"
       data-folded={folded || undefined}
+      // Its keys scroll sideways; a swipe on them is never the drawer's.
+      {...{ [NO_DRAWER_SWIPE_ATTR]: "" }}
     >
       <div className={styles.pill} role="toolbar" aria-label="Terminal keys">
         {!folded && (

@@ -45,6 +45,16 @@ function canScrollLeftUnder(target: EventTarget | null): boolean {
 }
 
 /**
+ * Set on a control whose own horizontal drags must never open the drawer:
+ * the terminal key bar, whose keys scroll sideways under the thumb.
+ */
+export const NO_DRAWER_SWIPE_ATTR = "data-no-drawer-swipe";
+
+function optedOut(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(`[${NO_DRAWER_SWIPE_ATTR}]`) !== null;
+}
+
+/**
  * Any dialog, sheet or menu on screen: the drawer (open already), a sheet,
  * the palette, a rename prompt, a long-press or overflow menu. Radix gives
  * each of them one of these roles, and one leaving keeps it with
@@ -65,7 +75,8 @@ function overlayOpen(): boolean {
  * the document in the capture phase, so a terminal or the chat transcript
  * under the finger can't swallow the gesture first; a gesture that starts out
  * vertical is that view's scroll and is left alone, and so is one that starts
- * on something that can still scroll left (`canScrollLeftUnder`). While any
+ * on something that can still scroll left (`canScrollLeftUnder`) or that opts
+ * out (`NO_DRAWER_SWIPE_ATTR`). While any
  * overlay is open (`overlayOpen`) the gesture is that overlay's, and does
  * nothing.
  */
@@ -82,6 +93,7 @@ export function useSwipeToOpenDrawer(onOpen: () => void) {
         e.touches.length === 1 &&
         t.clientX <= window.innerWidth * OPEN_ZONE_FRACTION &&
         !canScrollLeftUnder(e.target) &&
+        !optedOut(e.target) &&
         !overlayOpen()
           ? { x: t.clientX, y: t.clientY, axis: null }
           : null;

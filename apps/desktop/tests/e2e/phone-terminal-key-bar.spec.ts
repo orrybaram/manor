@@ -112,6 +112,9 @@ test.describe("terminal key bar", () => {
     const bar = window.getByTestId("terminal-key-bar");
     await expect(bar).toBeVisible();
     const geo = await barGeometry(window);
+    film.write("bar-geometry.json", JSON.stringify({ keyboardUp: geo }, null, 2) + "\n");
+    // A sideways swipe on its keys is the bar's, never the drawer's.
+    await expect(bar).toHaveAttribute("data-no-drawer-swipe", "");
     expect(Math.abs(geo.bottom + 6 - geo.keyboardTop)).toBeLessThanOrEqual(1);
     expect(geo.left).toBeGreaterThanOrEqual(8);
     expect(geo.right).toBeLessThanOrEqual(geo.width - 8);
@@ -173,6 +176,7 @@ test.describe("terminal key bar", () => {
     await window.getByTestId("terminal-key-bar-scroll").evaluate((el) => {
       el.scrollLeft = 0;
     });
+    await film.shot(window, "light-keyboard-up");
     await ctrl.click();
     await film.shot(window, "light-keyboard-up-ctrl-armed");
     await ctrl.click();
@@ -189,6 +193,20 @@ test.describe("terminal key bar", () => {
     await film.shot(window, "light-folded");
     await useTheme(window, "Catppuccin Mocha");
     await film.shot(window, "dark-folded");
+    film.write("bar-geometry.json", JSON.stringify({ keyboardUp: geo, folded }, null, 2) + "\n");
+
+    // Still folded after a reload.
+    await window.reload();
+    await expect(window.locator(".app[data-layout]")).toHaveAttribute("data-layout", "phone", { timeout: 30_000 });
+    // The reload dropped the stand-in viewport; put it back before focusing,
+    // which is when the app starts listening to it (the reattached terminal
+    // takes focus as it mounts, so let it go first).
+    await window.locator(".xterm-helper-textarea:focus").first().waitFor({ timeout: 10_000 }).catch(() => {});
+    await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await raiseKeyboard(window, 0);
+    await window.locator('[data-testid="terminal-pane"]:visible').first().click();
+    await raiseKeyboard(window, KEYBOARD_PX);
+    await expect(bar).toHaveAttribute("data-folded", "true");
     await window.getByTestId("terminal-key-fold").click();
     await expect(key(window, "esc")).toBeVisible();
 

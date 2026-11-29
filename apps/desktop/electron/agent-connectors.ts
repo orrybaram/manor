@@ -664,6 +664,12 @@ export class GeminiConnector extends NoMcpConnector {
       console.warn(`[agent-connectors] ${result.warning}`);
       return [result.warning];
     }
+    const settings: unknown = result.data;
+    if (typeof settings !== "object" || settings === null || Array.isArray(settings)) {
+      const warning = `skipped Gemini CLI hook registration: ${settingsPath} is not a JSON object; leaving it untouched`;
+      console.warn(`[agent-connectors] ${warning}`);
+      return [warning];
+    }
     const next = withGeminiHooks(result.data, hookScriptPath);
     if (next === result.data) return [];
     try {
@@ -683,24 +689,37 @@ export class CopilotConnector extends NoMcpConnector {
   // No positional prompt: a bare word reads as a subcommand.
   override readonly promptArg = "-i";
 
+  /**
+   * Into `~/.copilot/hooks`, and `$COPILOT_HOME/hooks` too when this
+   * process's env names one. Only PATH is taken from the login shell
+   * (`./login-path.ts`), so a Manor launched from the Dock doesn't see a
+   * `COPILOT_HOME` exported in the user's shell rc, and a CLI that only
+   * reads that one gets no hooks from it. Each folder is written only when
+   * it exists or the CLI is installed.
+   */
   registerHooks(hookScriptPath: string): string[] {
-    const home = process.env.COPILOT_HOME || path.join(process.env.HOME || "/tmp", ".copilot");
-    if (!cliInUse("copilot", home)) return [];
-    const hooksPath = path.join(home, "hooks", "manor.json");
+    const homes = [path.join(process.env.HOME || "/tmp", ".copilot")];
+    const copilotHome = process.env.COPILOT_HOME;
+    if (copilotHome && !homes.includes(path.resolve(copilotHome))) homes.push(path.resolve(copilotHome));
     const content = JSON.stringify(copilotHooksFile(hookScriptPath), null, 2) + "\n";
-    let existing = "";
-    try {
-      existing = fs.readFileSync(hooksPath, "utf-8");
-    } catch {
-      // Not written yet.
+    const warnings: string[] = [];
+    for (const home of homes) {
+      if (!cliInUse("copilot", home)) continue;
+      const hooksPath = path.join(home, "hooks", "manor.json");
+      let existing = "";
+      try {
+        existing = fs.readFileSync(hooksPath, "utf-8");
+      } catch {
+        // Not written yet.
+      }
+      if (existing === content) continue;
+      try {
+        writeFileAtomic(hooksPath, content);
+      } catch (err) {
+        warnings.push(`Copilot CLI hooks not installed at ${hooksPath}: ${errorMessage(err)}`);
+      }
     }
-    if (existing === content) return [];
-    try {
-      writeFileAtomic(hooksPath, content);
-    } catch (err) {
-      return [`Copilot CLI hooks not installed at ${hooksPath}: ${errorMessage(err)}`];
-    }
-    return [];
+    return warnings;
   }
 }
 

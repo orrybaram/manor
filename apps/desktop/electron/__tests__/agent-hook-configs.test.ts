@@ -196,6 +196,21 @@ describe("registerHooks on disk", () => {
     expect(fs.readFileSync(file, "utf-8")).toBe(commented);
   });
 
+  it.each([
+    ["null", "null"],
+    ["an array", "[1, 2]"],
+    ["a string", '"settings"'],
+  ])("leaves Gemini settings that are %s untouched, with a warning, never throwing", (_what, text) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const file = path.join(home, ".gemini", "settings.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    const warnings = new GeminiConnector().registerHooks(SCRIPT);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("not a JSON object");
+    expect(fs.readFileSync(file, "utf-8")).toBe(text);
+  });
+
   it("writes Copilot's own hooks file, under COPILOT_HOME when set, and leaves other hook files alone", () => {
     process.env.COPILOT_HOME = path.join(home, "cp");
     const other = path.join(home, "cp", "hooks", "mine.json");
@@ -208,6 +223,16 @@ describe("registerHooks on disk", () => {
     expect(fs.readFileSync(other, "utf-8")).toBe('{"version":1,"hooks":{}}');
     expect(new CopilotConnector().registerHooks(SCRIPT)).toEqual([]);
     expect(fs.readFileSync(file, "utf-8")).toBe(written);
+    // ~/.copilot neither exists nor has a CLI to need it.
+    expect(fs.existsSync(path.join(home, ".copilot"))).toBe(false);
+  });
+
+  it("writes both ~/.copilot and COPILOT_HOME when the CLI is installed and the env names one", () => {
+    installed.add("copilot");
+    process.env.COPILOT_HOME = path.join(home, "cp");
+    expect(new CopilotConnector().registerHooks(SCRIPT)).toEqual([]);
+    expect(fs.existsSync(path.join(home, ".copilot", "hooks", "manor.json"))).toBe(true);
+    expect(fs.existsSync(path.join(home, "cp", "hooks", "manor.json"))).toBe(true);
   });
 });
 

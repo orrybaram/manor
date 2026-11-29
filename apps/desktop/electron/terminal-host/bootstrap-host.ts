@@ -19,6 +19,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { getAllConnectors } from "../agent-connectors";
+import { errorMessage } from "../lib/errors";
 import { hookScriptPath, hookScriptJsPath } from "../paths";
 import { ShellManager } from "../shell";
 import type { AgentKind } from "./types";
@@ -115,9 +116,16 @@ export function registerAllAgents(
   const registered: AgentKind[] = [];
   const warnings: string[] = [];
   for (const connector of getAllConnectors()) {
-    warnings.push(...connector.registerHooks(scriptPath));
-    if (mcpServerScriptPath !== null) {
-      warnings.push(...connector.registerMcp(mcpServerScriptPath));
+    // One connector's failure (a config it trips over) is its warning, never
+    // the end of the others' registration or of the bootstrap.
+    try {
+      warnings.push(...connector.registerHooks(scriptPath));
+      if (mcpServerScriptPath !== null) {
+        warnings.push(...connector.registerMcp(mcpServerScriptPath));
+      }
+    } catch (err) {
+      warnings.push(`${connector.label} registration failed: ${errorMessage(err)}`);
+      continue;
     }
     registered.push(connector.kind);
   }

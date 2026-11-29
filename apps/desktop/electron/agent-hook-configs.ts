@@ -95,6 +95,7 @@ function isManorHook(hook: unknown, hookScriptPath: string): boolean {
  * changes, so the caller can skip the write.
  */
 export function withGeminiHooks(settings: Json, hookScriptPath: string): Json {
+  if (!isRecord(settings)) throw new Error("Gemini CLI settings must be a JSON object");
   const hooks: Json = isRecord(settings.hooks) ? { ...settings.hooks } : {};
   for (const mapped of GEMINI_HOOK_EVENTS) {
     const groups = Array.isArray(hooks[mapped.event]) ? (hooks[mapped.event] as unknown[]) : [];

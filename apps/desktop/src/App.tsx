@@ -394,7 +394,8 @@ function App() {
       if (outcome.setupPrompt) {
         launchAgentInWorkspace(main.path, {
           prompt: outcome.setupPrompt,
-          agentCommand: project.agentCommand ?? outcome.agentCommand ?? undefined,
+          // Welcome keeps the project's agent in step with its pick.
+          agentCommand: project.agentCommand ?? undefined,
           hostId: project.hostId,
         });
       }

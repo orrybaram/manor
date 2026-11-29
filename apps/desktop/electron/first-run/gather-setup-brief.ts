@@ -3,6 +3,7 @@
  * checkout on this machine: file names only, never a file's contents.
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { MachineFacts } from "../backend/types";
@@ -11,6 +12,23 @@ import type { ProjectInfo } from "../projects/types";
 import type { GhState, SetupBriefInput } from "./setup-brief";
 
 const VERSION_FILES = [".nvmrc", ".node-version", ".tool-versions"] as const;
+
+/** `.env`, `.env.local`, `.env-sample`…, but not `.envrc` (direnv's, not the app's). */
+const ENV_FILE = /^\.env(?:$|[.\-_])/;
+
+/** Whether `p` is a regular file itself: not a directory, not a symlink. */
+async function isRegularFile(p: string): Promise<boolean> {
+  try {
+    return (await fs.promises.lstat(p)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** A new scratch workspace name for each brief, so two checks never collide. */
+function scratchName(): string {
+  return `manor-setup-check-${crypto.randomBytes(3).toString("hex")}`;
+}
 
 async function names(dir: string): Promise<string[]> {
   try {
@@ -39,6 +57,8 @@ export interface GatherSetupBriefDeps {
   /** `manorHomeDir()`, absolute. */
   manorDir: string;
   gh: GhState;
+  /** The scratch workspace's name; tests pin it. */
+  scratchName?: string;
 }
 
 /** Read what the brief says about the project's main checkout. */
@@ -51,6 +71,10 @@ export async function gatherSetupBrief(deps: GatherSetupBriefDeps): Promise<Setu
     readPackageJson(path.join(root, "package.json")),
   ]);
   const present = new Set(entries);
+  const envFiles: string[] = [];
+  for (const name of entries) {
+    if (ENV_FILE.test(name) && (await isRegularFile(path.join(root, name)))) envFiles.push(name);
+  }
   const rawScripts = packageJson?.scripts;
   const scripts: Record<string, string> = {};
   if (rawScripts && typeof rawScripts === "object") {
@@ -64,10 +88,11 @@ export async function gatherSetupBrief(deps: GatherSetupBriefDeps): Promise<Setu
     projectPath: root,
     cliPath: path.join(deps.manorDir, "bin", "manor"),
     manorDir: deps.manorDir,
+    scratchName: deps.scratchName ?? scratchName(),
     packageManager: packageJson ? await detectPackageManager(deps.facts, root, packageJson) : null,
     scripts,
     lockfiles: LOCKFILES.map(([, file]) => file).filter((file) => present.has(file)),
-    envFiles: entries.filter((name) => name.startsWith(".env")),
+    envFiles,
     versionFiles: VERSION_FILES.filter((name) => present.has(name)),
     setupScripts: scriptEntries.filter((name) => /setup/i.test(name)).map((name) => `scripts/${name}`),
     current: {

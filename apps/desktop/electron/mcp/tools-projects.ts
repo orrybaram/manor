@@ -66,6 +66,10 @@ export interface ProjectInfo {
   workspaces: WorkspaceInfo[];
   /** Shell script run in a freshly created workspace, if the project sets one. */
   worktreeStartScript?: string | null;
+  worktreeTeardownScript?: string | null;
+  defaultRunCommand?: string | null;
+  /** The command palette's per-project commands. */
+  commands?: { name: string; command: string }[];
   folders?: WorkspaceFolder[];
   sidebarOrder?: string[];
   /** The host the project lives on. */
@@ -378,6 +382,11 @@ export function formatProject(p: ProjectInfo): string {
     `  start script: ${p.worktreeStartScript?.trim() || "(none)"}`,
     `  workspaces (${p.workspaces.length}):`,
     ...p.workspaces.map((ws) => formatWorkspace(ws, p.folders)),
+    // After the workspaces, so the lines above read as they always have.
+    `  teardown script: ${p.worktreeTeardownScript?.trim() || "(none)"}`,
+    `  default run command: ${p.defaultRunCommand?.trim() || "(none)"}`,
+    `  commands (${(p.commands ?? []).length}):`,
+    ...(p.commands ?? []).map((c) => `  - ${c.name}: ${c.command}`),
   ];
   return lines.join("\n");
 }

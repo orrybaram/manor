@@ -27,6 +27,8 @@ export interface SetupBriefInput {
   cliPath: string;
   /** Manor's own folder, absolute: `<home>/.manor`. */
   manorDir: string;
+  /** The scratch workspace's name for this brief's check: `manor-setup-check-<id>`. */
+  scratchName: string;
   /** Null without a `package.json`. */
   packageManager: string | null;
   /** `package.json`'s scripts, name to command, in file order. */
@@ -107,6 +109,7 @@ export function buildSetupBrief(input: SetupBriefInput, overrides?: PromptOverri
       project_name: input.projectName,
       project_path: input.projectPath,
       manor_dir: input.manorDir,
+      scratch: input.scratchName,
       facts: factsBlock(input),
       current: currentBlock(input.current),
       github: githubJob(input.gh),

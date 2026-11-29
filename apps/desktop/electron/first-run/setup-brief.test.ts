@@ -12,6 +12,7 @@ const input: SetupBriefInput = {
   projectPath: "/Users/sam/Code/alpha",
   cliPath: "/Users/sam/.manor/bin/manor",
   manorDir: "/Users/sam/.manor",
+  scratchName: "manor-setup-check-abc123",
   packageManager: "pnpm",
   scripts: { dev: "vite", test: "vitest run" },
   lockfiles: ["pnpm-lock.yaml"],
@@ -45,15 +46,28 @@ describe("buildSetupBrief", () => {
   it("names only real CLI commands", () => {
     const brief = buildSetupBrief(input);
     for (const command of [
-      "update-project --worktree-start-script",
-      "update-project --default-run-command",
-      "update-project --commands @",
-      "create-workspace --name manor-setup-check --wait",
+      "update-project --worktree-start-script @<file>",
+      "update-project --default-run-command @<file>",
+      "update-project --commands @<file>",
+      "list-workspaces",
+      "create-workspace --name manor-setup-check-abc123 --wait",
       "remove-workspace --worktree-path",
       "get-project",
     ]) {
       expect(brief).toContain(command);
     }
+  });
+
+  it("keeps .env contents out, and only Manor's settings files off limits", () => {
+    const brief = buildSetupBrief(input);
+    expect(brief).toContain("Never print or read the contents of .env files: only copy them.");
+    expect(brief).toContain("Never edit Manor's settings files (the JSON under /Users/sam/.manor)");
+  });
+
+  it("always removes the scratch workspace, leftovers first", () => {
+    const brief = buildSetupBrief(input);
+    expect(brief).toContain("remove any workspace left from an earlier check");
+    expect(brief).toContain("even when the check failed or was cut short");
   });
 
   it("asks for GitHub sign-in only when gh is signed out or missing", () => {
@@ -118,6 +132,9 @@ describe("gatherSetupBrief", () => {
     fs.writeFileSync(path.join(dir, "yarn.lock"), "");
     fs.writeFileSync(path.join(dir, ".env"), "SECRET=hunter2");
     fs.writeFileSync(path.join(dir, ".env.example"), "");
+    fs.writeFileSync(path.join(dir, ".envrc"), "");
+    fs.mkdirSync(path.join(dir, ".env.d"));
+    fs.symlinkSync(path.join(dir, ".env"), path.join(dir, ".env.link"));
     fs.writeFileSync(path.join(dir, ".tool-versions"), "");
     fs.mkdirSync(path.join(dir, "scripts"));
     fs.writeFileSync(path.join(dir, "scripts", "setup-worktree.sh"), "");
@@ -135,10 +152,12 @@ describe("gatherSetupBrief", () => {
       facts,
       manorDir: "/home/sam/.manor",
       gh: "signed-out",
+      scratchName: "manor-setup-check-t",
     });
 
     expect(brief).toMatchObject({
       cliPath: "/home/sam/.manor/bin/manor",
+      scratchName: "manor-setup-check-t",
       packageManager: "yarn",
       scripts: { dev: "vite" },
       lockfiles: ["yarn.lock"],
@@ -163,6 +182,7 @@ describe("gatherSetupBrief", () => {
       gh: "unknown",
     });
     expect(brief.packageManager).toBeNull();
+    expect(brief.scratchName).toMatch(/^manor-setup-check-[0-9a-f]{6}$/);
     expect(brief.scripts).toEqual({});
   });
 });

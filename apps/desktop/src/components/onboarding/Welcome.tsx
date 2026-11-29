@@ -41,7 +41,7 @@ export interface WelcomeOutcome {
   skipped: WelcomeStepId[];
   /**
    * "Finish with <agent>": the **Setup agent**'s brief, to start
-   * `agentCommand` with in the project's main workspace. Null for "Open the
+   * the project's agent with in its main workspace. Null for "Open the
    * project without it", or when there was nothing to hand off.
    */
   setupPrompt: string | null;
@@ -193,9 +193,17 @@ export function Welcome(props: WelcomeProps) {
   if (progress.completed.includes("theme")) done.add("theme");
   if (project) done.add("project");
 
+  const updateProject = useProjectStore((s) => s.updateProject);
   const choose = (command: string) => {
     setPicked(command);
     setPreference("defaultAgentCommand", command);
+    // A pick after First project added the project is that project's agent
+    // too, so Finish names the agent it starts.
+    if (project && project.agentCommand !== command) {
+      updateProject(project.id, { agentCommand: command }).catch((err: unknown) =>
+        toast.error(`Couldn't save ${project.name}'s agent`, { id: "welcome-project-agent", error: err }),
+      );
+    }
   };
 
   const runAdd = async (name: string, add: () => Promise<void>) => {

@@ -278,6 +278,9 @@ export function initApp(devTitle: string | null): void {
         { notify: server.shared.preferencesManager.get("notifyOnRequiresInput") },
       );
     },
+    // A plain pane's program needs the user: a banner and the bell.
+    onProgramStatusAlert: (alert, about) =>
+      notifier.maybeSendProgramStatusNotification(alert, about.where),
     // A local automation's run that failed to start, to paired phones.
     onAutomationRun: (automation, run) => {
       server.deps.remoteControl.onAutomationRun(automation, run, {

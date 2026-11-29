@@ -16,6 +16,9 @@ import type { BroadcastBus } from "./renderer-broadcast";
 import type { AgentUnseenFlags, UnseenAgents } from "./agent-status/unseen-agents";
 import type { Caller } from "./bridge/method";
 import { HeadlessNotifier } from "./server/headless-notifier";
+import type { ProgramStatusAlert } from "./program-status/store";
+import type { ProgramAttention } from "../src/lib/program-status";
+import { displayProgramText, programStatusLine } from "../src/lib/program-status";
 
 /**
  * An E2E run kept in the background (`electron/e2e-background.ts`). Read at
@@ -53,6 +56,18 @@ const NOTIFICATION_KIND_TO_STAT: Partial<Record<NotificationKind, StatCounter>> 
 };
 
 export type { AgentUnseenFlags };
+
+/** A Program status alert's banner title, log kind and the pref that gates it. */
+const PROGRAM_ALERT: Record<
+  ProgramAttention,
+  { title: string; kind: NotificationKind; pref: "notifyOnRequiresInput" | "notifyOnResponse" }
+> = {
+  permission: { title: "Needs approval", kind: "program-blocked", pref: "notifyOnRequiresInput" },
+  question: { title: "Needs an answer", kind: "program-blocked", pref: "notifyOnRequiresInput" },
+  auth: { title: "Needs login", kind: "program-blocked", pref: "notifyOnRequiresInput" },
+  error: { title: "Failed", kind: "program-error", pref: "notifyOnResponse" },
+  done: { title: "Finished", kind: "program-done", pref: "notifyOnResponse" },
+};
 
 /** What `notifications.show` carries: a PR event worth a native banner. */
 export interface PrNotificationPayload {
@@ -284,6 +299,28 @@ export class Notifier extends HeadlessNotifier implements ServerNotifier {
       title,
       body: [agent.name || "Agent", agent.projectName].filter(Boolean).join(" — "),
       record: { kind, target: { type: "agent", agentId: agent.id } },
+    });
+  }
+
+  /**
+   * A plain pane's Program status newly needs the user (already rate-limited
+   * per pane by `ProgramStatusAlerts`). Gated by the same prefs as an
+   * agent's: blocked by "needs input", done and error by "responded".
+   */
+  maybeSendProgramStatusNotification(alert: ProgramStatusAlert, where: string | null): void {
+    const { preferencesManager } = this.opts;
+    const meta = PROGRAM_ALERT[alert.attention];
+    if (!preferencesManager.get(meta.pref)) return;
+    const what =
+      programStatusLine(alert.record) || displayProgramText(alert.record.app) || "A program";
+    const focused = this.opts
+      .getRendererWindows()
+      .find((win) => !win.isDestroyed() && win.isFocused());
+    this.presentNotification(focused ?? this.opts.getMainWindow(), {
+      title: meta.title,
+      // Says which pane it came from, so one pane cannot pass for another.
+      body: [what, where].filter(Boolean).join(" — "),
+      record: { kind: meta.kind, target: { type: "pane", paneId: alert.paneId } },
     });
   }
 

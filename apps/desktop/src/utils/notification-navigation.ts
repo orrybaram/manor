@@ -2,6 +2,7 @@ import type { NotificationRecord } from "../electron.d";
 import { useNotificationStore } from "../store/notification-store";
 import { useAgentStore } from "../store/agent-store";
 import { navigateToAgent } from "./agent-navigation";
+import { navigateToPane } from "./pane-navigation";
 import { requestPaletteView } from "./palette-request";
 import { requestUi } from "./ui-request";
 import { LOCAL_HOST_ID } from "../lib/workspace-key";
@@ -54,6 +55,12 @@ export async function navigateToNotification(
       hostId: target.hostId ?? record.hostId ?? LOCAL_HOST_ID,
       automationId: target.automationId,
     });
+    return;
+  }
+
+  // A program's Program status opens its pane.
+  if (target.type === "pane") {
+    navigateToPane(target.paneId);
     return;
   }
 

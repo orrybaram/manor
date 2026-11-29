@@ -52,6 +52,7 @@ import type { ChatPush } from "../chat-mirror/transcript";
 import type { PushProgressEvent } from "./handlers/branches-diffs";
 import type { WorkspaceMoveProgressEvent } from "./handlers/projects";
 import type { FileChangedEvent } from "../open-file-watcher";
+import type { PaneProgramStatus } from "../../src/lib/program-status";
 
 /**
  * `ns` → `event` → the arguments the event is published with, which are the
@@ -157,6 +158,11 @@ export interface BridgeEvents {
      */
     removed: [agentIds: string[]];
   };
+  /**
+   * A pane's Program status (OSC 7501) changed: its records still worth
+   * showing, whole; empty when there are none. Separate from `agents.status`.
+   */
+  programStatus: { changed: [update: PaneProgramStatus] };
   /**
    * A host server's keep-awake flag changed, after its idle
    * debounce: what the desktop tells the host's provider (`setBusy`).
@@ -281,6 +287,7 @@ export const SUBSCRIPTIONS = {
   "agents.onUpdate": "agents.updated",
   "agents.onStatus": "agents.status",
   "agents.onRemoved": "agents.removed",
+  "programStatus.onChanged": "programStatus.changed",
   "agentActivity.onChanged": "agentActivity.changed",
   "preferences.onChange": "preferences.changed",
   "keybindings.onChange": "keybindings.changed",

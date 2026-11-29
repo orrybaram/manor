@@ -12,6 +12,7 @@
  * (`SERVER_METHODS`) are typed over. `DesktopDeps` is what only the desktop
  * adds — its windows, its menu, its webview server. `HostDeps` is both.
  */
+import type { ProgramStatusStore } from "../program-status/store";
 import type { HostServerSync } from "../backend/host-server-sync";
 import type { HostAdoption } from "../backend/host-adoption";
 import type { HostRouting } from "../server/host-routing";
@@ -133,6 +134,8 @@ export interface ServerDeps {
    * view; the `chat` namespace reads and answers through it.
    */
   chatMirror: ChatMirror;
+  /** Every pane's Program status (OSC 7501), as this server publishes it. */
+  programStatus: ProgramStatusStore;
   /** The durable notification log. */
   notificationStore: NotificationStore;
   /**
@@ -240,6 +243,7 @@ export type SharedDeps = Pick<
   | "agentHookServer"
   | "agentManager"
   | "agentStatus"
+  | "programStatus"
   | "chatMirror"
   | "notificationStore"
   | "notificationLog"

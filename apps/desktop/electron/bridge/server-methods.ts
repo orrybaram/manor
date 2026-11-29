@@ -30,6 +30,7 @@ import { pasteImage } from "./handlers/paste-image";
 import { ports } from "./handlers/ports";
 import { keybindings, preferences } from "./handlers/preferences";
 import { processes } from "./handlers/processes";
+import { programStatus } from "./handlers/program-status";
 import { projects } from "./handlers/projects";
 import { pty } from "./handlers/pty";
 import { remoteControl } from "./handlers/remote-control";
@@ -57,6 +58,7 @@ export const SERVER_METHODS = flatten({
   keybindings: serverKeybindings,
   remoteControl,
   agents,
+  programStatus,
   sessions,
   notifications,
   agentActivity,

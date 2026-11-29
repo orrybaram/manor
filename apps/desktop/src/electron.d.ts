@@ -124,6 +124,12 @@ export type NotificationKind =
   | "badge-unlocked"
   | "automation-ran"
   | "automation-failed"
+  /** A plain pane's program is blocked on the user (Program status). */
+  | "program-blocked"
+  /** A plain pane's program failed (Program status). */
+  | "program-error"
+  /** A plain pane's program finished (Program status). */
+  | "program-done"
   | InboxKind;
 
 export type NotificationTarget =
@@ -132,7 +138,9 @@ export type NotificationTarget =
   /** The trophy room; `badgeId` opens the Badges tab on that badge's track. */
   | { type: "stats"; badgeId?: string }
   /** An automation's page in Settings → Automations. */
-  | { type: "automation"; automationId: string; hostId?: string };
+  | { type: "automation"; automationId: string; hostId?: string }
+  /** A pane, by id: a program's Program status in it. */
+  | { type: "pane"; paneId: string };
 
 export interface NotificationRecord {
   id: string;

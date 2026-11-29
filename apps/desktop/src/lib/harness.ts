@@ -11,8 +11,11 @@ export interface HarnessAdapter {
   kind: HarnessKind;
   /** Full boot command for this CLI. */
   launchCommand(): string;
-  /** Raw pty bytes that end the harness's current turn (graceful cancel). */
-  interruptSequence(): string;
+  /**
+   * The keys that end the harness's current turn (graceful cancel), each
+   * its own pty write: two Escs in one write read as Alt+Esc.
+   */
+  interruptKeys(): readonly string[];
   /** Prompt-ready detection for steering, given a `lastAgentStatus`. */
   isIdle(status: string | null): boolean;
 }
@@ -27,7 +30,7 @@ function isIdleStatus(status: string | null): boolean {
 const claudeHarness: HarnessAdapter = {
   kind: "claude",
   launchCommand: () => DEFAULT_AGENT_COMMAND,
-  interruptSequence: () => "\x1b",
+  interruptKeys: () => ["\x1b"],
   isIdle: isIdleStatus,
 };
 
@@ -37,7 +40,7 @@ const codexHarness: HarnessAdapter = {
   // Matches the "codex" token expected by getAgentKindForCommand() in
   // src/agent-defaults.ts, so this maps back to agentKind "codex".
   launchCommand: () => "codex",
-  interruptSequence: () => "\x03",
+  interruptKeys: () => ["\x03"],
   isIdle: isIdleStatus,
 };
 
@@ -45,14 +48,14 @@ const codexHarness: HarnessAdapter = {
 const geminiHarness: HarnessAdapter = {
   kind: "gemini",
   launchCommand: () => "gemini",
-  interruptSequence: () => "\x1b",
+  interruptKeys: () => ["\x1b"],
   isIdle: isIdleStatus,
 };
 
 const copilotHarness: HarnessAdapter = {
   kind: "copilot",
   launchCommand: () => "copilot",
-  interruptSequence: () => "\x1b",
+  interruptKeys: () => ["\x1b"],
   isIdle: isIdleStatus,
 };
 
@@ -60,14 +63,14 @@ const copilotHarness: HarnessAdapter = {
 const crushHarness: HarnessAdapter = {
   kind: "crush",
   launchCommand: () => "crush",
-  interruptSequence: () => "\x1b\x1b",
+  interruptKeys: () => ["\x1b", "\x1b"],
   isIdle: isIdleStatus,
 };
 
 /**
  * Resolve the harness adapter for a live agent's `agentKind`, for interrupting
  * a running pane before steering it with a new prompt. Mirrors
- * `interruptSequenceFor` in `electron/harness-interrupt.ts` — that file can't
+ * `interruptKeysFor` in `electron/harness-interrupt.ts` — that file can't
  * be imported here (electron/src sit in separate tsconfigs), so the mapping
  * has to be kept in step by hand. Anything else ends its turn on Ctrl-C,
  * matching that function's `default`.

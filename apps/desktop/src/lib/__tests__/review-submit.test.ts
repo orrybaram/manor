@@ -181,6 +181,22 @@ describe("submitReview", () => {
     expect(write.mock.calls[0]).toEqual(["pane-1", "\x03"]);
   });
 
+  it("sends crush's two Escs as separate writes, a gap apart, before the prompt", async () => {
+    vi.useFakeTimers();
+    try {
+      submitReview(WS_PATH, [makeComment()], {
+        kind: "agent",
+        agent: makeAgent({ agentKind: "crush" }),
+      });
+      expect(write.mock.calls).toEqual([["pane-1", "\x1b"]]);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(write.mock.calls[1]).toEqual(["pane-1", "\x1b"]);
+      expect(write).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("toasts what was sent and where", () => {
     submitReview(
       WS_PATH,

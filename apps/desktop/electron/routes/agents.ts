@@ -11,7 +11,8 @@
  */
 
 import type { AgentInfo, AgentManager } from "../agent-persistence";
-import { getConnector } from "../agent-connectors";
+import { getConnector, getConnectorForCommand } from "../agent-connectors";
+import { droppedPromptWarning } from "../../src/lib/agent-command";
 import { resolveAgentCommand } from "../../src/lib/resolve-agent-command";
 import { isHomePath } from "../../src/lib/home-path";
 import { createTab } from "../../src/lib/layout/ids";
@@ -19,7 +20,7 @@ import { allPaneIds } from "../../src/lib/layout/pane-tree";
 import { LOCAL_HOST_ID, workspaceKey } from "../../src/lib/workspace-key";
 import type { LayoutOrigin } from "../layout/layout-store";
 import { withWorkspaceHost } from "./workspace-host";
-import { interruptSequenceFor } from "../harness-interrupt";
+import { interruptKeysFor } from "../harness-interrupt";
 import {
   agentsDelete,
   agentsMarkSeen,
@@ -27,7 +28,7 @@ import {
 } from "../bridge/handlers/agents";
 import { agentsGetActive, agentsGetAll } from "../bridge/handlers/agents-read";
 import { localCtx } from "../bridge/method";
-import { chatSteer } from "../bridge/handlers/chat";
+import { chatSteer, chatWriteKeys } from "../bridge/handlers/chat";
 import { transcriptText } from "../terminal-host/pane-facts";
 import { ScrollbackWriter } from "../terminal-host/scrollback";
 import { askHost, forwardToHost, onAdoptedHost } from "./host-forward";
@@ -134,7 +135,7 @@ export function resolveTarget(
  * session, that session still has a live pane, and this
  * harness's interrupt sequence is known.
  *
- * `write` is bound to the pane. `result` is the 200 body, built
+ * `result` is the 200 body, built
  * *now* — which makes the ordering rule structural rather than a comment: the
  * `lastAgentStatus` a caller gets back is the one from before anything
  * interrupted, because it was read before the caller could write.
@@ -143,8 +144,8 @@ type PreparedWrite =
   | { ok: false; status: number; error: string }
   | {
       ok: true;
-      write: (data: string) => void;
-      interrupt: string;
+      /** The harness's stop keys, each its own write (`chatWriteKeys`). */
+      interrupt: readonly string[];
       agentKind: AgentInfo["agentKind"];
       result: { ok: true; target: TargetResult };
     };
@@ -187,8 +188,7 @@ function prepareWrite(
 
   return {
     ok: true,
-    write: (data) => deps.backend.pty.write(paneId, data),
-    interrupt: interruptSequenceFor(agent.agentKind, customInterrupt(body)),
+    interrupt: interruptKeysFor(agent.agentKind, customInterrupt(body)),
     agentKind: agent.agentKind,
     result: {
       ok: true,
@@ -240,6 +240,8 @@ export interface StartedAgent {
   tabId: string;
   paneId: string;
   workspacePath: string;
+  /** Something about the launch the user should hear: crush opened without its prompt. */
+  warning?: string;
 }
 
 export type StartAgentResult =
@@ -331,7 +333,8 @@ export async function startAgentInWorkspace(
     if (options.paneContext) deps.paneContextMap.delete(paneId);
     return { ok: false, status: 400, error: result.error };
   }
-  return { ok: true, data: { tabId: tab.id, paneId, workspacePath } };
+  const warning = prompt ? droppedPromptWarning(getConnectorForCommand(base).kind) : null;
+  return { ok: true, data: { tabId: tab.id, paneId, workspacePath, ...(warning ? { warning } : {}) } };
 }
 
 /** What `paneContextMap` holds per pane. */
@@ -517,7 +520,7 @@ export const agentRoutes: ServerRoute[] = [
         return;
       }
 
-      ready.write(ready.interrupt);
+      await chatWriteKeys(localCtx(deps), ready.result.target.paneId, ready.interrupt);
       json(200, ready.result);
     },
   },

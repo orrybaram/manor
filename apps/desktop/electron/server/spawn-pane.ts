@@ -325,6 +325,8 @@ async function promptLaunchLine(
 ): Promise<string> {
   const { kind, promptArg } = getConnectorForCommand(base);
   if (promptArg === "none") {
+    // The launcher told the user (`droppedPromptWarning`): `POST /agents`
+    // returns it, a renderer launch toasts it.
     console.warn(`[pty] ${kind} can't start with a prompt; launching ${paneId} without it`);
     return base;
   }

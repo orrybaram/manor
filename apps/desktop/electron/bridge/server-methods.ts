@@ -20,6 +20,7 @@ import { appCommands } from "./handlers/app-commands";
 import { branches, diffs, git, gitPush } from "./handlers/branches-diffs";
 import { chat } from "./handlers/chat";
 import { files } from "./handlers/files";
+import { firstRun } from "./handlers/first-run";
 import { github, linear } from "./handlers/integrations";
 import { jev } from "./handlers/jev";
 import { hosts } from "./handlers/hosts";
@@ -73,4 +74,5 @@ export const SERVER_METHODS = flatten({
   linear,
   jev,
   appCommands,
+  firstRun,
 }) satisfies Readonly<Record<string, Method<BridgeHandler<ServerDeps>>>>;

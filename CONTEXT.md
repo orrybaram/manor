@@ -141,6 +141,12 @@ _Avoid_: offline, stopped (in UI copy), suspended
 A repo, set up on one or more **Hosts**, with at most one checkout per host.
 _Avoid_ in UI copy: group, member, linked project
 
+**Setup facts**:
+What the local **Manor server** finds on this machine for a new user: each agent CLI's
+path and version, `gh` and its sign-in, the Ghostty theme, and recent git repos under
+the usual code folders. Each is found best-effort, and one it can't check says so.
+_Avoid_: environment, diagnostics, health check (that is a remote project's)
+
 **Set up on** / **Remove from host**:
 Adding a project's repo to a host (clone or adopt a checkout), and dropping a host's
 checkout without deleting files. A "move" is both.

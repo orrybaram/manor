@@ -220,4 +220,5 @@ export type HostRefusedMethod = LocalOnly<
   | "hostProfiles.removeSignIn"
   | "hostProfiles.restartPods"
   | "projects.openInNewHost"
+  | "firstRun.facts"
 >;

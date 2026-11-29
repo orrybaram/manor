@@ -76,6 +76,11 @@ const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/;
 
+/** Whether `text` holds a character a resume command may not (a control). */
+export function hasControlChar(text: string): boolean {
+  return CONTROL_RE.test(text);
+}
+
 /** The `mac` a body (everything before `:mac=`) has under `token`. */
 export function macFor(body: string, token: string): string {
   return createHash("sha256").update(`${body}:${token}`, "utf8").digest("hex");

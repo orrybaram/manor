@@ -21,7 +21,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { verifyReport, type ReportVerdict } from "./report";
+import { hasControlChar, verifyReport, type ReportVerdict } from "./report";
 import { lineageTo, systemProcessProbe, type ProcessProbe } from "./process-info";
 
 export interface ResumeRecord {
@@ -93,6 +93,9 @@ export interface ResumeStoreOptions {
   pollMs?: number;
   log?: (msg: string) => void;
 }
+
+/** How long a record file nobody restores is kept: 14 days. */
+export const RECORD_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** The most records one pane keeps; past it the oldest goes. */
 const MAX_RECORDS = 16;
@@ -216,7 +219,11 @@ export class ResumeStore {
       this.removeOwner(paneId, state, verdict.pid);
       return "reject-pid";
     }
-    const processCwd = verdict.cwd === null ? await this.probe.cwd(verdict.pid) : null;
+    const probed = verdict.cwd === null ? await this.probe.cwd(verdict.pid) : null;
+    // A directory name may hold a newline the report itself could never
+    // send; such a one is not kept, and the shell's own directory is used.
+    const processCwd =
+      probed !== null && probed.startsWith("/") && !hasControlChar(probed) ? probed : null;
     if (this.frozen || !this.panes.has(paneId)) return "ignore";
 
     const record: ResumeRecord = {
@@ -265,23 +272,63 @@ export class ResumeStore {
   }
 
   /**
-   * Take the pending offer to run it, removing it first — and on disk
-   * before it runs, so a resume that fails or crashes the pane is not tried
-   * again — and write the run file Manor's shell function reads once.
+   * Take the pending offer to run it, once the caller knows the shell is
+   * at its prompt to run it: write the run file Manor's shell function
+   * reads once, then remove the offer — on disk too, before it runs, so a
+   * resume that fails or crashes the pane is not tried again. A run file
+   * that can't be written leaves the offer where it was.
    */
   take(paneId: string): ResumeOffer | null {
     const offer = this.offer(paneId);
     const state = this.panes.get(paneId);
     if (!offer || !state) return null;
-    state.pending = null;
-    this.persist(paneId);
     try {
       writeRunFile(this.runFile(paneId), offer);
     } catch (err) {
       this.log(`[resume ${paneId}] could not write the run file: ${String(err)}`);
       return null;
     }
+    state.pending = null;
+    this.persist(paneId);
     return offer;
+  }
+
+  /** Remove a run file whose trigger never reached the shell. */
+  dropRunFile(paneId: string): void {
+    if (!SAFE_ID_RE.test(paneId)) return;
+    fs.rmSync(this.runFile(paneId), { force: true });
+  }
+
+  /**
+   * Remove what no pane will come back for: record files untouched for
+   * `maxAgeMs` (a pane that is never restored keeps its argv, which may
+   * hold secrets, no longer than that), and run files and temp files left
+   * behind, which the shell function reads within moments of their writing.
+   * Run when the daemon starts.
+   */
+  sweep(maxAgeMs = RECORD_MAX_AGE_MS, runMaxAgeMs = 60_000): void {
+    const now = this.now();
+    const prune = (sub: string, maxAge: (name: string) => number) => {
+      const dir = path.join(this.dir, sub);
+      let names: string[];
+      try {
+        names = fs.readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const name of names) {
+        const file = path.join(dir, name);
+        try {
+          const st = fs.lstatSync(file);
+          if (!st.isFile() && !st.isSymbolicLink()) continue;
+          if (now - st.mtimeMs > maxAge(name)) fs.rmSync(file, { force: true });
+        } catch {
+          // Gone already.
+        }
+      }
+    };
+    prune("records", (name) => (name.endsWith(".tmp") ? runMaxAgeMs : maxAgeMs));
+    prune("run", () => runMaxAgeMs);
   }
 
   /** The user dismissed the offer. */
@@ -421,9 +468,11 @@ function isRecord(value: unknown): value is ResumeRecord {
     typeof r.acceptedAt === "number" &&
     Array.isArray(r.argv) &&
     r.argv.length > 0 &&
-    r.argv.every((a) => typeof a === "string") &&
+    r.argv.every((a) => typeof a === "string" && !hasControlChar(a)) &&
+    r.argv[0] !== "" &&
     Array.isArray(r.lineage) &&
-    (r.cwd === null || typeof r.cwd === "string")
+    (r.cwd === null ||
+      (typeof r.cwd === "string" && r.cwd.startsWith("/") && !hasControlChar(r.cwd)))
   );
 }
 
@@ -452,7 +501,10 @@ function writePrivate(file: string, contents: string): void {
  * control character (the report was refused otherwise), so lines are exact.
  */
 export function runFileContents(offer: ResumeOffer): string {
-  return [RUN_FILE_MAGIC, offer.cwd ?? "", ...offer.argv].join("\n") + "\n";
+  const lines = [RUN_FILE_MAGIC, offer.cwd ?? "", ...offer.argv];
+  // One line per element is only exact while no element can end a line.
+  if (lines.some(hasControlChar)) throw new Error("a resume command holds a control character");
+  return lines.join("\n") + "\n";
 }
 
 function writeRunFile(file: string, offer: ResumeOffer): void {

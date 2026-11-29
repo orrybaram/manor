@@ -9,12 +9,13 @@ import type net from "node:net";
 import { Session } from "./session";
 import { SESSIONS_DIR } from "./scrollback";
 import type { SessionInfo, TerminalSnapshot, PaneFacts } from "./types";
-import type { ResumeStore, ResumeOffer } from "./program-resume/store";
+import type { ResumeStore } from "./program-resume/store";
 import {
   actOnResume,
   linkSession,
   resumeEnv,
   type ResumeAction,
+  type ResumeResult,
 } from "./program-resume/link";
 
 export interface TerminalHostOptions {
@@ -137,8 +138,8 @@ export class TerminalHost {
    * A restored pane's Program resume offer: what it is (`offer`), or run or
    * dismiss it. Null when there is none, or none any more.
    */
-  resumeAction(sessionId: string, action: ResumeAction): ResumeOffer | null {
-    if (!this.resume) return null;
+  resumeAction(sessionId: string, action: ResumeAction): ResumeResult {
+    if (!this.resume) return { status: "none", offer: null };
     return actOnResume(this.resume, sessionId, this.sessions.get(sessionId), action);
   }
 

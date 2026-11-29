@@ -17,8 +17,7 @@ import type {
   PaneFacts,
 } from "../terminal-host/types";
 import type { MachineFacts } from "./machine-facts";
-import type { ResumeOffer } from "../terminal-host/program-resume/store";
-import type { ResumeAction } from "../terminal-host/program-resume/link";
+import type { ResumeAction, ResumeResult } from "../terminal-host/program-resume/link";
 
 export type { MachineFacts } from "./machine-facts";
 
@@ -95,7 +94,7 @@ export interface PtyBackend {
    * A restored pane's Program resume offer, on the host that runs it: read
    * it, run it, or dismiss it. Null when there is none.
    */
-  resume(sessionId: string, action: ResumeAction): Promise<ResumeOffer | null>;
+  resume(sessionId: string, action: ResumeAction): Promise<ResumeResult>;
 
   listSessions(): Promise<SessionInfo[]>;
 

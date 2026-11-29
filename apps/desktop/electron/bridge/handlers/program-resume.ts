@@ -9,6 +9,7 @@
 import { assertString } from "../../ipc-validate";
 import type { PtyBackend } from "../../backend/types";
 import type { ResumeOffer } from "../../terminal-host/program-resume/store";
+import type { ResumeResult } from "../../terminal-host/program-resume/link";
 import type { HandlerCtx } from "../method";
 
 type ResumeDeps = { backend: { pty: Pick<PtyBackend, "resume"> } };
@@ -20,22 +21,23 @@ export async function ptyGetResumeOffer(
 ): Promise<ResumeOffer | null> {
   assertString(paneId, "paneId");
   try {
-    return await ctx.deps.backend.pty.resume(paneId, "offer");
+    return (await ctx.deps.backend.pty.resume(paneId, "offer")).offer;
   } catch {
     return null;
   }
 }
 
 /**
- * Run the pane's offer at its shell's prompt, or dismiss it. Answers the
- * offer that ran; null when there was none left to run (another window ran
- * or dismissed it first, or its directory is gone).
+ * Run the pane's offer at its shell's prompt, or dismiss it. `busy` when the
+ * shell isn't at a prompt (the offer stays, for the strip to say so);
+ * `none` when there was none left (another window ran or dismissed it
+ * first, or its directory is gone).
  */
 export async function ptyResolveResume(
   ctx: HandlerCtx<ResumeDeps>,
   paneId: string,
   action: "run" | "dismiss",
-): Promise<ResumeOffer | null> {
+): Promise<ResumeResult> {
   assertString(paneId, "paneId");
   if (action !== "run" && action !== "dismiss") {
     throw new Error(`pty.resolveResume: unknown action '${String(action)}'`);

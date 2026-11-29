@@ -659,7 +659,16 @@ export class Session {
   /** Write terminal input to the subprocess */
   write(data: string): void {
     if (!this._alive || !this.subprocess) return;
+    for (const listener of this.inputListeners) listener(data);
     this.writeToSubprocess(encodeFrame(MSG.WRITE, data));
+  }
+
+  /** Listeners `onInput` added: what Program resume tells a prompt by. */
+  private inputListeners: Array<(data: string) => void> = [];
+
+  /** Hear everything written to the pty, typed or Manor's own. */
+  onInput(listener: (data: string) => void): void {
+    this.inputListeners.push(listener);
   }
 
   /**

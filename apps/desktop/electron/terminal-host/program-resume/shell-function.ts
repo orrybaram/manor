@@ -14,8 +14,11 @@
 
 import { RUN_FILE_MAGIC } from "./store";
 
-/** What the daemon types to start a resume: the function's name alone. */
-export const RESUME_TRIGGER = " __manor_resume\r";
+/**
+ * What the daemon types to start a resume: Ctrl-U to clear anything half
+ * typed at the prompt, then the function's name alone.
+ */
+export const RESUME_TRIGGER = "\x15 __manor_resume\r";
 
 /** The zsh definition, for the generated `.zshrc`. */
 export function zshResumeFunction(): string {

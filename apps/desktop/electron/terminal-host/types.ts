@@ -1,6 +1,6 @@
 import { PTY_SUBPROCESS_PROTOCOL } from "./pty-subprocess-ipc";
 import type { ResumeOffer } from "./program-resume/store";
-import type { ResumeAction } from "./program-resume/link";
+import type { ResumeAction, ResumeStatus } from "./program-resume/link";
 
 // ── Protocol types for Terminal Host daemon IPC ──
 
@@ -318,7 +318,7 @@ export type ControlResponse =
   /** See `getPaneFacts`. */
   | { type: "paneFacts"; facts: PaneFacts | null }
   /** See `resume`: the offer read or run; null for none, and after a dismiss. */
-  | { type: "resumeOffer"; offer: ResumeOffer | null };
+  | { type: "resumeOffer"; offer: ResumeOffer | null; status?: ResumeStatus };
 
 /**
  * A control message on the wire: the payload plus the id the client assigned

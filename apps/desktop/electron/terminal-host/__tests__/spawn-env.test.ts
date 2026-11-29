@@ -162,4 +162,41 @@ describe("Program resume token and reports", () => {
     await host.kill("r4");
     expect(store.records("r4")).toEqual([]);
   });
+
+  it("waits for the real shell's prompt (OSC 7) to type a resume, and the session still tracks its cwd", async () => {
+    // A record left by an earlier daemon for this pane.
+    const dirRecords = path.join(sessionsDir, "resume", "records");
+    fs.mkdirSync(dirRecords, { recursive: true });
+    fs.writeFileSync(
+      path.join(dirRecords, "r5.json"),
+      JSON.stringify({
+        version: 1,
+        daemonId: "earlier",
+        records: [],
+        pending: {
+          pid: 1, startTime: "s", lineage: [1], uid: 501, time: 1, acceptedAt: 1,
+          argv: ["nvim"], cwd: null, cwdFromReport: false, exitedAt: null,
+        },
+      }),
+    );
+    const prevShell = process.env.SHELL;
+    process.env.SHELL = "/bin/zsh";
+    try {
+      host.create("r5", sessionsDir, 80, 24);
+      const child = children[children.length - 1]!;
+      const writes: string[] = [];
+      const decoder = new FrameDecoder((type: MessageType, body: Buffer) => {
+        if (type === MSG.WRITE) writes.push(body.toString("utf-8"));
+      });
+      child.stdin.on("data", (chunk: Buffer) => decoder.push(chunk));
+      await spawnPayloadOfLatest();
+      expect(host.resumeAction("r5", "run").status).toBe("queued");
+      child.stdout.write(encodeFrame(MSG.DATA, Buffer.from("\x1b]7;file://h/tmp/here\x1b\\% ")));
+      await vi.waitFor(() => expect(writes.join("")).toContain("__manor_resume"));
+      expect(host.listSessions().find((x) => x.sessionId === "r5")?.cwd).toBe("/tmp/here");
+    } finally {
+      if (prevShell === undefined) delete process.env.SHELL;
+      else process.env.SHELL = prevShell;
+    }
+  });
 });

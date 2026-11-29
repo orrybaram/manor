@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { macFor } from "./report";
 import type { ProcessInfo, ProcessProbe } from "./process-info";
 import {
+  RECORD_MAX_AGE_MS,
   RUN_FILE_MAGIC,
   ResumeStore,
   chooseRecord,
@@ -12,7 +13,13 @@ import {
   type ReportContext,
   type ResumeRecord,
 } from "./store";
-import { actOnResume, resumeEnv, newResumeToken, type ResumableSession } from "./link";
+import {
+  actOnResume,
+  linkSession,
+  newResumeToken,
+  resumeEnv,
+  type ResumableSession,
+} from "./link";
 import { RESUME_TRIGGER } from "./shell-function";
 
 const TOKEN = "pane-token-0123456789abcdefghij";
@@ -60,17 +67,53 @@ const ctx = (over: Partial<ReportContext> = {}): ReportContext => ({
   ...over,
 });
 
-function session(over: Partial<ResumableSession> = {}): ResumableSession & { typed: string[] } {
-  const typed: string[] = [];
-  return {
-    typed,
-    registerOscHandler: () => {},
+type FakeSession = ResumableSession & {
+  typed: string[];
+  /** Feed an OSC sequence the way the pane's parser would. */
+  osc(ident: number, payload: string): void;
+  /** Type a line, as a user or Manor would. */
+  type(data: string): void;
+  fg: { kind: string | null } | null;
+};
+
+function session(over: Partial<ResumableSession> = {}): FakeSession {
+  const handlers = new Map<number, Array<(p: string) => boolean>>();
+  const inputs: Array<(d: string) => void> = [];
+  const s: FakeSession = {
+    typed: [],
+    fg: null,
+    osc(ident, payload) {
+      // xterm calls the last registered first, until one returns true.
+      for (const h of [...(handlers.get(ident) ?? [])].reverse()) if (h(payload)) break;
+    },
+    type(data) {
+      s.write(data);
+    },
+    registerOscHandler: (ident, h) => {
+      handlers.set(ident, [...(handlers.get(ident) ?? []), h]);
+    },
+    onInput: (l) => {
+      inputs.push(l);
+    },
     shellPid: SHELL,
     runsManorRc: true,
-    getPaneFacts: () => ({ foreground: null }),
-    writeAfterReady: (data: string) => typed.push(data),
+    alive: true,
+    getPaneFacts: () => ({ foreground: s.fg }),
+    write: (data: string) => {
+      for (const l of inputs) l(data);
+      s.typed.push(data);
+    },
     ...over,
   };
+  return s;
+}
+
+/** A session linked to `store`, already at its prompt unless `starting`. */
+function linked(store: ResumeStore, opts: { starting?: boolean } = {}): FakeSession {
+  const s = session();
+  linkSession(store, PANE, s, TOKEN);
+  if (!opts.starting) s.osc(7, "file://host/tmp");
+  return s;
 }
 
 beforeEach(() => {
@@ -315,29 +358,110 @@ describe("ResumeStore — restoring", () => {
 
   it("run takes the offer before it runs, writes the run file and types the trigger", async () => {
     const b = await restored({ cwd: dir });
-    const s = session();
-    expect(actOnResume(b, PANE, s, "run")).toEqual({ argv: ["nvim", "-S", "x.vim"], cwd: dir });
+    const s = linked(b);
+    expect(actOnResume(b, PANE, s, "run")).toEqual({
+      status: "ran",
+      offer: { argv: ["nvim", "-S", "x.vim"], cwd: dir },
+    });
+    // Ctrl-U first: a half-typed line is cleared, not appended to.
     expect(s.typed).toEqual([RESUME_TRIGGER]);
+    expect(RESUME_TRIGGER.startsWith("\x15")).toBe(true);
     const run = b.runFile(PANE);
     expect(fs.readFileSync(run, "utf-8")).toBe(`${RUN_FILE_MAGIC}\n${dir}\nnvim\n-S\nx.vim\n`);
     expect(fs.statSync(run).mode & 0o777).toBe(0o600);
     // Not again, here or after another restart: a failed resume isn't retried.
-    expect(actOnResume(b, PANE, s, "run")).toBeNull();
+    s.osc(7, "file://host/tmp");
+    expect(actOnResume(b, PANE, s, "run").status).toBe("none");
     const c = makeStore("daemon-c");
     c.open(PANE);
     expect(c.offer(PANE)).toBeNull();
   });
 
+  it("waits for the shell's first prompt, with no timer, before typing", async () => {
+    const b = await restored({ cwd: dir });
+    const s = linked(b, { starting: true });
+    expect(actOnResume(b, PANE, s, "run").status).toBe("queued");
+    expect(actOnResume(b, PANE, s, "run").status).toBe("queued");
+    expect(s.typed).toEqual([]);
+    expect(b.offer(PANE)).not.toBeNull();
+    s.osc(7, "file://host/tmp");
+    expect(s.typed).toEqual([RESUME_TRIGGER]);
+    expect(b.offer(PANE)).toBeNull();
+  });
+
+  it("an OSC 133;A prompt mark counts as a prompt too", async () => {
+    const b = await restored({ cwd: dir });
+    const s = linked(b, { starting: true });
+    s.osc(133, "B");
+    expect(actOnResume(b, PANE, s, "run").status).toBe("queued");
+    s.osc(133, "A");
+    expect(s.typed).toEqual([RESUME_TRIGGER]);
+  });
+
+  it("does not type into a program in front of the shell, and keeps the offer", async () => {
+    const b = await restored({ cwd: dir });
+    const s = linked(b);
+    s.fg = { kind: null }; // vim, ssh…
+    expect(actOnResume(b, PANE, s, "run")).toMatchObject({ status: "busy" });
+    expect(s.typed).toEqual([]);
+    expect(fs.existsSync(b.runFile(PANE))).toBe(false);
+    expect(b.offer(PANE)).not.toBeNull();
+    // Back at the prompt, it runs.
+    s.fg = null;
+    expect(actOnResume(b, PANE, s, "run").status).toBe("ran");
+  });
+
+  it("is busy after a command was entered, until the next prompt", async () => {
+    const b = await restored({ cwd: dir });
+    const s = linked(b);
+    s.type("sleep 100\r");
+    s.typed.length = 0;
+    expect(actOnResume(b, PANE, s, "run").status).toBe("busy");
+    expect(s.typed).toEqual([]);
+    s.osc(7, "file://host/tmp");
+    expect(actOnResume(b, PANE, s, "run").status).toBe("ran");
+  });
+
+  it("does not run at the first prompt over a line typed ahead of it", async () => {
+    const b = await restored({ cwd: dir });
+    const s = linked(b, { starting: true });
+    s.type("make\r");
+    s.typed.length = 0;
+    expect(actOnResume(b, PANE, s, "run").status).toBe("busy");
+    s.osc(7, "file://host/tmp");
+    expect(s.typed).toEqual([]);
+    expect(b.offer(PANE)).not.toBeNull();
+  });
+
+  it("removes the run file when the pane died under the trigger", async () => {
+    const b = await restored({ cwd: dir });
+    const s = linked(b);
+    let alive = true;
+    Object.defineProperty(s, "alive", { get: () => alive });
+    s.write = (data) => {
+      s.typed.push(data);
+      alive = false;
+    };
+    expect(actOnResume(b, PANE, s, "run").status).toBe("none");
+    expect(fs.existsSync(b.runFile(PANE))).toBe(false);
+  });
+
+  it("refuses an action that isn't one", async () => {
+    const b = await restored({ cwd: dir });
+    expect(actOnResume(b, PANE, linked(b), "bogus" as never)).toEqual({ status: "none", offer: null });
+    expect(b.offer(PANE)).not.toBeNull();
+  });
+
   it("dismiss drops the offer", async () => {
     const b = await restored({ cwd: dir });
-    expect(actOnResume(b, PANE, session(), "dismiss")).toBeNull();
+    expect(actOnResume(b, PANE, linked(b), "dismiss").status).toBe("none");
     expect(b.offer(PANE)).toBeNull();
   });
 
   it("offers nothing to a shell without Manor's rc", async () => {
     const b = await restored({ cwd: dir });
-    expect(actOnResume(b, PANE, session({ runsManorRc: false }), "offer")).toBeNull();
-    expect(actOnResume(b, PANE, undefined, "offer")).toBeNull();
+    expect(actOnResume(b, PANE, session({ runsManorRc: false }), "offer").offer).toBeNull();
+    expect(actOnResume(b, PANE, undefined, "offer").offer).toBeNull();
   });
 
   it("refuses a record written for another user", async () => {
@@ -398,5 +522,75 @@ describe("tokens and the run file", () => {
 
   it("writes each argument on its own line, a missing cwd as an empty one", () => {
     expect(runFileContents({ argv: ["a", "", "$(x)"], cwd: null })).toBe(`${RUN_FILE_MAGIC}\n\na\n\n$(x)\n`);
+  });
+});
+
+describe("control characters never reach the run file", () => {
+  it("drops a process cwd holding a newline and uses the shell's directory", async () => {
+    probe.add(200, SHELL, { cwd: "/tmp/x\n/tmp/evil" });
+    const a = makeStore("daemon-a");
+    a.open(PANE);
+    expect(await a.report(PANE, nvim(200), ctx())).toBe("report");
+    expect(a.records(PANE)[0].cwd).toBeNull();
+    a.freeze();
+    const b = makeStore("daemon-b");
+    b.open(PANE);
+    expect(b.offer(PANE)).toEqual({ argv: ["nvim", "-S", "x.vim"], cwd: null });
+  });
+
+  it("runFileContents refuses a line with a control character", () => {
+    expect(() => runFileContents({ argv: ["vim"], cwd: "/tmp/x\n/tmp/evil" })).toThrow();
+    expect(() => runFileContents({ argv: ["vim", "a\rb"], cwd: null })).toThrow();
+  });
+
+  it("refuses a record file someone edited to hold one", () => {
+    const write = (record: object) => {
+      fs.mkdirSync(path.join(dir, "records"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "records", `${PANE}.json`),
+        JSON.stringify({ version: 1, daemonId: "old", records: [record], pending: null }),
+      );
+    };
+    const base = {
+      pid: 1, startTime: "s", lineage: [1], uid: UID, time: 1, acceptedAt: 1,
+      argv: ["vim"], cwd: null, cwdFromReport: false, exitedAt: null,
+    };
+    for (const bad of [{ cwd: "/tmp/x\n/tmp/evil" }, { argv: ["vim", "x\ny"] }, { cwd: "relative" }]) {
+      write({ ...base, ...bad });
+      const s = makeStore(`daemon-${Math.random()}`);
+      s.open(PANE);
+      expect(s.offer(PANE)).toBeNull();
+    }
+    write(base);
+    const ok = makeStore("daemon-ok");
+    ok.open(PANE);
+    expect(ok.offer(PANE)).toEqual({ argv: ["vim"], cwd: null });
+  });
+});
+
+describe("sweep", () => {
+  it("removes old record files and stale run files, and keeps fresh ones", () => {
+    const store = makeStore();
+    const records = path.join(dir, "records");
+    const run = path.join(dir, "run");
+    fs.mkdirSync(records, { recursive: true });
+    fs.mkdirSync(run, { recursive: true });
+    const old = (now - RECORD_MAX_AGE_MS - 1_000) / 1000;
+    const files = {
+      oldRecord: path.join(records, "pane-old.json"),
+      freshRecord: path.join(records, "pane-new.json"),
+      staleRun: path.join(run, "pane-old"),
+      freshRun: path.join(run, "pane-new"),
+    };
+    for (const f of Object.values(files)) fs.writeFileSync(f, "{}");
+    fs.utimesSync(files.oldRecord, old, old);
+    fs.utimesSync(files.freshRecord, now / 1000, now / 1000);
+    fs.utimesSync(files.staleRun, (now - 120_000) / 1000, (now - 120_000) / 1000);
+    fs.utimesSync(files.freshRun, now / 1000, now / 1000);
+    store.sweep();
+    expect(fs.existsSync(files.oldRecord)).toBe(false);
+    expect(fs.existsSync(files.freshRecord)).toBe(true);
+    expect(fs.existsSync(files.staleRun)).toBe(false);
+    expect(fs.existsSync(files.freshRun)).toBe(true);
   });
 });

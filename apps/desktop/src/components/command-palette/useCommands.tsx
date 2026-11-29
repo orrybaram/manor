@@ -76,6 +76,8 @@ interface UseCommandsParams {
   onOpenSettings?: (page?: SettingsPageId) => void;
   /** Run a command-table command through `App`'s one handler map. */
   onRunCommand: (commandId: string, args?: Record<string, unknown>) => void;
+  /** "Run Manor setup…"; absent hides it. */
+  onRunSetup?: () => void;
   activePorts: ActivePort[];
   navigateToProcesses: () => void;
   navigateToStats: () => void;
@@ -109,6 +111,7 @@ export function useCommands({
   onClose,
   onOpenSettings,
   onRunCommand,
+  onRunSetup,
   activePorts,
   navigateToProcesses,
   navigateToStats,
@@ -573,8 +576,9 @@ export function useCommands({
           requestUi({ type: "clone-repository" });
         },
       },
-      // Welcome over the app. Desktop only: Setup facts read this machine.
-      ...(isWebApp()
+      // Welcome over the app. Absent on the web app (Setup facts read this
+      // machine) and while first run's Welcome is up.
+      ...(!onRunSetup
         ? []
         : [
             {
@@ -584,7 +588,7 @@ export function useCommands({
               keywords: ["setup", "welcome", "onboarding", "first run", "agent", "github", "theme"],
               action: () => {
                 onClose();
-                requestUi({ type: "run-setup" });
+                onRunSetup();
               },
             },
           ]),
@@ -859,6 +863,7 @@ export function useCommands({
     onClose,
     onOpenSettings,
     onRunCommand,
+    onRunSetup,
     bindings,
     activeWorkspacePath,
     activeWorkspaceKey,

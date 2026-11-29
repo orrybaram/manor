@@ -323,13 +323,22 @@ export function rerunRailMeta(
 }
 
 /**
- * The project a rerun sets up: the active one when it's on this computer
- * (a Setup agent's brief reads its checkout), else the first that is.
+ * The project a rerun sets up: the active one when it's on this computer (a
+ * Setup agent's brief reads its checkout), else the first that is, with a
+ * line saying why it isn't the one the user is in. No local project: none,
+ * and First project offers an add as on first run.
  */
-export function rerunTargetId(
-  projects: readonly { id: string; hostId?: string | null }[],
+export function rerunTarget(
+  projects: readonly { id: string; name: string; hostId?: string | null }[],
   activeProjectId: string | null,
-): string | null {
-  const local = projects.filter((p) => !isRemoteHost(p.hostId));
-  return (local.find((p) => p.id === activeProjectId) ?? local[0])?.id ?? null;
+  hostName: (hostId: string) => string,
+): { id: string | null; note: string | null } {
+  const active = projects.find((p) => p.id === activeProjectId) ?? null;
+  if (active && !isRemoteHost(active.hostId)) return { id: active.id, note: null };
+  const target = projects.find((p) => !isRemoteHost(p.hostId));
+  if (!target) return { id: null, note: null };
+  const note = active?.hostId
+    ? `Your current project, ${active.name}, is on ${hostName(active.hostId)}. Setup runs on this computer, so Finish sets up ${target.name}.`
+    : `You're not in a project, so Finish sets up ${target.name}, the first on this computer.`;
+  return { id: target.id, note };
 }

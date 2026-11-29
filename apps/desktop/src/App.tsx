@@ -26,7 +26,9 @@ import { HomeEmptyState } from "./components/sidebar/HomeEmptyState";
 import { TasksView } from "./components/tasks/TasksView";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { Welcome, type WelcomeOutcome } from "./components/onboarding/Welcome";
-import { rerunTargetId } from "./components/onboarding/welcome-steps";
+import { rerunTarget } from "./components/onboarding/welcome-steps";
+import { hostLabel, isRemoteHost } from "./lib/hosts";
+import { useHostStore } from "./store/host-store";
 import { ManorLogo } from "./components/ui/ManorLogo";
 import { CloseAgentPaneDialog } from "./components/CloseAgentPaneDialog";
 import { UnsavedEditsDialog } from "./components/unsaved-edits/UnsavedEditsDialog";
@@ -206,15 +208,19 @@ function App() {
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
   const [settingsSection, setSettingsSection] = useState<string | null>(null);
   const [settingsAutomation, setSettingsAutomation] = useState<AutomationTarget | null>(null);
-  const closeSettings = useCallback(() => {
+  const resetSettings = useCallback(() => {
     setSettingsOpen(false);
     setSettingsProjectId(null);
     setSettingsPage(null);
     setSettingsSection(null);
     setSettingsAutomation(null);
-    // Revert to the active surface's theme in case settings was previewing a
-    // different theme. Home and the Tasks view have no project override —
-    // they inherit the global theme (null).
+  }, []);
+  /**
+   * Put the active surface's theme back, after Settings or a Welcome rerun
+   * showed another. Home and the Tasks view have no project override — they
+   * inherit the global theme (null).
+   */
+  const reapplySurfaceTheme = useCallback(() => {
     const appState = useAppStore.getState();
     const activeTheme =
       isHomePath(appState.activeWorkspacePath) ||
@@ -226,6 +232,10 @@ function App() {
         ]?.themeName ?? null;
     applyProjectTheme(activeTheme);
   }, [applyProjectTheme]);
+  const closeSettings = useCallback(() => {
+    resetSettings();
+    reapplySurfaceTheme();
+  }, [resetSettings, reapplySurfaceTheme]);
   // Help > "Ghosts!?" easter egg. Owned here rather than the
   // palette so it stays visible with the palette closed, and so both the
   // palette and the native menu can trigger the same overlay.
@@ -339,6 +349,8 @@ function App() {
   const settleWelcomeProject = useCallback(
     async (project: ProjectInfo) => {
       setWelcomeProjectId(project.id);
+      // Still Welcome's add until its agent is saved: a rerun can't close.
+      setWelcomeInFlight(true);
       const agentCommand = welcomeAgentRef.current;
       try {
         await updateProject(project.id, {
@@ -350,6 +362,8 @@ function App() {
           id: "welcome-settle-project",
           error: err,
         });
+      } finally {
+        setWelcomeInFlight(false);
       }
     },
     [updateProject],
@@ -373,6 +387,14 @@ function App() {
       if (isWebApp()) return;
       const selected = await window.electronAPI.dialog.openDirectory();
       if (!selected) return;
+      // A folder that's already a project is set up as it is, not added twice.
+      const known = useProjectStore
+        .getState()
+        .projects.find((p) => !isRemoteHost(p.hostId) && p.path === selected);
+      if (known) {
+        setWelcomeProjectId(known.id);
+        return;
+      }
       const name = selected.split("/").pop() || "Untitled";
       await addWelcomeProject({ name, path: selected }, agentCommand);
     },
@@ -416,26 +438,34 @@ function App() {
    * "Run Manor setup…" (palette, Settings › General): Welcome over the app,
    * on the project it opened on. Null while closed.
    */
-  const [welcomeRerun, setWelcomeRerun] = useState<{ targetId: string | null } | null>(null);
-  /** First run's Welcome is up: a rerun waits for it to finish. */
-  const firstRunWelcomeShownRef = useRef(false);
+  const [welcomeRerun, setWelcomeRerun] = useState<{ id: string | null; note: string | null } | null>(
+    null,
+  );
   const openWelcomeRerun = useCallback(() => {
-    if (isWebApp() || firstRunWelcomeShownRef.current) return;
     const all = useProjectStore.getState().projects;
     const active = ownerOf(all, selectActiveWorkspaceKey(useAppStore.getState()));
+    const hosts = useHostStore.getState().hosts;
     setWelcomeProjectId(null);
-    closeSettings();
-    setWelcomeRerun({ targetId: rerunTargetId(all, active?.id ?? null) });
-  }, [closeSettings]);
-  const closeWelcomeRerun = useCallback(() => setWelcomeRerun(null), []);
+    resetSettings();
+    // Theme sets Manor's own theme: show it, not a project's, while it's up.
+    void applyProjectTheme(null);
+    setWelcomeRerun(rerunTarget(all, active?.id ?? null, (hostId) => hostLabel(hostId, hosts)));
+  }, [resetSettings, applyProjectTheme]);
+  const closeWelcomeRerun = useCallback(() => {
+    setWelcomeRerun(null);
+    setWelcomeProjectId(null);
+    reapplySurfaceTheme();
+  }, [reapplySurfaceTheme]);
   const finishWelcomeRerun = useCallback(
     (outcome: WelcomeOutcome) => {
       setWelcomeRerun(null);
+      setWelcomeProjectId(null);
       // The project the user is in stays as it is, unless the Setup agent
-      // starts in it; one added from the rerun opens like first run's.
+      // starts in it; one added (or picked) from the rerun opens like first run's.
       if (outcome.setupPrompt || outcome.projectId === welcomeProjectId) openWelcomeOutcome(outcome);
+      reapplySurfaceTheme();
     },
-    [openWelcomeOutcome, welcomeProjectId],
+    [openWelcomeOutcome, welcomeProjectId, reapplySurfaceTheme],
   );
 
   const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
@@ -562,7 +592,6 @@ function App() {
       onUiRequest((request) => {
         if (request.type === "ghosts") triggerGhosts();
         if (request.type === "clone-repository") handleCloneRepository();
-        if (request.type === "run-setup") openWelcomeRerun();
         // Host indicators (sidebar cloud, status-bar chip) open the host section.
         if (request.type === "open-project-settings") {
           handleOpenProjectSettings(request.projectId, request.section);
@@ -597,7 +626,6 @@ function App() {
       handleOpenProjectSettings,
       handleCloneRepository,
       handleOpenSettings,
-      openWelcomeRerun,
     ],
   );
 
@@ -709,7 +737,9 @@ function App() {
     setWelcome("closed");
   }
   const showWelcome = welcome === "open" && (!hasProjects || welcomeBusy || welcomeProjectId !== null);
-  firstRunWelcomeShownRef.current = showWelcome;
+  // "Run Manor setup…": desktop only (Setup facts read this machine), and
+  // not while first run's Welcome is up.
+  const runSetup = isWebApp() || showWelcome ? undefined : openWelcomeRerun;
   // The sidebar and window lead wait for Welcome to finish.
   const showProjectChrome = hasProjects && !showWelcome;
   // The Tasks view covers the active workspace, which stays active
@@ -1146,11 +1176,14 @@ function App() {
               onViewAllAgents={() => setAgentsOpen(true)}
               onNewAgent={handleNewAgent}
               onRunCommand={runCommand}
+              onRunSetup={runSetup}
             />
             {welcomeRerun && !showWelcome && (
               <Welcome
                 mode="rerun"
-                projectId={welcomeProjectId ?? welcomeRerun.targetId}
+                projectId={welcomeProjectId ?? welcomeRerun.id}
+                targetNote={welcomeRerun.note}
+                busy={welcomeBusy}
                 onAddRepo={addWelcomeProject}
                 onAddLocal={handleWelcomeAddLocal}
                 onClone={handleWelcomeClone}
@@ -1166,6 +1199,7 @@ function App() {
               initialPage={settingsPage}
               initialSection={settingsSection}
               initialAutomation={settingsAutomation}
+              onRunSetup={runSetup}
             />
             <FeedbackModal open={feedbackOpen} onOpenChange={setFeedbackOpen} />
             <AgentsModal

@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { usePreferencesStore } from "../../store/preferences-store";
 import { isTerminalEditor } from "../../lib/editor";
-import { isWebApp } from "../../lib/platform";
-import { requestUi } from "../../utils/ui-request";
 import { Input } from "../ui/Input";
 import { Switch } from "../ui/Switch/Switch";
 import { Button } from "../ui/Button/Button";
@@ -20,7 +18,7 @@ const EDITOR_KINDS: { value: EditorKind; label: string }[] = [
   { value: "other", label: "Other app" },
 ];
 
-export function GeneralSettingsPage() {
+export function GeneralSettingsPage({ onRunSetup }: { onRunSetup?: () => void }) {
   const { preferences, set } = usePreferencesStore();
   const [resetStatsOpen, setResetStatsOpen] = useState(false);
   // An empty command is Manor; "Other app" shows the command field even
@@ -149,8 +147,8 @@ export function GeneralSettingsPage() {
           />
         </SettingRow>
       </Stack>
-      {/* Desktop only: Setup facts read this machine. */}
-      {!isWebApp() && (
+      {/* Absent on the web app (Setup facts read this machine) and during first run. */}
+      {onRunSetup && (
         <Stack gap="xs">
           <SectionTitle id="general-setup">Setup</SectionTitle>
           <SettingRow
@@ -159,7 +157,7 @@ export function GeneralSettingsPage() {
             hint="Go through your agent, GitHub, theme and project again, then hand the project you're in to a Setup agent."
             data-testid="general-run-setup"
           >
-            <Button variant="secondary" size="sm" onClick={() => requestUi({ type: "run-setup" })}>
+            <Button variant="secondary" size="sm" onClick={onRunSetup}>
               Run setup
             </Button>
           </SettingRow>

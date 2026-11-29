@@ -80,6 +80,13 @@ export interface WelcomeProps {
   onFinish: (outcome: WelcomeOutcome) => void;
   /** A rerun's × and Escape: close, leaving whatever was applied as it is. */
   onClose?: () => void;
+  /**
+   * A rerun's line on why `projectId` isn't the project the user is in (it's
+   * on another host, or they're on Home); null when it is.
+   */
+  targetNote?: string | null;
+  /** An add Welcome started is still running outside it (the clone dialog): a rerun can't close. */
+  busy?: boolean;
 }
 
 /** Every probe as "couldn't check", for a facts call that failed outright. */
@@ -101,6 +108,7 @@ function allUnknown(reason: string): SetupFacts {
  */
 export function Welcome(props: WelcomeProps) {
   const { mode = "first-run", projectId, onAddRepo, onAddLocal, onClone, onFinish, onClose } = props;
+  const { targetNote = null, busy = false } = props;
   const rerun = mode === "rerun";
   const phone = useLayoutMode() === "phone";
   const [progress, setProgress] = useState(INITIAL_PROGRESS);
@@ -117,9 +125,15 @@ export function Welcome(props: WelcomeProps) {
   const project = useProjectStore((s) =>
     projectId ? (s.projects.find((p) => p.id === projectId) ?? null) : null,
   );
-  /** A rerun's project as it opened: already set up, so not "added", and its agent is its own. */
-  const [existingId] = useState(() => (rerun ? projectId : null));
-  const existing = project && project.id === existingId ? project : null;
+  /**
+   * A rerun's projects as it opened: one of them is already set up, so not
+   * "added", and its agent is its own.
+   */
+  const [preexisting] = useState(
+    () => new Set(rerun ? useProjectStore.getState().projects.map((p) => p.id) : []),
+  );
+  const [targetId] = useState(projectId);
+  const existing = project && preexisting.has(project.id) ? project : null;
   const projectRef = useRef(project);
   projectRef.current = project;
   /**
@@ -210,6 +224,7 @@ export function Welcome(props: WelcomeProps) {
       ghosttyApplied.current = null;
     }
     matchGhostty(next.current, facts);
+    refreshThemeLabel();
   };
 
   // A project added by any route (a repo card, a folder, a clone) finishes
@@ -276,7 +291,7 @@ export function Welcome(props: WelcomeProps) {
   const handOffAgent = existing ? (existing.agentCommand ?? chosen) : agentForProject;
   const finishAs = finishMode(project?.id ?? null, handOffAgent);
   const handOffName = agentForCommand(handOffAgent)?.name ?? handOffAgent ?? "your agent";
-  const themeLabel = useThemeLabel(ghosttyTheme);
+  const { label: themeLabel, refresh: refreshThemeLabel } = useThemeLabel(ghosttyTheme);
 
   const finish = (setupPrompt: string | null) =>
     onFinish({
@@ -341,12 +356,17 @@ export function Welcome(props: WelcomeProps) {
       context = ghosttyTheme
         ? "Manor can match your Ghostty theme, or you can pick any other. You can change it any time in Settings."
         : "Pick one now or change it any time in Settings.";
+      if (existing?.themeName) context += ` ${existing.name} keeps its own theme.`;
       primary = { label: "Continue", onClick: next };
       break;
     case "project":
       heading = existing ? "Pick the project to set up" : "Start with a project";
       context = existing
-        ? `Finish sets up ${existing.name}, the project you're in, or add another from a recent repo, a folder or a clone.`
+        ? `${
+            existing.id !== targetId
+              ? `Finish sets up ${existing.name}.`
+              : (targetNote ?? `Finish sets up ${existing.name}, the project you're in.`)
+          } Or add another from a recent repo, a folder or a clone.`
         : "Recent git repos in your home folder. You can add more from the sidebar later.";
       primary =
         project && (!existing || repoSelected === existing.path)
@@ -394,7 +414,15 @@ export function Welcome(props: WelcomeProps) {
       case "github":
         return <GitHubStep gh={gh} signedIn={signedIn} onSignedIn={() => setGhSignedIn(true)} />;
       case "theme":
-        return <ThemeStep ghostty={facts?.ghostty ?? null} onPick={keepPickedTheme} />;
+        return (
+          <ThemeStep
+            ghostty={facts?.ghostty ?? null}
+            onPick={() => {
+              keepPickedTheme();
+              refreshThemeLabel();
+            }}
+          />
+        );
       case "project":
         return (
           <ProjectStep
@@ -536,10 +564,13 @@ export function Welcome(props: WelcomeProps) {
 
   if (!rerun) return surface;
 
+  // Closing mid-add would leave the add half handled.
+  const closeLocked = adding || busy || handingOff;
+
   // A rerun: the same steps in a panel over the app. × and Escape close it;
   // a click outside doesn't, so a stray one (a toast) can't lose the place.
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose?.()}>
+    <Dialog.Root open onOpenChange={(open) => !open && !closeLocked && onClose?.()}>
       <Dialog.Portal>
         <Dialog.Overlay className={styles.scrim} data-testid="welcome-scrim" />
         <Dialog.Content
@@ -548,7 +579,9 @@ export function Welcome(props: WelcomeProps) {
           onInteractOutside={(e) => e.preventDefault()}
           onEscapeKeyDown={(e) => {
             // Escape in the sign-in terminal is the terminal's.
-            if (e.target instanceof Element && e.target.closest(".xterm")) e.preventDefault();
+            if (closeLocked || (e.target instanceof Element && e.target.closest(".xterm"))) {
+              e.preventDefault();
+            }
           }}
         >
           <Dialog.Title className={styles.srOnly}>Set up Manor</Dialog.Title>
@@ -559,6 +592,7 @@ export function Welcome(props: WelcomeProps) {
               size="sm"
               className={styles.close}
               aria-label="Close setup"
+              disabled={closeLocked}
               data-testid="welcome-close"
             >
               <X size={16} />

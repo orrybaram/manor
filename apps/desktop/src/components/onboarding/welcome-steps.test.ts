@@ -11,7 +11,7 @@ import {
   rerunDone,
   rerunProgress,
   rerunRailMeta,
-  rerunTargetId,
+  rerunTarget,
   setupAgentJobs,
   skippedInOrder,
   tildePath,
@@ -283,15 +283,28 @@ describe("rerun", () => {
     expect(rerunRailMeta("finish", state)).toBeNull();
   });
 
-  it("sets up the active project when it's on this computer, else the first local one", () => {
+  it("sets up the active project when it's on this computer, else says which and why", () => {
     const projects = [
-      { id: "remote", hostId: "pod-1" },
-      { id: "a", hostId: "local" },
-      { id: "b", hostId: "local" },
+      { id: "remote", name: "api", hostId: "pod-1" },
+      { id: "a", name: "alpha", hostId: "local" },
+      { id: "b", name: "beta", hostId: "local" },
     ];
-    expect(rerunTargetId(projects, "b")).toBe("b");
-    expect(rerunTargetId(projects, "remote")).toBe("a");
-    expect(rerunTargetId(projects, null)).toBe("a");
-    expect(rerunTargetId([{ id: "remote", hostId: "pod-1" }], "remote")).toBeNull();
+    const host = (id: string) => (id === "pod-1" ? "devbox" : id);
+    expect(rerunTarget(projects, "b", host)).toEqual({ id: "b", note: null });
+    expect(rerunTarget(projects, "remote", host)).toEqual({
+      id: "a",
+      note: "Your current project, api, is on devbox. Setup runs on this computer, so Finish sets up alpha.",
+    });
+    expect(rerunTarget(projects, null, host)).toEqual({
+      id: "a",
+      note: "You're not in a project, so Finish sets up alpha, the first on this computer.",
+    });
+  });
+
+  it("picks nothing when no project is on this computer", () => {
+    expect(rerunTarget([{ id: "remote", name: "api", hostId: "pod-1" }], "remote", (id) => id)).toEqual({
+      id: null,
+      note: null,
+    });
   });
 });

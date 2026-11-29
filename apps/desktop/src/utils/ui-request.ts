@@ -28,8 +28,6 @@ export type UiRequest =
   | { type: "ghosts" }
   /** Open the Add Project dialog on its "Clone repository" tab. */
   | { type: "clone-repository" }
-  /** Open Welcome over the app ("Run Manor setup…"). Desktop only. */
-  | { type: "run-setup" }
   /** Open a project's settings, scrolled to `section` (a `data-settings-section` id). */
   | { type: "open-project-settings"; projectId: string; section?: string }
   /** Open Settings → Hosts on This Mac's row (the status-bar REMOTE chip). */

@@ -125,7 +125,7 @@ function paletteFilter(
 }
 
 export function CommandPalette(props: CommandPaletteProps) {
-  const { open, onClose, onOpenSettings, onNewWorkspace, onResumeAgent, onViewAllAgents, onNewAgent, onRunCommand, initialView, origin = "shortcut" } = props;
+  const { open, onClose, onOpenSettings, onNewWorkspace, onResumeAgent, onViewAllAgents, onNewAgent, onRunCommand, onRunSetup, initialView, origin = "shortcut" } = props;
 
   const { onCloseAutoFocus: restoreFocusOnClose } = useRestoreFocus(open);
 
@@ -250,6 +250,7 @@ export function CommandPalette(props: CommandPaletteProps) {
     onClose: handleClose,
     onOpenSettings,
     onRunCommand,
+    onRunSetup,
     activePorts,
     navigateToProcesses,
     navigateToStats,

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import Check from "lucide-react/dist/esm/icons/check";
 import Loader2 from "lucide-react/dist/esm/icons/loader-2";
 import type { ProbeResult } from "../../../electron/first-run/setup-facts";
@@ -76,18 +76,23 @@ export function StepHeader(props: { index: number; total: number; heading: strin
   );
 }
 
-/** The theme on screen, by its display name. */
-export function useThemeLabel(ghosttyTheme: string | null): string {
+/**
+ * The theme on screen, by its display name, and `refresh` to read the
+ * catalog again (a theme made on the Theme step isn't in the first read).
+ */
+export function useThemeLabel(ghosttyTheme: string | null): { label: string; refresh: () => void } {
   const selected = useThemeStore((s) => s.selectedThemeName);
   const [names, setNames] = useState<Record<string, string>>({});
-  useMountEffect(() => {
+  const refresh = useCallback(() => {
     window.electronAPI.theme.catalog().then(
       (catalog) => setNames(Object.fromEntries(catalog.themes.map((t) => [t.name, t.displayName]))),
       () => {
         // Only the label: the theme's file name stands in.
       },
     );
-  });
-  if (selected === "__ghostty__" && ghosttyTheme) return `${ghosttyTheme} (from Ghostty)`;
-  return names[selected] ?? selected;
+  }, []);
+  useMountEffect(refresh);
+  const label =
+    selected === "__ghostty__" && ghosttyTheme ? `${ghosttyTheme} (from Ghostty)` : (names[selected] ?? selected);
+  return { label, refresh };
 }

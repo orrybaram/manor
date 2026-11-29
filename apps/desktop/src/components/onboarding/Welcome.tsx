@@ -20,6 +20,8 @@ import {
   WELCOME_STEPS,
   agentForCommand,
   agentsFound,
+  chosenAgent,
+  leavesThemeUnchosen,
   railState,
   skippedInOrder,
   welcomeReducer,
@@ -38,6 +40,8 @@ export interface WelcomeOutcome {
 }
 
 export interface WelcomeProps {
+  /** The project Welcome added this run (by whichever route), or null. */
+  projectId: string | null;
   /** Add a repo Manor found, with this run's agent, without the setup wizard. */
   onAddRepo: (repo: { name: string; path: string }, agentCommand: string | null) => Promise<void>;
   /** "Open a folder": the directory picker, then the same add as a repo card. */
@@ -70,20 +74,26 @@ function allUnknown(reason: string): SetupFacts {
  * couldn't tell says so and never blocks a step.
  */
 export function Welcome(props: WelcomeProps) {
-  const { onAddRepo, onAddLocal, onClone, onFinish } = props;
+  const { projectId, onAddRepo, onAddLocal, onClone, onFinish } = props;
   const phone = useLayoutMode() === "phone";
   const [progress, setProgress] = useState(INITIAL_PROGRESS);
   const [facts, setFacts] = useState<SetupFacts | null>(null);
-  const [picked, setPicked] = useState<string | null>(
-    () => usePreferencesStore.getState().preferences.defaultAgentCommand,
-  );
+  // This run's pick; a stored default is offered only while it's installed.
+  const [picked, setPicked] = useState<string | null>(null);
+  const storedAgent = usePreferencesStore((s) => s.preferences.defaultAgentCommand);
   const [ghSignedIn, setGhSignedIn] = useState(false);
   const [repoPicked, setRepoPicked] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [now] = useState(() => Date.now());
   const setPreference = usePreferencesStore((s) => s.set);
-  // Welcome only opens with zero projects, so any project is this run's.
-  const project = useProjectStore((s) => s.projects[0] ?? null);
+  const project = useProjectStore((s) =>
+    projectId ? (s.projects.find((p) => p.id === projectId) ?? null) : null,
+  );
+  /**
+   * Set while Match Ghostty is on because Welcome put it on: the theme it
+   * replaced, put back if the user leaves Theme without choosing.
+   */
+  const ghosttyApplied = useRef<{ before: string } | null>(null);
   const ghosttyMatched = useRef(false);
   const progressRef = useRef(progress);
   progressRef.current = progress;
@@ -96,7 +106,20 @@ export function Welcome(props: WelcomeProps) {
     if (known?.ghostty.status !== "ok" || !known.ghostty.configPath) return;
     ghosttyMatched.current = true;
     const { selectedThemeName, setTheme } = useThemeStore.getState();
-    if (selectedThemeName !== "__ghostty__") void setTheme("__ghostty__");
+    if (selectedThemeName === "__ghostty__") return;
+    ghosttyApplied.current = { before: selectedThemeName };
+    void setTheme("__ghostty__");
+  }, []);
+
+  /** Off Theme without choosing: take back Match Ghostty, unless the user picked another. */
+  const unmatchGhostty = useCallback(() => {
+    const applied = ghosttyApplied.current;
+    ghosttyApplied.current = null;
+    // Coming back to Theme matches Ghostty again.
+    ghosttyMatched.current = false;
+    if (!applied) return;
+    const { selectedThemeName, setTheme } = useThemeStore.getState();
+    if (selectedThemeName === "__ghostty__") void setTheme(applied.before);
   }, []);
 
   // A second look keeps the first one's rows on screen until it answers, so
@@ -121,6 +144,11 @@ export function Welcome(props: WelcomeProps) {
   const go = (action: WelcomeAction) => {
     const next = welcomeReducer(progress, action);
     setProgress(next);
+    if (leavesThemeUnchosen(progress, next, action)) unmatchGhostty();
+    else if (WELCOME_STEPS[progress.current].id === "theme" && action.type === "continue") {
+      // Kept: Continue is the choice.
+      ghosttyApplied.current = null;
+    }
     matchGhostty(next.current, facts);
   };
 
@@ -133,9 +161,7 @@ export function Welcome(props: WelcomeProps) {
   }
 
   const agents = agentsFound(facts);
-  // An only CLI is the pick until the user makes one.
-  const chosen =
-    picked ?? (agents.installed.length === 1 ? agents.installed[0].command : null);
+  const chosen = chosenAgent(agents.installed, picked, storedAgent);
   // The project's agent once the user has said so: a pick, or Continue on an
   // only CLI. Skipping the step leaves it to the default.
   const agentConfirmed =

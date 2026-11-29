@@ -3,6 +3,8 @@ import {
   INITIAL_PROGRESS,
   WELCOME_STEPS,
   agentForCommand,
+  chosenAgent,
+  leavesThemeUnchosen,
   lastCommitLabel,
   railState,
   skippedInOrder,
@@ -138,5 +140,46 @@ describe("agentForCommand", () => {
     expect(agentForCommand("codex --yolo")?.label).toBe("Codex");
     expect(agentForCommand(null)).toBeNull();
     expect(agentForCommand("my-agent")).toBeNull();
+  });
+});
+
+describe("leavesThemeUnchosen", () => {
+  const onTheme = run({ type: "jump", step: 2 });
+  const leave = (action: WelcomeAction) =>
+    leavesThemeUnchosen(onTheme, welcomeReducer(onTheme, action), action);
+
+  it("Skip, Back and a rail jump leave without choosing", () => {
+    expect(leave({ type: "skip" })).toBe(true);
+    expect(leave({ type: "back" })).toBe(true);
+    expect(leave({ type: "jump", step: 4 })).toBe(true);
+  });
+
+  it("Continue chooses, and staying put or another step isn't leaving Theme", () => {
+    expect(leave({ type: "continue" })).toBe(false);
+    expect(leave({ type: "jump", step: 2 })).toBe(false);
+    const onAgent = INITIAL_PROGRESS;
+    const skip: WelcomeAction = { type: "skip" };
+    expect(leavesThemeUnchosen(onAgent, welcomeReducer(onAgent, skip), skip)).toBe(false);
+  });
+});
+
+describe("chosenAgent", () => {
+  const claude = { command: "claude" };
+  const codex = { command: "codex --yolo" };
+
+  it("a pick this run wins", () => {
+    expect(chosenAgent([claude, codex], "codex --yolo", "claude")).toBe("codex --yolo");
+  });
+
+  it("a stored default counts only while it's installed", () => {
+    expect(chosenAgent([claude, codex], null, "codex --yolo")).toBe("codex --yolo");
+    expect(chosenAgent([claude], null, "codex --yolo")).toBe("claude");
+    expect(chosenAgent([claude, codex], null, "pi")).toBeNull();
+    expect(chosenAgent([], null, "claude")).toBeNull();
+  });
+
+  it("an only CLI is preselected; two with nothing stored aren't", () => {
+    expect(chosenAgent([claude], null, null)).toBe("claude");
+    expect(chosenAgent([claude, codex], null, null)).toBeNull();
   });
 });

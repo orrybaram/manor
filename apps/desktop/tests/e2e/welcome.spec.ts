@@ -155,3 +155,22 @@ test("Welcome with no agent CLI offers installs and Check again", async ({ windo
   await expect(window.getByTestId("welcome-check-again")).toBeVisible();
   await both(window, welcome, testInfo, "welcome-no-agent");
 });
+
+test("Skipping Theme keeps the theme Welcome found, not Match Ghostty", async ({ window, tempHome }) => {
+  ghosttyConfig(tempHome, "Synthwave Everything");
+  await window.evaluate(() => window.electronAPI.theme.setSelected("__default__"));
+  await window.reload();
+  await window.waitForLoadState("domcontentloaded");
+  await expect(window.getByTestId("welcome")).toBeVisible({ timeout: 30_000 });
+  const selected = () => window.evaluate(() => window.electronAPI.theme.getSelectedName());
+
+  // Opening Theme puts Match Ghostty on…
+  await window.getByTestId("welcome-step-theme").click();
+  await expect(window.getByTestId("welcome-ghostty-found")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(selected).toBe("__ghostty__");
+
+  // …and Skip takes it back.
+  await window.getByTestId("welcome-skip").click();
+  await expect(window.getByTestId("welcome-step-theme")).toHaveAttribute("data-state", "skipped");
+  await expect.poll(selected).toBe("__default__");
+});

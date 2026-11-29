@@ -117,6 +117,7 @@ import { runRowAction } from "./components/sidebar/AgentsView/session-actions";
 import { DEFAULT_AGENT_COMMAND, getAgentKindForCommand } from "./agent-defaults";
 import { isHomePath } from "./lib/home";
 import { isWebApp } from "./lib/platform";
+import { toast } from "./toast";
 import { useConnection } from "./bridge/connection";
 import { useLayoutMode } from "./hooks/useLayoutMode";
 import { WorkspaceWatchers } from "./components/WorkspaceWatchers";
@@ -314,36 +315,60 @@ function App() {
   // finds none, then "open" until its Finish; it doesn't come back this run.
   const [welcome, setWelcome] = useState<"unseen" | "open" | "closed">("unseen");
   /**
-   * Set once Welcome adds (or starts to add) a project, which keeps it up for
-   * its Finish. A project that arrives any other way (a remote host
-   * connecting, the CLI) puts the app back as it would without Welcome.
+   * The project Welcome added. It keeps Welcome up for its Finish; a project
+   * that arrives any other way (a remote host connecting, the CLI) closes
+   * Welcome, and the app is as it would be without it.
    */
-  const [welcomeAdding, setWelcomeAdding] = useState(false);
-  /** The agent Welcome picked, for a project it adds through the clone dialog. */
+  const [welcomeProjectId, setWelcomeProjectId] = useState<string | null>(null);
+  /** A folder add from Welcome is under way. */
+  const [welcomeInFlight, setWelcomeInFlight] = useState(false);
+  /** The agent Welcome picked, for the project it adds. */
   const welcomeAgentRef = useRef<string | null>(null);
+  /**
+   * The Add Project dialog was opened from Welcome: every add it makes is
+   * Welcome's. A ref, since the dialog closes before it reports a clone or
+   * runs "Open folder"; reset by the next opener that isn't Welcome.
+   */
+  const dialogFromWelcomeRef = useRef(false);
+  const [dialogFromWelcome, setDialogFromWelcome] = useState(false);
   // Welcome's projects skip the setup wizard: the agent it picked is the
-  // project's, and the commands are the seeded ones.
+  // project's, and the commands are the seeded ones. Never throws: the
+  // project is added either way.
   const settleWelcomeProject = useCallback(
-    async (projectId: string) => {
+    async (project: ProjectInfo) => {
+      setWelcomeProjectId(project.id);
       const agentCommand = welcomeAgentRef.current;
-      await updateProject(projectId, {
-        setupComplete: true,
-        ...(agentCommand ? { agentCommand } : {}),
-      });
+      try {
+        await updateProject(project.id, {
+          setupComplete: true,
+          ...(agentCommand ? { agentCommand } : {}),
+        });
+      } catch (err) {
+        toast.error(`Added ${project.name}, but couldn't save its agent`, {
+          id: "welcome-settle-project",
+          error: err,
+        });
+      }
     },
     [updateProject],
   );
   const addWelcomeProject = useCallback(
     async (repo: { name: string; path: string }, agentCommand: string | null) => {
       welcomeAgentRef.current = agentCommand;
-      setWelcomeAdding(true);
-      const project = await addProject(repo.name, repo.path);
-      await settleWelcomeProject(project.id);
+      setWelcomeInFlight(true);
+      let project: ProjectInfo;
+      try {
+        project = await addProject(repo.name, repo.path);
+      } finally {
+        setWelcomeInFlight(false);
+      }
+      await settleWelcomeProject(project);
     },
     [addProject, settleWelcomeProject],
   );
   const handleWelcomeAddLocal = useCallback(
     async (agentCommand: string | null) => {
+      if (isWebApp()) return;
       const selected = await window.electronAPI.dialog.openDirectory();
       if (!selected) return;
       const name = selected.split("/").pop() || "Untitled";
@@ -367,11 +392,15 @@ function App() {
   const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
   const [addProjectDialogMode, setAddProjectDialogMode] = useState<AddProjectMode>("folder");
   const handleAddProject = useCallback(() => {
+    dialogFromWelcomeRef.current = false;
+    setDialogFromWelcome(false);
     setAddProjectDialogMode("folder");
     setAddProjectDialogOpen(true);
   }, []);
   // The palette's "Clone Repository…" opens straight onto cloning.
   const handleCloneRepository = useCallback(() => {
+    dialogFromWelcomeRef.current = false;
+    setDialogFromWelcome(false);
     setAddProjectDialogMode("clone");
     setAddProjectDialogOpen(true);
   }, []);
@@ -379,24 +408,37 @@ function App() {
   // except from Welcome, whose projects skip it.
   const handleLocalProjectCloned = useCallback(
     (project: ProjectInfo) => {
-      if (welcome === "open" && welcomeAdding) void settleWelcomeProject(project.id);
+      if (dialogFromWelcomeRef.current) void settleWelcomeProject(project);
       else openWizardForProject(project.id);
     },
-    [welcome, welcomeAdding, settleWelcomeProject, openWizardForProject],
+    [settleWelcomeProject, openWizardForProject],
+  );
+  // The dialog's "Open folder", from Welcome, is Welcome's folder add.
+  const handleDialogAddLocal = useCallback(
+    () =>
+      dialogFromWelcomeRef.current
+        ? handleWelcomeAddLocal(welcomeAgentRef.current)
+        : handleAddLocalProject(),
+    [handleWelcomeAddLocal, handleAddLocalProject],
   );
   const handleWelcomeClone = useCallback(
     (agentCommand: string | null) => {
       welcomeAgentRef.current = agentCommand;
-      setWelcomeAdding(true);
-      handleCloneRepository();
+      setAddProjectDialogMode("clone");
+      setAddProjectDialogOpen(true);
+      dialogFromWelcomeRef.current = true;
+      setDialogFromWelcome(true);
     },
-    [handleCloneRepository],
+    [],
   );
   const closeAddProjectDialog = useCallback(() => {
     setAddProjectDialogOpen(false);
   }, []);
   const handleRemoteProjectAdded = useCallback(
     (project: ProjectInfo) => {
+      // Welcome's, like a local clone; the dialog's health check stands in
+      // for the wizard either way.
+      if (dialogFromWelcomeRef.current) void settleWelcomeProject(project);
       const newIndex = useProjectStore
         .getState()
         .projects.findIndex((p) => p.id === project.id);
@@ -407,7 +449,7 @@ function App() {
         }
       }
     },
-    [selectProject, selectWorkspace],
+    [selectProject, selectWorkspace, settleWelcomeProject],
   );
 
   const handleOpenSettings = useCallback((page?: SettingsPageId) => {
@@ -608,7 +650,14 @@ function App() {
   if (welcome === "unseen" && showOnboarding && projectsInitialLoadDone && !isWebApp()) {
     setWelcome("open");
   }
-  const showWelcome = welcome === "open" && (!hasProjects || welcomeAdding);
+  // Welcome is adding while its folder add runs or its dialog is open.
+  const welcomeBusy = welcomeInFlight || (dialogFromWelcome && addProjectDialogOpen);
+  if (welcome === "open" && hasProjects && !welcomeBusy && welcomeProjectId === null) {
+    // A project Welcome didn't add: leave it for good, not to come back
+    // half-done if that project goes.
+    setWelcome("closed");
+  }
+  const showWelcome = welcome === "open" && (!hasProjects || welcomeBusy || welcomeProjectId !== null);
   // The sidebar and window lead wait for Welcome to finish.
   const showProjectChrome = hasProjects && !showWelcome;
   // The Tasks view covers the active workspace, which stays active
@@ -976,6 +1025,7 @@ function App() {
                         {showWelcome
                           ? (
                               <Welcome
+                                projectId={welcomeProjectId}
                                 onAddRepo={addWelcomeProject}
                                 onAddLocal={handleWelcomeAddLocal}
                                 onClone={handleWelcomeClone}
@@ -1064,7 +1114,7 @@ function App() {
               open={addProjectDialogOpen}
               onClose={closeAddProjectDialog}
               initialMode={addProjectDialogMode}
-              onAddLocal={handleAddLocalProject}
+              onAddLocal={handleDialogAddLocal}
               onLocalProjectCloned={handleLocalProjectCloned}
               onRemoteProjectAdded={handleRemoteProjectAdded}
             />

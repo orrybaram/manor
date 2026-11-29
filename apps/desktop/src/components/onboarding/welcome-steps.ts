@@ -93,6 +93,34 @@ export function railState(
   return "todo";
 }
 
+/**
+ * Whether `action` leaves the Theme step without choosing: Skip, Back or a
+ * rail jump. Only Continue keeps a theme Welcome put on.
+ */
+export function leavesThemeUnchosen(
+  before: WelcomeProgress,
+  after: WelcomeProgress,
+  action: WelcomeAction,
+): boolean {
+  return (
+    idAt(before.current) === "theme" && after.current !== before.current && action.type !== "continue"
+  );
+}
+
+/**
+ * The agent Your agent shows as picked: the user's pick this run, else a
+ * stored default that's still installed, else an only CLI.
+ */
+export function chosenAgent(
+  installed: readonly { command: string }[],
+  picked: string | null,
+  stored: string | null,
+): string | null {
+  if (picked) return picked;
+  if (stored && installed.some((a) => a.command === stored)) return stored;
+  return installed.length === 1 ? installed[0].command : null;
+}
+
 /** The skipped steps in rail order, for Finish's Skipped list. */
 export function skippedInOrder(progress: WelcomeProgress): WelcomeStepId[] {
   return WELCOME_STEPS.map((s) => s.id).filter((id) => progress.skipped.includes(id));

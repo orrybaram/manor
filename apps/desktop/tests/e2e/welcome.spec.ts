@@ -3,7 +3,8 @@ import fs from "fs";
 import path from "path";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 
-import { expect, test } from "./fixtures";
+import { expect, importSeededProject, test } from "./fixtures";
+import { openSettings } from "./helpers/settings";
 
 /**
  * Welcome, the desktop's first run: a fresh home with a stub `claude`, a
@@ -223,4 +224,76 @@ test("Picking Match Ghostty again on Theme is a choice Skip keeps", async ({ win
   await window.getByTestId("welcome-skip").click();
   await expect(window.getByTestId("welcome-step-theme")).toHaveAttribute("data-state", "skipped");
   await expect.poll(selected).toBe("__ghostty__");
+});
+
+test("Run Manor setup… opens Welcome over the app on what's already set up", async ({
+  app,
+  window,
+  tempHome,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const bin = path.join(tempHome, ".local", "bin");
+  plantCli(bin, "claude");
+  // A gh that's installed and signed out: `auth status` fails.
+  fs.writeFileSync(
+    path.join(bin, "gh"),
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gh version 2.0.0"; exit 0; fi\nexit 1\n`,
+  );
+  fs.chmodSync(path.join(bin, "gh"), 0o755);
+  await window.reload();
+  await window.waitForLoadState("domcontentloaded");
+
+  // First run: pick Claude, then add the seeded project and leave.
+  const welcome = window.getByTestId("welcome");
+  await expect(welcome).toBeVisible({ timeout: 30_000 });
+  await expect(window.getByTestId("welcome-agent-claude")).toHaveAttribute("aria-checked", "true", {
+    timeout: 15_000,
+  });
+  await window.getByTestId("welcome-continue").click();
+  await importSeededProject(app, window, tempHome);
+  await expect(welcome).not.toBeVisible();
+
+  // The palette's "Run Manor setup…" opens it again, over the app.
+  await window.keyboard.press("ControlOrMeta+k");
+  const input = window.locator("[cmdk-input]");
+  await expect(input).toBeVisible();
+  await input.fill("Run Manor setup");
+  await window.locator("[cmdk-item]", { hasText: "Run Manor setup…" }).click();
+  await expect(welcome).toHaveAttribute("data-mode", "rerun");
+  await expect(window.getByTestId("welcome-scrim")).toBeVisible();
+
+  // Done steps say what they're set to; it opens on the first one to do.
+  await expect(window.getByTestId("welcome-step-agent")).toHaveAttribute("data-state", "done", {
+    timeout: 15_000,
+  });
+  await expect(window.getByTestId("welcome-step-agent-meta")).toHaveText("Claude");
+  await expect(window.getByTestId("welcome-step-github")).toHaveAttribute("data-state", "current");
+  await expect(window.getByRole("heading", { name: "Sign in to GitHub" })).toBeVisible();
+  await expect(window.getByTestId("welcome-step-theme")).toHaveAttribute("data-state", "done");
+  await expect(window.getByTestId("welcome-step-theme-meta")).not.toBeEmpty();
+  await expect(window.getByTestId("welcome-step-project")).toHaveAttribute("data-state", "done");
+  await expect(window.getByTestId("welcome-step-project-meta")).toHaveText("test-project");
+  await both(window, window.locator("body"), testInfo, "welcome-rerun");
+
+  // First project: the project you're in, picked.
+  await window.getByTestId("welcome-step-project").click();
+  await expect(window.getByTestId("welcome-current-project")).toHaveAttribute("aria-checked", "true");
+
+  // × closes it, and the app is as it was.
+  await window.getByTestId("welcome-close").click();
+  await expect(welcome).not.toBeVisible();
+  const projects = await window.evaluate(() => window.electronAPI.projects.getAll());
+  expect(projects.map((p) => p.name)).toEqual(["test-project"]);
+
+  // Settings › General's "Run setup" opens it too, and Escape closes it.
+  await openSettings(window);
+  await window.getByTestId("settings-nav-general").click();
+  await window.getByTestId("general-run-setup").getByRole("button", { name: "Run setup" }).click();
+  await expect(window.getByTestId("settings-modal")).not.toBeVisible();
+  await expect(welcome).toHaveAttribute("data-mode", "rerun");
+  await expect(window.getByTestId("welcome-step-agent")).toHaveAttribute("data-state", "done", {
+    timeout: 15_000,
+  });
+  await window.keyboard.press("Escape");
+  await expect(welcome).not.toBeVisible();
 });

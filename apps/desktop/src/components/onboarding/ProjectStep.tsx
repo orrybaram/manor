@@ -11,6 +11,11 @@ type ProjectStepProps = {
   repos: ProbeResult<{ candidates: RepoCandidate[] }> | null;
   /** The project added this run, if any. */
   added: { name: string; path: string } | null;
+  /**
+   * A rerun's project, already in Manor: the first card, picked to keep it.
+   * Its path is its `selected` value.
+   */
+  current?: { name: string; path: string } | null;
   /** The repo card picked; "Add project" adds it. */
   selected: string | null;
   onSelect: (path: string) => void;
@@ -22,7 +27,7 @@ type ProjectStepProps = {
 
 /** Step 4: a recent repo, a folder, or a clone. */
 export function ProjectStep(props: ProjectStepProps) {
-  const { repos, added, selected, onSelect, onAddLocal, onClone, now } = props;
+  const { repos, added, current = null, selected, onSelect, onAddLocal, onClone, now } = props;
 
   if (added) {
     return (
@@ -41,12 +46,31 @@ export function ProjectStep(props: ProjectStepProps) {
     <>
       {!repos && <StateRow tone="loading" title="Looking for git repos in your home folder…" />}
       {repos?.status === "unknown" && <CouldNotCheck what="for git repos" probe={repos} />}
-      {repos?.status === "ok" && candidates.length === 0 && (
+      {repos?.status === "ok" && candidates.length === 0 && !current && (
         <span className={styles.muted}>
           No git repos in ~/Code, ~/src or the other usual folders. Open a folder or clone one.
         </span>
       )}
       <div className={styles.cards} role="radiogroup" aria-label="Repos">
+        {current && (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={selected === current.path}
+            className={`${styles.card} ${selected === current.path ? styles.cardSelected : ""}`}
+            onClick={() => onSelect(current.path)}
+            data-testid="welcome-current-project"
+          >
+            <span className={styles.cardTitle}>
+              {current.name}
+              <span className={styles.radio} />
+            </span>
+            <span className={`${styles.mono} ${styles.muted}`} title={current.path}>
+              {tildePath(current.path)}
+            </span>
+            <span className={styles.muted}>Current project</span>
+          </button>
+        )}
         {candidates.map((repo) => {
           const isSelected = repo.path === selected;
           return (

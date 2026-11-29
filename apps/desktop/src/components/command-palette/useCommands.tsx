@@ -39,6 +39,7 @@ import RadioTower from "lucide-react/dist/esm/icons/radio-tower";
 import Server from "lucide-react/dist/esm/icons/server";
 import Rows2 from "lucide-react/dist/esm/icons/rows-2";
 import Settings from "lucide-react/dist/esm/icons/settings";
+import Sparkles from "lucide-react/dist/esm/icons/sparkles";
 import CalendarClock from "lucide-react/dist/esm/icons/calendar-clock";
 import SquareArrowOutUpRight from "lucide-react/dist/esm/icons/square-arrow-out-up-right";
 import SquareTerminal from "lucide-react/dist/esm/icons/square-terminal";
@@ -572,6 +573,21 @@ export function useCommands({
           requestUi({ type: "clone-repository" });
         },
       },
+      // Welcome over the app. Desktop only: Setup facts read this machine.
+      ...(isWebApp()
+        ? []
+        : [
+            {
+              id: "run-setup",
+              label: "Run Manor setup…",
+              icon: <Sparkles size={14} />,
+              keywords: ["setup", "welcome", "onboarding", "first run", "agent", "github", "theme"],
+              action: () => {
+                onClose();
+                requestUi({ type: "run-setup" });
+              },
+            },
+          ]),
       ...fromTable([
         { command: "settings", icon: <Settings size={14} /> },
         { command: "toggle-sidebar", icon: <PanelLeft size={14} /> },

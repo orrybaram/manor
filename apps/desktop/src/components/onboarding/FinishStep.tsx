@@ -1,6 +1,3 @@
-import { useState } from "react";
-import { useMountEffect } from "../../hooks/useMountEffect";
-import { useThemeStore } from "../../store/theme-store";
 import {
   SKIPPED_MEANS,
   WELCOME_STEPS,
@@ -18,27 +15,13 @@ type FinishStepProps = {
   skipped: readonly WelcomeStepId[];
   agentCommand: string | null;
   project: { name: string; path: string } | null;
-  /** The Ghostty config's theme, for "Match Ghostty"'s name. */
-  ghosttyTheme: string | null;
+  /** The theme on screen, by its display name. */
+  themeLabel: string;
+  /** The project was already set up before this run (a rerun's): it isn't "added". */
+  projectExisting?: boolean;
   /** What the setup agent will do, or null when Finish hands nothing off. */
   handOff: { agentName: string; jobs: SetupAgentJob[] } | null;
 };
-
-/** The theme on screen, by its display name. */
-function useThemeLabel(ghosttyTheme: string | null): string {
-  const selected = useThemeStore((s) => s.selectedThemeName);
-  const [names, setNames] = useState<Record<string, string>>({});
-  useMountEffect(() => {
-    window.electronAPI.theme.catalog().then(
-      (catalog) => setNames(Object.fromEntries(catalog.themes.map((t) => [t.name, t.displayName]))),
-      () => {
-        // Only the label: the theme's file name stands in.
-      },
-    );
-  });
-  if (selected === "__ghostty__" && ghosttyTheme) return `${ghosttyTheme} (from Ghostty)`;
-  return names[selected] ?? selected;
-}
 
 function Row(props: { tone: "done" | "todo" | "will"; title: string; detail?: string }) {
   return (
@@ -60,8 +43,7 @@ function Row(props: { tone: "done" | "todo" | "will"; title: string; detail?: st
 
 /** Step 5: what's set up, what was skipped, and what the setup agent will do. */
 export function FinishStep(props: FinishStepProps) {
-  const { done, skipped, agentCommand, project, ghosttyTheme, handOff } = props;
-  const themeLabel = useThemeLabel(ghosttyTheme);
+  const { done, skipped, agentCommand, project, themeLabel, projectExisting, handOff } = props;
   const agent = agentForCommand(agentCommand);
 
   const doneRows = [
@@ -71,7 +53,7 @@ export function FinishStep(props: FinishStepProps) {
     done.has("github") && <Row key="github" tone="done" title="Signed in to GitHub" />,
     done.has("theme") && <Row key="theme" tone="done" title={`Theme: ${themeLabel}`} />,
     project && (
-      <Row key="project" tone="done" title={`Project ${project.name} added`} detail={tildePath(project.path)} />
+      <Row key="project" tone="done" title={projectExisting ? `Project: ${project.name}` : `Project ${project.name} added`} detail={tildePath(project.path)} />
     ),
   ].filter(Boolean);
 

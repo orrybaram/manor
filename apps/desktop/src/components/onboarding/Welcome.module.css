@@ -61,6 +61,10 @@
   cursor: pointer;
 }
 
+.railStep:disabled {
+  cursor: default;
+}
+
 .railStep:hover {
   background: var(--hover);
 }
@@ -78,6 +82,10 @@
 
 .railMeta {
   margin-left: auto;
+  max-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   font-weight: 400;
   color: var(--text-dim);
@@ -399,4 +407,57 @@ button.card:focus-visible {
   display: block;
   font-size: 12px;
   color: var(--text-dim);
+}
+
+/* ── Rerun: the same steps in a panel over the app ── */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 100;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  z-index: 101;
+  width: min(1040px, 92vw);
+  height: min(720px, 88vh);
+  border: 1px solid var(--surface);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
+}
+
+.overlay:focus {
+  outline: none;
+}
+
+.overlayPhone {
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
+
+.close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Clear the × on the phone's progress row. */
+.overlayPhone .progress {
+  padding-right: 48px;
 }

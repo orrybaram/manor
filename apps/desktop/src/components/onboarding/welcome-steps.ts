@@ -7,6 +7,7 @@
 import { ghState, needsGitHubJob } from "../../../electron/first-run/setup-brief";
 import type { SetupFacts } from "../../../electron/first-run/setup-facts";
 import type { AgentKind } from "../../../electron/terminal-host/types";
+import { isRemoteHost } from "../../lib/hosts";
 
 export const WELCOME_STEPS = [
   { id: "agent", label: "Your agent" },
@@ -260,4 +261,75 @@ export function setupAgentJobs(gh: SetupFacts["gh"] | null, signedIn: boolean): 
     });
   }
   return jobs;
+}
+
+/** How Welcome opens: the first run with zero projects, or "Run Manor setup…" over the app. */
+export type WelcomeMode = "first-run" | "rerun";
+
+/**
+ * What a rerun finds already set up, from Setup facts and the app: the
+ * default agent while it's still installed, gh signed in, a theme (there
+ * always is one), and a project to set up. Finish is never done.
+ */
+export function rerunDone(input: {
+  facts: SetupFacts;
+  defaultAgentCommand: string | null;
+  hasProject: boolean;
+}): Set<WelcomeStepId> {
+  const done = new Set<WelcomeStepId>();
+  const { installed } = agentsFound(input.facts);
+  const stored = input.defaultAgentCommand;
+  if (stored && installed.some((a) => a.command === stored)) done.add("agent");
+  const gh = input.facts.gh;
+  if (gh.status === "ok" && gh.installed && gh.signedIn) done.add("github");
+  done.add("theme");
+  if (input.hasProject) done.add("project");
+  return done;
+}
+
+/**
+ * Where a rerun opens: on the first step not done (Finish when all are),
+ * with the done ones completed so the rail checks them.
+ */
+export function rerunProgress(done: ReadonlySet<WelcomeStepId>): WelcomeProgress {
+  const first = WELCOME_STEPS.findIndex((s) => s.id !== "finish" && !done.has(s.id));
+  return {
+    current: first < 0 ? LAST : first,
+    skipped: [],
+    completed: WELCOME_STEPS.map((s) => s.id).filter((id) => id !== "finish" && done.has(id)),
+  };
+}
+
+/**
+ * A done step's rail note in a rerun, saying what it's set to: the agent's
+ * name, "Signed in", the theme's name, the project's name.
+ */
+export function rerunRailMeta(
+  id: WelcomeStepId,
+  state: { agentCommand: string | null; themeLabel: string; projectName: string | null },
+): string | null {
+  switch (id) {
+    case "agent":
+      return agentForCommand(state.agentCommand)?.name ?? state.agentCommand;
+    case "github":
+      return "Signed in";
+    case "theme":
+      return state.themeLabel || null;
+    case "project":
+      return state.projectName;
+    case "finish":
+      return null;
+  }
+}
+
+/**
+ * The project a rerun sets up: the active one when it's on this computer
+ * (a Setup agent's brief reads its checkout), else the first that is.
+ */
+export function rerunTargetId(
+  projects: readonly { id: string; hostId?: string | null }[],
+  activeProjectId: string | null,
+): string | null {
+  const local = projects.filter((p) => !isRemoteHost(p.hostId));
+  return (local.find((p) => p.id === activeProjectId) ?? local[0])?.id ?? null;
 }

@@ -1,4 +1,6 @@
 import { useCallback, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import X from "lucide-react/dist/esm/icons/x";
 import type { SetupFacts } from "../../../electron/first-run/setup-facts";
 import { useMountEffect } from "../../hooks/useMountEffect";
 import { useLayoutMode } from "../../hooks/useLayoutMode";
@@ -14,7 +16,7 @@ import { FinishStep } from "./FinishStep";
 import { GitHubStep } from "./GitHubStep";
 import { ProjectStep } from "./ProjectStep";
 import { ThemeStep } from "./ThemeStep";
-import { RowIcon, StepHeader } from "./welcome-parts";
+import { RowIcon, StateRow, StepHeader, useThemeLabel } from "./welcome-parts";
 import {
   INITIAL_PROGRESS,
   WELCOME_STEPS,
@@ -24,10 +26,14 @@ import {
   finishMode,
   leavesThemeUnchosen,
   railState,
+  rerunDone,
+  rerunProgress,
+  rerunRailMeta,
   setupAgentJobs,
   skippedInOrder,
   welcomeReducer,
   type WelcomeAction,
+  type WelcomeMode,
   type WelcomeStepId,
 } from "./welcome-steps";
 import styles from "./Welcome.module.css";
@@ -36,7 +42,10 @@ import styles from "./Welcome.module.css";
 export interface WelcomeOutcome {
   /** The project added on First project, or null if none was. */
   projectId: string | null;
-  /** The picked agent's command, or null if Your agent was skipped. */
+  /**
+   * The agent the project starts: the pick, or null if Your agent was
+   * skipped. A rerun's project already in Manor keeps its own.
+   */
   agentCommand: string | null;
   skipped: WelcomeStepId[];
   /**
@@ -48,7 +57,15 @@ export interface WelcomeOutcome {
 }
 
 export interface WelcomeProps {
-  /** The project Welcome added this run (by whichever route), or null. */
+  /**
+   * "first-run" (the default) fills the window with zero projects; "rerun"
+   * ("Run Manor setup…") opens over the app on what's already set up.
+   */
+  mode?: WelcomeMode;
+  /**
+   * The project Welcome sets up: the one it added this run (by whichever
+   * route), or null. A rerun opens on a project already in Manor.
+   */
   projectId: string | null;
   /** Add a repo Manor found, with this run's agent, without the setup wizard. */
   onAddRepo: (repo: { name: string; path: string }, agentCommand: string | null) => Promise<void>;
@@ -61,6 +78,8 @@ export interface WelcomeProps {
    * carries its brief), open it without one, or, with no project, leave.
    */
   onFinish: (outcome: WelcomeOutcome) => void;
+  /** A rerun's × and Escape: close, leaving whatever was applied as it is. */
+  onClose?: () => void;
 }
 
 /** Every probe as "couldn't check", for a facts call that failed outright. */
@@ -81,7 +100,8 @@ function allUnknown(reason: string): SetupFacts {
  * couldn't tell says so and never blocks a step.
  */
 export function Welcome(props: WelcomeProps) {
-  const { projectId, onAddRepo, onAddLocal, onClone, onFinish } = props;
+  const { mode = "first-run", projectId, onAddRepo, onAddLocal, onClone, onFinish, onClose } = props;
+  const rerun = mode === "rerun";
   const phone = useLayoutMode() === "phone";
   const [progress, setProgress] = useState(INITIAL_PROGRESS);
   const [facts, setFacts] = useState<SetupFacts | null>(null);
@@ -97,6 +117,11 @@ export function Welcome(props: WelcomeProps) {
   const project = useProjectStore((s) =>
     projectId ? (s.projects.find((p) => p.id === projectId) ?? null) : null,
   );
+  /** A rerun's project as it opened: already set up, so not "added", and its agent is its own. */
+  const [existingId] = useState(() => (rerun ? projectId : null));
+  const existing = project && project.id === existingId ? project : null;
+  const projectRef = useRef(project);
+  projectRef.current = project;
   /**
    * Set while Match Ghostty is on because Welcome put it on: the theme it
    * replaced, put back if the user leaves Theme without choosing.
@@ -108,8 +133,12 @@ export function Welcome(props: WelcomeProps) {
 
   const stepId = WELCOME_STEPS[progress.current].id;
 
-  /** On the Theme step with a Ghostty config: Match Ghostty, once a run. */
+  /**
+   * On the Theme step with a Ghostty config: Match Ghostty, once a run. Not
+   * in a rerun, where the user already has a theme.
+   */
   const matchGhostty = useCallback((current: number, known: SetupFacts | null) => {
+    if (rerun) return;
     if (ghosttyMatched.current || WELCOME_STEPS[current].id !== "theme") return;
     if (known?.ghostty.status !== "ok" || !known.ghostty.configPath) return;
     ghosttyMatched.current = true;
@@ -117,7 +146,7 @@ export function Welcome(props: WelcomeProps) {
     if (selectedThemeName === "__ghostty__") return;
     ghosttyApplied.current = { before: selectedThemeName };
     void setTheme("__ghostty__");
-  }, []);
+  }, [rerun]);
 
   /** Off Theme without choosing: take back Match Ghostty, unless the user picked another. */
   const unmatchGhostty = useCallback(() => {
@@ -138,19 +167,37 @@ export function Welcome(props: WelcomeProps) {
   // A second look keeps the first one's rows on screen until it answers, so
   // an install's terminal stays put.
   const [checking, setChecking] = useState(false);
+  // A rerun opens on the first step its first facts leave to do.
+  const opened = useRef(!rerun);
   const loadFacts = useCallback(() => {
+    const arrived = (next: SetupFacts) => {
+      setFacts(next);
+      if (opened.current) return;
+      opened.current = true;
+      const start = rerunProgress(
+        rerunDone({
+          facts: next,
+          defaultAgentCommand: usePreferencesStore.getState().preferences.defaultAgentCommand,
+          hasProject: projectRef.current !== null,
+        }),
+      );
+      setProgress(start);
+      progressRef.current = start;
+    };
     setChecking(true);
     window.electronAPI.firstRun
       .facts()
       .then(
         (next) => {
-          setFacts(next);
+          arrived(next);
           matchGhostty(progressRef.current.current, next);
         },
-        (err: unknown) => setFacts(allUnknown(ipcErrorMessage(err))),
+        (err: unknown) => arrived(allUnknown(ipcErrorMessage(err))),
       )
       .finally(() => setChecking(false));
   }, [matchGhostty]);
+  /** A rerun before its first facts: nothing to say is done yet. */
+  const opening = rerun && !facts;
 
   useMountEffect(loadFacts);
 
@@ -183,7 +230,7 @@ export function Welcome(props: WelcomeProps) {
   const gh = facts?.gh ?? null;
   const signedIn = ghSignedIn || (gh?.status === "ok" && gh.installed && gh.signedIn);
   const candidates = facts?.repos.status === "ok" ? facts.repos.candidates : [];
-  const repoSelected = repoPicked ?? candidates[0]?.path ?? null;
+  const repoSelected = repoPicked ?? existing?.path ?? candidates[0]?.path ?? null;
   const ghosttyTheme =
     facts?.ghostty.status === "ok" && facts.ghostty.configPath ? facts.ghostty.themeName : null;
 
@@ -198,8 +245,9 @@ export function Welcome(props: WelcomeProps) {
     setPicked(command);
     setPreference("defaultAgentCommand", command);
     // A pick after First project added the project is that project's agent
-    // too, so Finish names the agent it starts.
-    if (project && project.agentCommand !== command) {
+    // too, so Finish names the agent it starts. A rerun's project already in
+    // Manor keeps its own.
+    if (project && !existing && project.agentCommand !== command) {
       updateProject(project.id, { agentCommand: command }).catch((err: unknown) =>
         toast.error(`Couldn't save ${project.name}'s agent`, { id: "welcome-project-agent", error: err }),
       );
@@ -223,13 +271,17 @@ export function Welcome(props: WelcomeProps) {
   };
 
   const agentName = agentForCommand(chosen)?.label ?? "an agent";
-  const mode = finishMode(project?.id ?? null, agentForProject);
-  const handOffName = agentForCommand(agentForProject)?.name ?? agentForProject ?? "your agent";
+  // The agent the Setup agent runs as: the project's own for a rerun's
+  // project already in Manor, else this run's pick.
+  const handOffAgent = existing ? (existing.agentCommand ?? chosen) : agentForProject;
+  const finishAs = finishMode(project?.id ?? null, handOffAgent);
+  const handOffName = agentForCommand(handOffAgent)?.name ?? handOffAgent ?? "your agent";
+  const themeLabel = useThemeLabel(ghosttyTheme);
 
   const finish = (setupPrompt: string | null) =>
     onFinish({
       projectId: project?.id ?? null,
-      agentCommand: agentForProject,
+      agentCommand: handOffAgent,
       skipped: skippedInOrder(progress),
       setupPrompt,
     });
@@ -292,9 +344,12 @@ export function Welcome(props: WelcomeProps) {
       primary = { label: "Continue", onClick: next };
       break;
     case "project":
-      heading = "Start with a project";
-      context = "Recent git repos in your home folder. You can add more from the sidebar later.";
-      primary = project
+      heading = existing ? "Pick the project to set up" : "Start with a project";
+      context = existing
+        ? `Finish sets up ${existing.name}, the project you're in, or add another from a recent repo, a folder or a clone.`
+        : "Recent git repos in your home folder. You can add more from the sidebar later.";
+      primary =
+        project && (!existing || repoSelected === existing.path)
         ? { label: "Continue", onClick: next }
         : {
             label: adding ? "Adding…" : "Add project",
@@ -304,7 +359,7 @@ export function Welcome(props: WelcomeProps) {
           };
       break;
     case "finish":
-      if (mode === "hand-off" && project) {
+      if (finishAs === "hand-off" && project) {
         heading = `Hand the rest to ${handOffName}?`;
         context = `${handOffName} starts in ${project.name}'s main workspace with a short brief, does the work and reports back. Nothing else in your home folder is read.`;
         primary = {
@@ -314,7 +369,7 @@ export function Welcome(props: WelcomeProps) {
           onClick: () => void handOff(),
         };
         secondary = {
-          label: "Open the project without it",
+          label: existing ? "Close without it" : "Open the project without it",
           testId: "welcome-finish",
           onClick: () => finish(null),
         };
@@ -325,7 +380,7 @@ export function Welcome(props: WelcomeProps) {
         ? `${project.name} is ready. You can change any of this later in Settings.`
         : "You can add a project on the next screen, and change any of this later in Settings.";
       primary = {
-        label: project ? "Open the project" : "Done",
+        label: project && !existing ? "Open the project" : "Done",
         testId: "welcome-finish",
         onClick: () => finish(null),
       };
@@ -344,7 +399,8 @@ export function Welcome(props: WelcomeProps) {
         return (
           <ProjectStep
             repos={facts?.repos ?? null}
-            added={project}
+            added={existing ? null : project}
+            current={existing}
             selected={repoSelected}
             onSelect={setRepoPicked}
             onAddLocal={() => void runAdd("the folder", () => onAddLocal(agentForProject))}
@@ -359,9 +415,10 @@ export function Welcome(props: WelcomeProps) {
             skipped={skippedInOrder(progress)}
             agentCommand={chosen}
             project={project}
-            ghosttyTheme={ghosttyTheme}
+            themeLabel={themeLabel}
+            projectExisting={existing !== null}
             handOff={
-              mode === "hand-off"
+              finishAs === "hand-off"
                 ? { agentName: handOffName, jobs: setupAgentJobs(gh, signedIn) }
                 : null
             }
@@ -372,8 +429,12 @@ export function Welcome(props: WelcomeProps) {
 
   const total = WELCOME_STEPS.length;
 
-  return (
-    <div className={`${styles.welcome} ${phone ? styles.phone : ""}`} data-testid="welcome">
+  const surface = (
+    <div
+      className={`${styles.welcome} ${phone ? styles.phone : ""}`}
+      data-testid="welcome"
+      data-mode={mode}
+    >
       {phone ? (
         <div className={styles.progress} data-testid="welcome-progress">
           <span>
@@ -403,6 +464,7 @@ export function Welcome(props: WelcomeProps) {
                 className={`${styles.railStep} ${state === "current" ? styles.railCurrent : ""}`}
                 aria-current={state === "current" ? "step" : undefined}
                 onClick={() => go({ type: "jump", step: i })}
+                disabled={opening}
                 data-testid={`welcome-step-${step.id}`}
                 data-state={state}
               >
@@ -414,42 +476,96 @@ export function Welcome(props: WelcomeProps) {
                   <RowIcon tone={state === "done" ? "done" : "todo"} />
                 )}
                 {step.label}
-                {state === "skipped" && <span className={styles.railMeta}>skipped</span>}
+                {state === "skipped" ? (
+                  <span className={styles.railMeta}>skipped</span>
+                ) : (
+                  rerun &&
+                  done.has(step.id) && (
+                    <span className={styles.railMeta} data-testid={`welcome-step-${step.id}-meta`}>
+                      {rerunRailMeta(step.id, {
+                        agentCommand: chosen,
+                        themeLabel,
+                        projectName: project?.name ?? null,
+                      })}
+                    </span>
+                  )
+                )}
               </button>
             );
           })}
         </nav>
       )}
-      <main className={styles.step} aria-labelledby="welcome-heading">
-        <StepHeader index={progress.current} total={total} heading={heading} context={context} />
-        <div className={styles.content}>{content}</div>
-        <div className={styles.footer}>
-          {stepId !== "finish" && (
-            <Button variant="ghost" onClick={() => go({ type: "skip" })} data-testid="welcome-skip">
-              Skip
+      {opening ? (
+        <main className={styles.step}>
+          <StateRow tone="loading" title="Checking what's set up…" data-testid="welcome-checking" />
+        </main>
+      ) : (
+        <main className={styles.step} aria-labelledby="welcome-heading">
+          <StepHeader index={progress.current} total={total} heading={heading} context={context} />
+          <div className={styles.content}>{content}</div>
+          <div className={styles.footer}>
+            {stepId !== "finish" && (
+              <Button variant="ghost" onClick={() => go({ type: "skip" })} data-testid="welcome-skip">
+                Skip
+              </Button>
+            )}
+            <span className={styles.spacer} />
+            {progress.current > 0 && (
+              <Button onClick={() => go({ type: "back" })} data-testid="welcome-back">
+                Back
+              </Button>
+            )}
+            {secondary && (
+              <Button onClick={secondary.onClick} disabled={handingOff} data-testid={secondary.testId}>
+                {secondary.label}
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              onClick={primary.onClick}
+              disabled={primary.disabled}
+              data-testid={primary.testId ?? "welcome-continue"}
+            >
+              {primary.label}
             </Button>
-          )}
-          <span className={styles.spacer} />
-          {progress.current > 0 && (
-            <Button onClick={() => go({ type: "back" })} data-testid="welcome-back">
-              Back
-            </Button>
-          )}
-          {secondary && (
-            <Button onClick={secondary.onClick} disabled={handingOff} data-testid={secondary.testId}>
-              {secondary.label}
-            </Button>
-          )}
-          <Button
-            variant="primary"
-            onClick={primary.onClick}
-            disabled={primary.disabled}
-            data-testid={primary.testId ?? "welcome-continue"}
-          >
-            {primary.label}
-          </Button>
-        </div>
-      </main>
+          </div>
+        </main>
+      )}
     </div>
+  );
+
+  if (!rerun) return surface;
+
+  // A rerun: the same steps in a panel over the app. × and Escape close it;
+  // a click outside doesn't, so a stray one (a toast) can't lose the place.
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onClose?.()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={styles.scrim} data-testid="welcome-scrim" />
+        <Dialog.Content
+          className={`${styles.overlay} ${phone ? styles.overlayPhone : ""}`}
+          aria-describedby={undefined}
+          onInteractOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => {
+            // Escape in the sign-in terminal is the terminal's.
+            if (e.target instanceof Element && e.target.closest(".xterm")) e.preventDefault();
+          }}
+        >
+          <Dialog.Title className={styles.srOnly}>Set up Manor</Dialog.Title>
+          {surface}
+          <Dialog.Close asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={styles.close}
+              aria-label="Close setup"
+              data-testid="welcome-close"
+            >
+              <X size={16} />
+            </Button>
+          </Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

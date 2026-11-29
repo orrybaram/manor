@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Check from "lucide-react/dist/esm/icons/check";
 import Loader2 from "lucide-react/dist/esm/icons/loader-2";
 import type { ProbeResult } from "../../../electron/first-run/setup-facts";
+import { useMountEffect } from "../../hooks/useMountEffect";
+import { useThemeStore } from "../../store/theme-store";
 import styles from "./Welcome.module.css";
 
 export type RowTone = "done" | "todo" | "warn" | "loading";
@@ -72,4 +74,20 @@ export function StepHeader(props: { index: number; total: number; heading: strin
       <p className={styles.context}>{props.context}</p>
     </div>
   );
+}
+
+/** The theme on screen, by its display name. */
+export function useThemeLabel(ghosttyTheme: string | null): string {
+  const selected = useThemeStore((s) => s.selectedThemeName);
+  const [names, setNames] = useState<Record<string, string>>({});
+  useMountEffect(() => {
+    window.electronAPI.theme.catalog().then(
+      (catalog) => setNames(Object.fromEntries(catalog.themes.map((t) => [t.name, t.displayName]))),
+      () => {
+        // Only the label: the theme's file name stands in.
+      },
+    );
+  });
+  if (selected === "__ghostty__" && ghosttyTheme) return `${ghosttyTheme} (from Ghostty)`;
+  return names[selected] ?? selected;
 }

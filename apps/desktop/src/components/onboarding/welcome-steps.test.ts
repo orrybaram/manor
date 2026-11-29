@@ -8,6 +8,10 @@ import {
   leavesThemeUnchosen,
   lastCommitLabel,
   railState,
+  rerunDone,
+  rerunProgress,
+  rerunRailMeta,
+  rerunTargetId,
   setupAgentJobs,
   skippedInOrder,
   tildePath,
@@ -16,6 +20,7 @@ import {
   type WelcomeProgress,
   type WelcomeStepId,
 } from "./welcome-steps";
+import type { SetupFacts } from "../../../electron/first-run/setup-facts";
 
 const run = (...actions: WelcomeAction[]): WelcomeProgress =>
   actions.reduce(welcomeReducer, INITIAL_PROGRESS);
@@ -211,5 +216,82 @@ describe("setupAgentJobs", () => {
     expect(ids(setupAgentJobs({ ...gh, signedIn: false }, true))).toEqual(["scripts"]);
     expect(ids(setupAgentJobs({ status: "unknown", reason: "x" }, false))).toEqual(["scripts"]);
     expect(ids(setupAgentJobs(null, false))).toEqual(["scripts"]);
+  });
+});
+
+describe("rerun", () => {
+  const none = { status: "ok" as const, installed: false as const };
+  const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({
+    agents: {
+      claude: { status: "ok", installed: true, path: "/bin/claude", version: "1.0" },
+      codex: none,
+      opencode: none,
+      pi: none,
+    },
+    gh: { status: "ok", installed: true, path: "/bin/gh", version: "2", signedIn: true },
+    ghostty: { status: "ok", configPath: null, themeName: null } as SetupFacts["ghostty"],
+    repos: { status: "ok", candidates: [] },
+    ...over,
+  });
+
+  it("finds the installed default agent, gh signed in, a theme and a project done", () => {
+    const done = rerunDone({ facts: facts(), defaultAgentCommand: "claude", hasProject: true });
+    expect([...done].sort()).toEqual(["agent", "github", "project", "theme"]);
+  });
+
+  it("leaves a default agent that's no longer installed, gh signed out and no project to do", () => {
+    const done = rerunDone({
+      facts: facts({ gh: { status: "ok", installed: true, path: "/bin/gh", version: "2", signedIn: false } }),
+      defaultAgentCommand: "codex --yolo",
+      hasProject: false,
+    });
+    expect([...done]).toEqual(["theme"]);
+  });
+
+  it("counts no stored default, or a probe that couldn't check, as not done", () => {
+    expect(rerunDone({ facts: facts(), defaultAgentCommand: null, hasProject: true }).has("agent")).toBe(false);
+    const unknown = { status: "unknown" as const, reason: "timed out" };
+    const done = rerunDone({
+      facts: facts({ agents: { claude: unknown, codex: unknown, opencode: unknown, pi: unknown }, gh: unknown }),
+      defaultAgentCommand: "claude",
+      hasProject: true,
+    });
+    expect(done.has("agent")).toBe(false);
+    expect(done.has("github")).toBe(false);
+  });
+
+  it("opens on the first step not done, with the done ones completed", () => {
+    const p = rerunProgress(new Set<WelcomeStepId>(["agent", "theme", "project"]));
+    expect(WELCOME_STEPS[p.current].id).toBe("github");
+    expect(p.completed).toEqual(["agent", "theme", "project"]);
+    expect(p.skipped).toEqual([]);
+    expect(railState(p, 0, new Set(["agent"]))).toBe("done");
+  });
+
+  it("opens on Finish when everything is done", () => {
+    const p = rerunProgress(new Set<WelcomeStepId>(["agent", "github", "theme", "project"]));
+    expect(p.current).toBe(FINISH);
+  });
+
+  it("notes what each done step is set to", () => {
+    const state = { agentCommand: "claude", themeLabel: "Dracula", projectName: "manor" };
+    expect(rerunRailMeta("agent", state)).toBe("Claude");
+    expect(rerunRailMeta("agent", { ...state, agentCommand: "my-agent" })).toBe("my-agent");
+    expect(rerunRailMeta("github", state)).toBe("Signed in");
+    expect(rerunRailMeta("theme", state)).toBe("Dracula");
+    expect(rerunRailMeta("project", state)).toBe("manor");
+    expect(rerunRailMeta("finish", state)).toBeNull();
+  });
+
+  it("sets up the active project when it's on this computer, else the first local one", () => {
+    const projects = [
+      { id: "remote", hostId: "pod-1" },
+      { id: "a", hostId: "local" },
+      { id: "b", hostId: "local" },
+    ];
+    expect(rerunTargetId(projects, "b")).toBe("b");
+    expect(rerunTargetId(projects, "remote")).toBe("a");
+    expect(rerunTargetId(projects, null)).toBe("a");
+    expect(rerunTargetId([{ id: "remote", hostId: "pod-1" }], "remote")).toBeNull();
   });
 });

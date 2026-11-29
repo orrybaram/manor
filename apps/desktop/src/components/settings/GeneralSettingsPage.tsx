@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { usePreferencesStore } from "../../store/preferences-store";
 import { isTerminalEditor } from "../../lib/editor";
+import { isWebApp } from "../../lib/platform";
+import { requestUi } from "../../utils/ui-request";
 import { Input } from "../ui/Input";
 import { Switch } from "../ui/Switch/Switch";
 import { Button } from "../ui/Button/Button";
@@ -147,6 +149,22 @@ export function GeneralSettingsPage() {
           />
         </SettingRow>
       </Stack>
+      {/* Desktop only: Setup facts read this machine. */}
+      {!isWebApp() && (
+        <Stack gap="xs">
+          <SectionTitle id="general-setup">Setup</SectionTitle>
+          <SettingRow
+            plain
+            label="Manor setup"
+            hint="Go through your agent, GitHub, theme and project again, then hand the project you're in to a Setup agent."
+            data-testid="general-run-setup"
+          >
+            <Button variant="secondary" size="sm" onClick={() => requestUi({ type: "run-setup" })}>
+              Run setup
+            </Button>
+          </SettingRow>
+        </Stack>
+      )}
       <ResetStatsDialog
         open={resetStatsOpen}
         onOpenChange={setResetStatsOpen}

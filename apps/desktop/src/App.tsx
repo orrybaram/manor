@@ -26,6 +26,7 @@ import { HomeEmptyState } from "./components/sidebar/HomeEmptyState";
 import { TasksView } from "./components/tasks/TasksView";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { Welcome, type WelcomeOutcome } from "./components/onboarding/Welcome";
+import { rerunTargetId } from "./components/onboarding/welcome-steps";
 import { ManorLogo } from "./components/ui/ManorLogo";
 import { CloseAgentPaneDialog } from "./components/CloseAgentPaneDialog";
 import { UnsavedEditsDialog } from "./components/unsaved-edits/UnsavedEditsDialog";
@@ -377,9 +378,9 @@ function App() {
     },
     [addWelcomeProject],
   );
-  const finishWelcome = useCallback(
+  /** Open what Welcome set up: the project's main workspace, with the Setup agent if asked. */
+  const openWelcomeOutcome = useCallback(
     (outcome: WelcomeOutcome) => {
-      setWelcome("closed");
       if (!outcome.projectId) return;
       const all = useProjectStore.getState().projects;
       const index = all.findIndex((p) => p.id === outcome.projectId);
@@ -394,13 +395,47 @@ function App() {
       if (outcome.setupPrompt) {
         launchAgentInWorkspace(main.path, {
           prompt: outcome.setupPrompt,
-          // Welcome keeps the project's agent in step with its pick.
-          agentCommand: project.agentCommand ?? undefined,
+          // Welcome keeps the project's agent in step with its pick; a
+          // rerun's project with none runs the agent Finish named.
+          agentCommand: project.agentCommand ?? outcome.agentCommand ?? undefined,
           hostId: project.hostId,
         });
       }
     },
     [selectProject, selectWorkspace],
+  );
+  const finishWelcome = useCallback(
+    (outcome: WelcomeOutcome) => {
+      setWelcome("closed");
+      openWelcomeOutcome(outcome);
+    },
+    [openWelcomeOutcome],
+  );
+
+  /**
+   * "Run Manor setup…" (palette, Settings › General): Welcome over the app,
+   * on the project it opened on. Null while closed.
+   */
+  const [welcomeRerun, setWelcomeRerun] = useState<{ targetId: string | null } | null>(null);
+  /** First run's Welcome is up: a rerun waits for it to finish. */
+  const firstRunWelcomeShownRef = useRef(false);
+  const openWelcomeRerun = useCallback(() => {
+    if (isWebApp() || firstRunWelcomeShownRef.current) return;
+    const all = useProjectStore.getState().projects;
+    const active = ownerOf(all, selectActiveWorkspaceKey(useAppStore.getState()));
+    setWelcomeProjectId(null);
+    closeSettings();
+    setWelcomeRerun({ targetId: rerunTargetId(all, active?.id ?? null) });
+  }, [closeSettings]);
+  const closeWelcomeRerun = useCallback(() => setWelcomeRerun(null), []);
+  const finishWelcomeRerun = useCallback(
+    (outcome: WelcomeOutcome) => {
+      setWelcomeRerun(null);
+      // The project the user is in stays as it is, unless the Setup agent
+      // starts in it; one added from the rerun opens like first run's.
+      if (outcome.setupPrompt || outcome.projectId === welcomeProjectId) openWelcomeOutcome(outcome);
+    },
+    [openWelcomeOutcome, welcomeProjectId],
   );
 
   const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
@@ -527,6 +562,7 @@ function App() {
       onUiRequest((request) => {
         if (request.type === "ghosts") triggerGhosts();
         if (request.type === "clone-repository") handleCloneRepository();
+        if (request.type === "run-setup") openWelcomeRerun();
         // Host indicators (sidebar cloud, status-bar chip) open the host section.
         if (request.type === "open-project-settings") {
           handleOpenProjectSettings(request.projectId, request.section);
@@ -561,6 +597,7 @@ function App() {
       handleOpenProjectSettings,
       handleCloneRepository,
       handleOpenSettings,
+      openWelcomeRerun,
     ],
   );
 
@@ -672,6 +709,7 @@ function App() {
     setWelcome("closed");
   }
   const showWelcome = welcome === "open" && (!hasProjects || welcomeBusy || welcomeProjectId !== null);
+  firstRunWelcomeShownRef.current = showWelcome;
   // The sidebar and window lead wait for Welcome to finish.
   const showProjectChrome = hasProjects && !showWelcome;
   // The Tasks view covers the active workspace, which stays active
@@ -1109,6 +1147,17 @@ function App() {
               onNewAgent={handleNewAgent}
               onRunCommand={runCommand}
             />
+            {welcomeRerun && !showWelcome && (
+              <Welcome
+                mode="rerun"
+                projectId={welcomeProjectId ?? welcomeRerun.targetId}
+                onAddRepo={addWelcomeProject}
+                onAddLocal={handleWelcomeAddLocal}
+                onClone={handleWelcomeClone}
+                onFinish={finishWelcomeRerun}
+                onClose={closeWelcomeRerun}
+              />
+            )}
             <GoToFile open={goToFileOpen} onClose={() => setGoToFileOpen(false)} />
             <SettingsModal
               open={settingsOpen}

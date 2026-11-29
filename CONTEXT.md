@@ -43,6 +43,14 @@ _Avoid_: detector state, agent state
 The one module, in Electron main, that turns a pane's **Status signals** into its **Agent status**.
 _Avoid_: detector, relay
 
+**Program status**:
+What a program in a pane reported about itself over OSC 7501 (idle, working, done,
+blocked on a permission, question or login, error), kept by the **Daemon** as records
+per pane and sent with its **Pane facts**. Any program can report one. A plain pane shows
+it on its tab, in Needs you and as notifications; on an agent pane it is one more
+**Status signal**, below hooks and above the output and title heuristics.
+_Avoid_: agent status (that is the reconciler's), progress, activity, OSC status
+
 ### Reaching the machine
 
 **Desktop app**:
@@ -221,7 +229,8 @@ _Avoid_: feed, webhook (nothing is pushed to Manor)
 ## Rules that span files
 
 - Hook signals decide an **Agent**'s turn statuses once its root session has sent one.
-  Daemon signals decide only liveness, unless the agent has never sent a hook signal.
+  Daemon signals decide only liveness, unless the agent has never sent a hook signal;
+  then its **Program status**, when it reports one, outranks the other **Pane facts**.
 - Child sessions (subagents) may show their activity as the pane's status, but only the
   root's own signals end a turn.
 - The **Status reconciler** is the only writer of an agent's lifecycle and status; the

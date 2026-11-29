@@ -79,7 +79,7 @@ test.beforeEach(() => {
   // A clean slate on the box before every test, keeping the installed host:
   // stop its daemon and host server, drop its journal, earlier tests' clones
   // and the stubs, then set up again. Each test opens the project through
-  // onboarding, which a box still holding the last test's project skips.
+  // Welcome, which a box still holding the last test's project skips.
   resetRemoteBox();
   installRemoteStubs();
   seedRemoteRepo();

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMountEffect } from "../../hooks/useMountEffect";
 import { terminalFor } from "../../lib/terminal-registry";
 import { selectFocusedPaneOfActiveTab, useAppStore } from "../../store/app-store";
+import { KEY_BAR_RESERVE_PX, TerminalKeyBar } from "./TerminalKeyBar/TerminalKeyBar";
 
 /**
  * Keeps the focused terminal's cursor above the soft keyboard.
@@ -13,6 +14,9 @@ import { selectFocusedPaneOfActiveTab, useAppStore } from "../../store/app-store
  * for a terminal, this lifts the whole shell by a `translate`, which changes
  * no layout and so no row count, just far enough that the cursor's row clears
  * the keyboard.
+ *
+ * While a terminal has the keyboard, the terminal key bar floats on top of
+ * it (`TerminalKeyBar`), and the cursor's row clears the bar as well.
  *
  * The chat view's composer is lifted the same way: an element
  * inside `[data-keyboard-lift]` with focus lifts the shell until that
@@ -87,9 +91,12 @@ export function KeyboardLift() {
     };
   }, [keyboardUp, target, bottom]);
 
+  const term = keyboardUp && target === "terminal" && paneId ? terminalFor(paneId) : null;
+  // The bottom the cursor's row has to clear: the keyboard's top, less the key bar.
+  const clearBottom = bottom - KEY_BAR_RESERVE_PX;
+
   useEffect(() => {
     const root = document.documentElement;
-    const term = keyboardUp && target === "terminal" && paneId ? terminalFor(paneId) : undefined;
     if (!term) return;
     let shift = 0;
     const place = () => {
@@ -101,7 +108,7 @@ export function KeyboardLift() {
       const row = Math.min(term.rows - 1, Math.max(0, buf.cursorY + buf.baseY - buf.viewportY));
       // Where the row's bottom is with no lift at all.
       const rowBottom = rect.top + shift + (row + 1) * rowHeight;
-      const next = Math.max(0, Math.ceil(rowBottom - bottom));
+      const next = Math.max(0, Math.ceil(rowBottom - clearBottom));
       if (next === shift) return;
       shift = next;
       if (shift > 0) root.style.setProperty(SHIFT_VAR, `${shift}px`);
@@ -113,7 +120,7 @@ export function KeyboardLift() {
       for (const sub of subs) sub.dispose();
       root.style.removeProperty(SHIFT_VAR);
     };
-  }, [keyboardUp, target, paneId, bottom]);
+  }, [term, clearBottom]);
 
-  return null;
+  return term ? <TerminalKeyBar term={term} bottom={bottom} /> : null;
 }

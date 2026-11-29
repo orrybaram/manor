@@ -50,7 +50,7 @@ const SCRIPT_RUNNERS = {
 type PackageManager = keyof typeof SCRIPT_RUNNERS;
 
 /** Each package manager's lockfiles, in the order they're looked for. */
-const LOCKFILES: ReadonlyArray<[PackageManager, string]> = [
+export const LOCKFILES: ReadonlyArray<[PackageManager, string]> = [
   ["bun", "bun.lock"],
   ["bun", "bun.lockb"],
   ["pnpm", "pnpm-lock.yaml"],
@@ -63,7 +63,7 @@ const LOCKFILES: ReadonlyArray<[PackageManager, string]> = [
  * `packageManager` field names (`"bun@1.2.0"` → bun), else the one whose
  * lockfile is present, else npm.
  */
-async function detectPackageManager(
+export async function detectPackageManager(
   facts: MachineFacts,
   projectPath: string,
   packageJson: { packageManager?: unknown },

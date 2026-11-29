@@ -154,6 +154,13 @@ project added from it skips the project setup wizard. The web app keeps the plai
 "Add a project" card.
 _Avoid_: onboarding (the older card, still the web app's), setup wizard (that is a project's), checklist
 
+**Setup agent**:
+The agent **Welcome**'s "Finish with <agent>" starts in the new project's main workspace,
+briefed with what Manor found in its checkout (names, never contents) and the only `manor`
+commands it may run. It writes the project's start script, run command and commands, tests
+them in a scratch workspace, and reports in four lists. The brief is a Settings › Prompts template.
+_Avoid_: onboarding agent, setup wizard (that is a project's), bootstrap
+
 **Set up on** / **Remove from host**:
 Adding a project's repo to a host (clone or adopt a checkout), and dropping a host's
 checkout without deleting files. A "move" is both.

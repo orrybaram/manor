@@ -30,6 +30,7 @@ import { ManorLogo } from "./components/ui/ManorLogo";
 import { CloseAgentPaneDialog } from "./components/CloseAgentPaneDialog";
 import { UnsavedEditsDialog } from "./components/unsaved-edits/UnsavedEditsDialog";
 import { useOpenFileStore, unsavedFilesIn } from "./store/open-file-store";
+import { launchAgentInWorkspace } from "./lib/agent-prompt-launch";
 import { allPaneIds } from "./lib/layout/pane-tree";
 import { ToastContainer } from "./components/ui/Toast/Toast";
 import { UnlockToast } from "./components/achievements/UnlockToast";
@@ -383,8 +384,20 @@ function App() {
       const all = useProjectStore.getState().projects;
       const index = all.findIndex((p) => p.id === outcome.projectId);
       if (index < 0) return;
+      const project = all[index];
       selectProject(index);
-      if (all[index].workspaces[0]) selectWorkspace(all[index].id, 0);
+      const mainIndex = Math.max(0, project.workspaces.findIndex((w) => w.isMain));
+      const main = project.workspaces[mainIndex];
+      if (!main) return;
+      selectWorkspace(project.id, mainIndex);
+      // "Finish with <agent>": the Setup agent, in the main workspace, with its brief.
+      if (outcome.setupPrompt) {
+        launchAgentInWorkspace(main.path, {
+          prompt: outcome.setupPrompt,
+          agentCommand: project.agentCommand ?? outcome.agentCommand ?? undefined,
+          hostId: project.hostId,
+        });
+      }
     },
     [selectProject, selectWorkspace],
   );

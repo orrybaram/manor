@@ -246,6 +246,14 @@ async function probeRepos(deps: SetupFactsDeps, timeoutMs: number): Promise<{
   return { candidates: candidates.slice(0, MAX_REPO_CANDIDATES) };
 }
 
+/** Just the `gh` fact, under the same deadline: what the setup agent's brief needs. */
+export function detectGh(
+  shell: ShellBackend,
+  timeoutMs: number = PROBE_DEADLINE_MS,
+): Promise<ProbeResult<GhFact>> {
+  return settle(() => probeGh(shell, Math.max(1, Math.floor(timeoutMs / 3))), timeoutMs);
+}
+
 /** Detect every **Setup fact** at once; see the file comment. */
 export async function detectSetupFacts(deps: SetupFactsDeps): Promise<SetupFacts> {
   const timeoutMs = deps.timeoutMs ?? PROBE_DEADLINE_MS;

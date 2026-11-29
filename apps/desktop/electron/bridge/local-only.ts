@@ -60,6 +60,7 @@ export const LOCAL_ONLY_METHODS = [
   "hostProfiles.restartPods",
   "projects.openInNewHost",
   "firstRun.facts",
+  "firstRun.setupBrief",
 ] as const;
 
 export type LocalOnlyMethod = (typeof LOCAL_ONLY_METHODS)[number];

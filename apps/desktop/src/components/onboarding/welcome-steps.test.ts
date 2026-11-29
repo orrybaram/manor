@@ -4,9 +4,11 @@ import {
   WELCOME_STEPS,
   agentForCommand,
   chosenAgent,
+  finishMode,
   leavesThemeUnchosen,
   lastCommitLabel,
   railState,
+  setupAgentJobs,
   skippedInOrder,
   tildePath,
   welcomeReducer,
@@ -181,5 +183,33 @@ describe("chosenAgent", () => {
   it("an only CLI is preselected; two with nothing stored aren't", () => {
     expect(chosenAgent([claude], null, null)).toBe("claude");
     expect(chosenAgent([claude, codex], null, null)).toBeNull();
+  });
+});
+
+describe("finishMode", () => {
+  it("hands off only with a project and a picked agent", () => {
+    expect(finishMode("p1", "claude")).toBe("hand-off");
+    expect(finishMode("p1", null)).toBe("open");
+    expect(finishMode(null, "claude")).toBe("done");
+    expect(finishMode(null, null)).toBe("done");
+  });
+});
+
+describe("setupAgentJobs", () => {
+  const gh = { status: "ok" as const, installed: true as const, path: "/gh", version: null };
+  const ids = (jobs: ReturnType<typeof setupAgentJobs>) => jobs.map((j) => j.id);
+
+  it("always sets up the scripts; GitHub only while gh is signed out or missing", () => {
+    expect(ids(setupAgentJobs({ ...gh, signedIn: true }, false))).toEqual(["scripts"]);
+    expect(ids(setupAgentJobs({ ...gh, signedIn: false }, false))).toEqual(["scripts", "github"]);
+    expect(setupAgentJobs({ status: "ok", installed: false }, false)[1]?.detail).toBe(
+      "gh isn't installed",
+    );
+  });
+
+  it("drops GitHub once signed in on the GitHub step, or when gh couldn't be checked", () => {
+    expect(ids(setupAgentJobs({ ...gh, signedIn: false }, true))).toEqual(["scripts"]);
+    expect(ids(setupAgentJobs({ status: "unknown", reason: "x" }, false))).toEqual(["scripts"]);
+    expect(ids(setupAgentJobs(null, false))).toEqual(["scripts"]);
   });
 });

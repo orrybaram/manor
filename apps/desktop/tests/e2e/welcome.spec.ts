@@ -12,10 +12,18 @@ import { expect, test } from "./fixtures";
  * the project with the picked agent and no setup wizard.
  */
 
-function plantCli(dir: string, name: string): void {
+/**
+ * A stub agent CLI: `--version` answers 9.9.9; any other run writes its
+ * arguments to `record`, so a test can read the prompt it was started with.
+ */
+function plantCli(dir: string, name: string, record?: string): void {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, name);
-  fs.writeFileSync(file, "#!/bin/sh\necho 9.9.9\n");
+  const log = record ? `printf '%s' "$*" > '${record}'\n` : "";
+  fs.writeFileSync(
+    file,
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 9.9.9; exit 0; fi\n${log}`,
+  );
   fs.chmodSync(file, 0o755);
 }
 
@@ -66,14 +74,16 @@ async function both(window: Page, target: Locator, testInfo: TestInfo, name: str
  * A `$SHELL` that is not a login shell. Setup facts look CLIs up with
  * `$SHELL -lc`, and a real login shell's `path_helper` puts
  * `/usr/local/bin` back on PATH, so an agent CLI installed on the machine
- * running the tests would show up beside the ones a test plants.
+ * running the tests would show up beside the ones a test plants. It puts
+ * the temp home's `~/.local/bin` on PATH, as an installer's rc line would,
+ * so a pane can run the stub agent a test plants there.
  */
 test.use({
   appLaunch: async ({ tempHome }, use) => {
     const shell = path.join(tempHome, ".e2e-shell");
     fs.writeFileSync(
       shell,
-      '#!/bin/sh\nif [ "$1" = "-lc" ]; then shift; exec /bin/sh -c "$1"; fi\nexec /bin/sh "$@"\n',
+      `#!/bin/sh\nexport PATH="${path.join(tempHome, ".local", "bin")}:$PATH"\nif [ "$1" = "-lc" ]; then shift; exec /bin/sh -c "$1"; fi\nexec /bin/sh "$@"\n`,
     );
     fs.chmodSync(shell, 0o755);
     await use({ env: { SHELL: shell } });
@@ -85,7 +95,8 @@ test("Welcome fills its steps from Setup facts and adds a repo without the wizar
   tempHome,
 }, testInfo) => {
   test.setTimeout(120_000);
-  plantCli(path.join(tempHome, ".local", "bin"), "claude");
+  const argv = path.join(tempHome, "claude-argv.txt");
+  plantCli(path.join(tempHome, ".local", "bin"), "claude", argv);
   ghosttyConfig(tempHome, "Synthwave Everything");
   seedRepo(tempHome, "alpha", 2);
   seedRepo(tempHome, "beta", 30);
@@ -124,7 +135,7 @@ test("Welcome fills its steps from Setup facts and adds a repo without the wizar
   await both(window, welcome, testInfo, "welcome-project");
   await window.getByTestId("welcome-add-project").click();
 
-  // 5. Finish: Done and Skipped, and no setup wizard.
+  // 5. Finish: Done, Skipped and what Claude will do, and no setup wizard.
   await expect(window.getByTestId("welcome-done-list")).toContainText("Project alpha added", {
     timeout: 15_000,
   });
@@ -132,6 +143,11 @@ test("Welcome fills its steps from Setup facts and adds a repo without the wizar
     "Synthwave Everything (from Ghostty)",
   );
   await expect(window.getByTestId("welcome-skipped-list")).toContainText("GitHub");
+  await expect(window.getByRole("heading", { name: "Hand the rest to Claude?" })).toBeVisible();
+  await expect(window.getByTestId("welcome-agent-will-list")).toContainText(
+    "Set up the project's scripts",
+  );
+  await expect(window.getByTestId("welcome-finish")).toHaveText("Open the project without it");
   await expect(window.getByTestId("project-setup-wizard")).toHaveCount(0);
   await both(window, welcome, testInfo, "welcome-finish");
 
@@ -142,9 +158,19 @@ test("Welcome fills its steps from Setup facts and adds a repo without the wizar
   expect(alpha?.agentCommand).toBe("claude");
   expect(alpha?.setupComplete).toBe(true);
 
-  await window.getByTestId("welcome-finish").click();
-  await expect(welcome).not.toBeVisible({ timeout: 5_000 });
+  // Finish with Claude: Claude starts in alpha's main workspace with its brief.
+  const finishWithAgent = window.getByTestId("welcome-finish-with-agent");
+  await expect(finishWithAgent).toHaveText("Finish with Claude");
+  await finishWithAgent.click();
+  await expect(welcome).not.toBeVisible({ timeout: 15_000 });
   await expect(window.getByTestId("project-setup-wizard")).toHaveCount(0);
+  await expect
+    .poll(() => (fs.existsSync(argv) ? fs.readFileSync(argv, "utf-8") : ""), { timeout: 30_000 })
+    .toContain(`${path.join(tempHome, ".manor", "bin", "manor")} <command> --project-id ${alpha?.id}`);
+  const prompt = fs.readFileSync(argv, "utf-8");
+  expect(prompt).toContain(path.join(tempHome, "Code", "alpha"));
+  expect(prompt).not.toContain("~");
+  await window.screenshot({ path: shot(testInfo, "welcome-setup-agent") });
 });
 
 test("Welcome with no agent CLI offers installs and Check again", async ({ window }, testInfo) => {

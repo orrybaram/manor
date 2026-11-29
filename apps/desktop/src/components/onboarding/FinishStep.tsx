@@ -6,6 +6,7 @@ import {
   WELCOME_STEPS,
   agentForCommand,
   tildePath,
+  type SetupAgentJob,
   type WelcomeStepId,
 } from "./welcome-steps";
 import { RowIcon } from "./welcome-parts";
@@ -19,6 +20,8 @@ type FinishStepProps = {
   project: { name: string; path: string } | null;
   /** The Ghostty config's theme, for "Match Ghostty"'s name. */
   ghosttyTheme: string | null;
+  /** What the setup agent will do, or null when Finish hands nothing off. */
+  handOff: { agentName: string; jobs: SetupAgentJob[] } | null;
 };
 
 /** The theme on screen, by its display name. */
@@ -37,10 +40,16 @@ function useThemeLabel(ghosttyTheme: string | null): string {
   return names[selected] ?? selected;
 }
 
-function Row(props: { tone: "done" | "todo"; title: string; detail?: string }) {
+function Row(props: { tone: "done" | "todo" | "will"; title: string; detail?: string }) {
   return (
     <div className={styles.summaryRow}>
-      {props.tone === "done" ? <RowIcon tone="done" /> : <span className={`${styles.icon} ${styles.iconTodo}`}>–</span>}
+      {props.tone === "done" ? (
+        <RowIcon tone="done" />
+      ) : props.tone === "will" ? (
+        <RowIcon tone="todo" />
+      ) : (
+        <span className={`${styles.icon} ${styles.iconTodo}`}>–</span>
+      )}
       <div>
         <span className={styles.summaryTitle}>{props.title}</span>
         {props.detail && <span className={styles.summaryDetail}>{props.detail}</span>}
@@ -49,9 +58,9 @@ function Row(props: { tone: "done" | "todo"; title: string; detail?: string }) {
   );
 }
 
-/** Step 5: what's set up and what was skipped. */
+/** Step 5: what's set up, what was skipped, and what the setup agent will do. */
 export function FinishStep(props: FinishStepProps) {
-  const { done, skipped, agentCommand, project, ghosttyTheme } = props;
+  const { done, skipped, agentCommand, project, ghosttyTheme, handOff } = props;
   const themeLabel = useThemeLabel(ghosttyTheme);
   const agent = agentForCommand(agentCommand);
 
@@ -95,7 +104,17 @@ export function FinishStep(props: FinishStepProps) {
           </div>
         </>
       )}
-      {doneRows.length === 0 && skippedRows.length === 0 && (
+      {handOff && (
+        <>
+          <span className={styles.label}>{handOff.agentName} will</span>
+          <div className={styles.summary} data-testid="welcome-agent-will-list">
+            {handOff.jobs.map((job) => (
+              <Row key={job.id} tone="will" title={job.title} detail={job.detail} />
+            ))}
+          </div>
+        </>
+      )}
+      {!handOff && doneRows.length === 0 && skippedRows.length === 0 && (
         <span className={styles.muted}>Nothing set up yet. Click a step on the left to go back to it.</span>
       )}
     </>

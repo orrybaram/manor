@@ -4,6 +4,7 @@
  * rules are tested on their own.
  */
 
+import { ghState, needsGitHubJob } from "../../../electron/first-run/setup-brief";
 import type { SetupFacts } from "../../../electron/first-run/setup-facts";
 import type { AgentKind } from "../../../electron/terminal-host/types";
 
@@ -157,6 +158,8 @@ export function tildePath(p: string): string {
 export interface WelcomeAgent {
   kind: AgentKind;
   label: string;
+  /** The agent's own name in a sentence: "Hand the rest to Claude?". */
+  name: string;
   /** The project's agent command when picked: the connector's default. */
   command: string;
   /** How to install it, for the none-found case; absent to leave it out. */
@@ -168,12 +171,19 @@ export const WELCOME_AGENTS: readonly WelcomeAgent[] = [
   {
     kind: "claude",
     label: "Claude Code",
+    name: "Claude",
     command: "claude",
     install: "curl -fsSL https://claude.ai/install.sh | bash",
   },
-  { kind: "codex", label: "Codex", command: "codex --yolo", install: "npm install -g @openai/codex" },
-  { kind: "opencode", label: "OpenCode", command: "opencode" },
-  { kind: "pi", label: "Pi", command: "pi" },
+  {
+    kind: "codex",
+    label: "Codex",
+    name: "Codex",
+    command: "codex --yolo",
+    install: "npm install -g @openai/codex",
+  },
+  { kind: "opencode", label: "OpenCode", name: "OpenCode", command: "opencode" },
+  { kind: "pi", label: "Pi", name: "Pi", command: "pi" },
 ];
 
 /** Each agent CLI's probe, read for the Your agent step: null facts are still loading. */
@@ -206,3 +216,48 @@ export const SKIPPED_MEANS: Record<Exclude<WelcomeStepId, "finish">, string> = {
   theme: "Manor keeps its current theme.",
   project: "You can add one on the next screen.",
 };
+
+/**
+ * What Finish offers: hand the project to the setup agent, open it as it is,
+ * or (no project) just leave. The hand-off needs both a project and an
+ * agent the user picked.
+ */
+export function finishMode(
+  projectId: string | null,
+  agentCommand: string | null,
+): "hand-off" | "open" | "done" {
+  if (!projectId) return "done";
+  return agentCommand ? "hand-off" : "open";
+}
+
+/** One line of Finish's "<agent> will" list. */
+export interface SetupAgentJob {
+  id: "scripts" | "github";
+  title: string;
+  detail: string;
+}
+
+/**
+ * What the setup agent will do, as Finish lists it: the project's scripts
+ * always; GitHub sign-in only when gh is signed out or missing (the same
+ * rule as the brief's Job B) and wasn't signed in on the GitHub step.
+ */
+export function setupAgentJobs(gh: SetupFacts["gh"] | null, signedIn: boolean): SetupAgentJob[] {
+  const jobs: SetupAgentJob[] = [
+    {
+      id: "scripts",
+      title: "Set up the project's scripts",
+      detail:
+        "Worktree setup (copy .env files, install dependencies), run command and commands. Tested in a scratch workspace.",
+    },
+  ];
+  const state = gh ? ghState(gh) : "unknown";
+  if (!signedIn && needsGitHubJob(state)) {
+    jobs.push({
+      id: "github",
+      title: "Help you sign in to GitHub",
+      detail: state === "not-installed" ? "gh isn't installed" : "gh is signed out",
+    });
+  }
+  return jobs;
+}

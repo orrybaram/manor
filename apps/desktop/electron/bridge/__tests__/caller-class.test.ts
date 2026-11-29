@@ -475,6 +475,8 @@ describe("the bridge's LOCAL_ONLY", () => {
         "projects.openInNewHost",
         // Reads this machine's home: its CLIs, Ghostty config and repos.
         "firstRun.facts",
+        // Reads a project's checkout and gh's sign-in on this machine.
+        "firstRun.setupBrief",
       ].sort(),
     );
   });

@@ -21,8 +21,10 @@ import {
   agentForCommand,
   agentsFound,
   chosenAgent,
+  finishMode,
   leavesThemeUnchosen,
   railState,
+  setupAgentJobs,
   skippedInOrder,
   welcomeReducer,
   type WelcomeAction,
@@ -37,6 +39,12 @@ export interface WelcomeOutcome {
   /** The picked agent's command, or null if Your agent was skipped. */
   agentCommand: string | null;
   skipped: WelcomeStepId[];
+  /**
+   * "Finish with <agent>": the **Setup agent**'s brief, to start
+   * `agentCommand` with in the project's main workspace. Null for "Open the
+   * project without it", or when there was nothing to hand off.
+   */
+  setupPrompt: string | null;
 }
 
 export interface WelcomeProps {
@@ -49,9 +57,8 @@ export interface WelcomeProps {
   /** "Clone from a repo": `AddProjectDialog` on its clone tab. */
   onClone: (agentCommand: string | null) => void;
   /**
-   * Finish's primary button. Today it opens the project (or, with none,
-   * leaves Welcome); the hand-off to a setup agent ("Finish with <agent>")
-   * comes in here, from the outcome.
+   * Finish's buttons: hand the project to the setup agent (the outcome
+   * carries its brief), open it without one, or, with no project, leave.
    */
   onFinish: (outcome: WelcomeOutcome) => void;
 }
@@ -84,6 +91,7 @@ export function Welcome(props: WelcomeProps) {
   const [ghSignedIn, setGhSignedIn] = useState(false);
   const [repoPicked, setRepoPicked] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [handingOff, setHandingOff] = useState(false);
   const [now] = useState(() => Date.now());
   const setPreference = usePreferencesStore((s) => s.set);
   const project = useProjectStore((s) =>
@@ -202,11 +210,33 @@ export function Welcome(props: WelcomeProps) {
   };
 
   const agentName = agentForCommand(chosen)?.label ?? "an agent";
+  const mode = finishMode(project?.id ?? null, agentForProject);
+  const handOffName = agentForCommand(agentForProject)?.name ?? agentForProject ?? "your agent";
+
+  const finish = (setupPrompt: string | null) =>
+    onFinish({
+      projectId: project?.id ?? null,
+      agentCommand: agentForProject,
+      skipped: skippedInOrder(progress),
+      setupPrompt,
+    });
+
+  const handOff = async () => {
+    if (!project) return;
+    setHandingOff(true);
+    try {
+      finish(await window.electronAPI.firstRun.setupBrief(project.id));
+    } catch (err) {
+      toast.error(`Couldn't brief ${handOffName}`, { id: "welcome-setup-brief", error: err });
+      setHandingOff(false);
+    }
+  };
 
   // The open step's header and primary button.
   let heading: string;
   let context: string;
   let primary: { label: string; onClick: () => void; disabled?: boolean; testId?: string };
+  let secondary: { label: string; onClick: () => void; testId: string } | null = null;
   const next = () => go({ type: "continue" });
   switch (stepId) {
     case "agent": {
@@ -261,6 +291,22 @@ export function Welcome(props: WelcomeProps) {
           };
       break;
     case "finish":
+      if (mode === "hand-off" && project) {
+        heading = `Hand the rest to ${handOffName}?`;
+        context = `${handOffName} starts in ${project.name}'s main workspace with a short brief, does the work and reports back. Nothing else in your home folder is read.`;
+        primary = {
+          label: handingOff ? "Starting…" : `Finish with ${handOffName}`,
+          disabled: handingOff,
+          testId: "welcome-finish-with-agent",
+          onClick: () => void handOff(),
+        };
+        secondary = {
+          label: "Open the project without it",
+          testId: "welcome-finish",
+          onClick: () => finish(null),
+        };
+        break;
+      }
       heading = project ? "You're set up" : "That's everything";
       context = project
         ? `${project.name} is ready. You can change any of this later in Settings.`
@@ -268,12 +314,7 @@ export function Welcome(props: WelcomeProps) {
       primary = {
         label: project ? "Open the project" : "Done",
         testId: "welcome-finish",
-        onClick: () =>
-          onFinish({
-            projectId: project?.id ?? null,
-            agentCommand: agentForProject,
-            skipped: skippedInOrder(progress),
-          }),
+        onClick: () => finish(null),
       };
       break;
   }
@@ -306,6 +347,11 @@ export function Welcome(props: WelcomeProps) {
             agentCommand={chosen}
             project={project}
             ghosttyTheme={ghosttyTheme}
+            handOff={
+              mode === "hand-off"
+                ? { agentName: handOffName, jobs: setupAgentJobs(gh, signedIn) }
+                : null
+            }
           />
         );
     }
@@ -374,6 +420,11 @@ export function Welcome(props: WelcomeProps) {
           {progress.current > 0 && (
             <Button onClick={() => go({ type: "back" })} data-testid="welcome-back">
               Back
+            </Button>
+          )}
+          {secondary && (
+            <Button onClick={secondary.onClick} disabled={handingOff} data-testid={secondary.testId}>
+              {secondary.label}
             </Button>
           )}
           <Button

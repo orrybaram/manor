@@ -1117,8 +1117,7 @@ describe("agent-hook.js — Gemini CLI and Copilot CLI events", () => {
         session_id: "g-1",
         transcript_path: "/h/.gemini/tmp/x/chats/session-1.jsonl",
       },
-      // The pane was started for claude; the hook says it is gemini's.
-      { MANOR_AGENT_KIND: "claude", MANOR_HOOK_KIND: "gemini", MANOR_HOOK_EVENT: "Stop" },
+      { MANOR_AGENT_KIND: "gemini", MANOR_HOOK_KIND: "gemini", MANOR_HOOK_EVENT: "Stop" },
     );
     expect(params.get("kind")).toBe("gemini");
     expect(params.get("eventType")).toBe("Stop");
@@ -1152,5 +1151,28 @@ describe("agent-hook.js — Gemini CLI and Copilot CLI events", () => {
       { MANOR_HOOK_KIND: "gemini", MANOR_HOOK_EVENT: "SessionStart" },
     );
     expect(params.get("eventType")).toBe("SessionStart");
+  });
+});
+
+describe("agent-hook.js — a `claude -p` nested in another agent's pane", () => {
+  it("is dropped by Claude Code's sdk entrypoint, whatever the pane's kind", async () => {
+    const tmpDir = path.join(os.tmpdir(), `manor-hook-js-test-${crypto.randomUUID()}`);
+    fs.mkdirSync(path.join(tmpDir, ".manor"), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, ".manor", "hook-port"), "54321");
+    try {
+      const { fn, calls } = makeFetch();
+      await agentHook.main({
+        argv: ["node", "agent-hook.js"],
+        stdin: makeStdin(JSON.stringify({ hook_event_name: "SessionStart", session_id: "c-1" })),
+        env: { MANOR_PANE_ID: "pane-1", MANOR_AGENT_KIND: "gemini", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" },
+        homeDir: tmpDir,
+        fetch: fn,
+        stderr: makeStderr(),
+        stdout: makeStdout(),
+      });
+      expect(calls).toHaveLength(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -18,6 +18,9 @@ import type {
   AgentStatus,
   OutputHint,
   PaneFacts,
+  ProgramBlockedKind,
+  ProgramState,
+  ProgramStatusRecord,
 } from "../terminal-host/types";
 
 export type { AgentKind, AgentStatus };
@@ -57,6 +60,12 @@ export type StatusSignal =
   | { type: "hook"; event: AgentHookEvent }
   | { type: "paneFacts"; facts: PaneFacts }
   /**
+   * The pane's Program status records (OSC 7501), whole. Also read from a
+   * `paneFacts` signal whose records changed. Outranks the Pane facts
+   * heuristics (title, output hint); hooks outrank it.
+   */
+  | { type: "programStatus"; records: readonly ProgramStatusRecord[] }
+  /**
    * The pane wrote output (throttled by the driver). Says nothing about what
    * the agent is doing, only that something in the pane is still drawing — an
    * agent mid-reply redraws its spinner while no hook fires.
@@ -67,6 +76,12 @@ export type StatusSignal =
   | { type: "user"; action: UserAction };
 
 // ── Per-pane state ──
+
+/** What the reconciler keeps of a pane's Program status: its worst record. */
+export interface ProgramSummary {
+  readonly state: ProgramState;
+  readonly kind: ProgramBlockedKind | null;
+}
 
 /**
  * Where the root session's turn is (the old hook relay's `SessionPhase`, plus
@@ -134,6 +149,12 @@ export interface PaneAgentState {
   readonly lastUnattributedHookAt: number | null;
   /** The last Pane facts received, or null. */
   readonly lastFacts: PaneFacts | null;
+  /**
+   * The pane's worst Program status record's state (and `kind`, for
+   * `blocked`), or null when it has none. While set, the Pane facts
+   * heuristics (title, output hint) decide nothing.
+   */
+  readonly programState: ProgramSummary | null;
   /** The Agent kind currently tracked on the pane, or null. */
   readonly kind: AgentKind | null;
   /** The pane's current Agent status. */

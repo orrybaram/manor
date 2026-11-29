@@ -58,6 +58,18 @@
  *  F3  Otherwise facts decide every status: foreground kind, then title rules
  *      for the matching Agent kind only, then the output hint.
  *
+ *  F4  A Program status on the pane (see P1) outranks the title and output
+ *      hint rules of F3: they are skipped while it has one.
+ *
+ * Program status (`reconcileProgramStatus`; also run by a `paneFacts` signal
+ * whose records changed)
+ *  P1  The pane's worst OSC 7501 record (blocked > error > working > done >
+ *      idle) is recorded. Hook-driven panes and panes with no agent tracked
+ *      take nothing else from it (hooks win; a plain pane's Program status is
+ *      not an Agent status). Otherwise: blocked → requires_input, working →
+ *      working, error → error, idle → idle, done → responded (only from a
+ *      turn in progress). No records: status unchanged.
+ *
  * Ticks (`reconcileTick`) — the old `sweepStaleSessions` branches
  *  T1  Held Stop drain: pending Stop and root quiet > STALE_STOP_MS,
  *      or > STALE_SUBAGENT_MS when every active subagent has an `agent:` key
@@ -92,11 +104,14 @@ import type {
   Effect,
   PaneAgentState,
   PaneFacts,
+  ProgramSummary,
   ReconcileContext,
   ReconcileResult,
   StatusSignal,
   UserAction,
 } from "./types";
+import type { ProgramStatusRecord } from "../terminal-host/types";
+import { worstProgramRecord } from "../../src/lib/program-status";
 
 // ── Thresholds (same values as `hook-relay.ts` and `agent-detector.ts`) ──
 
@@ -200,6 +215,7 @@ export function initialPaneState(paneId: string): PaneAgentState {
     pendingStopAt: null,
     lastUnattributedHookAt: null,
     lastFacts: null,
+    programState: null,
     kind: null,
     status: "idle",
     statusReason: "no agent",
@@ -398,6 +414,8 @@ export function reconcile(
       return reconcileHook(state, signal.event, ctx);
     case "paneFacts":
       return reconcileFacts(state, signal.facts, ctx);
+    case "programStatus":
+      return reconcileProgramStatus(state, signal.records, ctx);
     case "output":
       return reconcileOutput(state, ctx);
     case "tick":
@@ -835,9 +853,30 @@ function agentProcessGone(facts: PaneFacts, turnInProgress: boolean): boolean {
   return !turnInProgress;
 }
 
+/**
+ * Pane facts (F1–F4), then their Program status records (P1) when those
+ * changed, as one result.
+ */
 function reconcileFacts(
   state: PaneAgentState,
   facts: PaneFacts,
+  ctx: ReconcileContext,
+): ReconcileResult {
+  const records = facts.programStatus ?? [];
+  const summary = programSummary(records);
+  const fromFacts = reconcileFactsRules(state, facts, summary, ctx);
+  if (sameSummary(summary, state.programState)) return fromFacts;
+  const fromProgram = reconcileProgramStatus(fromFacts.state, records, ctx);
+  const effects = [...fromFacts.effects, ...fromProgram.effects].filter(
+    (effect) => effect.kind !== "PublishPaneStatus",
+  );
+  return result(state, fromProgram.state, `${fromFacts.reason}; ${fromProgram.reason}`, effects);
+}
+
+function reconcileFactsRules(
+  state: PaneAgentState,
+  facts: PaneFacts,
+  program: ProgramSummary | null,
   ctx: ReconcileContext,
 ): ReconcileResult {
   const prevFacts = state.lastFacts;
@@ -900,6 +939,11 @@ function reconcileFacts(
     return result(state, next, `pane facts debounced: hook ${sinceHook}ms ago`);
   }
 
+  // F4 — the program's own word outranks the heuristics below.
+  if (program) {
+    return result(state, next, "pane facts heuristics skipped: program status reported");
+  }
+
   // Title rules, for the tracked Agent kind only, when the title changed.
   const titleRule = TITLE_RULES[next.kind];
   if (titleRule && facts.title && facts.title !== prevFacts?.title) {
@@ -928,6 +972,57 @@ function reconcileFacts(
   }
 
   return result(state, next, reason);
+}
+
+// ── Program status ──
+
+/** The worst record's state and kind, or null for none. */
+function programSummary(records: readonly ProgramStatusRecord[]): ProgramSummary | null {
+  const worst = worstProgramRecord(records);
+  if (!worst) return null;
+  return { state: worst.state, kind: worst.state === "blocked" ? (worst.kind ?? null) : null };
+}
+
+function sameSummary(a: ProgramSummary | null, b: ProgramSummary | null): boolean {
+  return a === b || (a !== null && b !== null && a.state === b.state && a.kind === b.kind);
+}
+
+/** P1 — the program's own report about itself. */
+function reconcileProgramStatus(
+  state: PaneAgentState,
+  records: readonly ProgramStatusRecord[],
+  ctx: ReconcileContext,
+): ReconcileResult {
+  const summary = programSummary(records);
+  const recorded: PaneAgentState = { ...state, programState: summary };
+  if (state.hookDriven) {
+    return result(state, recorded, "program status ignored: pane is hook-driven");
+  }
+  if (!state.kind) {
+    return result(state, recorded, "program status ignored: no agent tracked");
+  }
+  if (!summary) return result(state, recorded, "program status cleared");
+  const sinceHook =
+    state.lastUnattributedHookAt === null ? Infinity : ctx.nowMs - state.lastUnattributedHookAt;
+  if (sinceHook < HOOK_DEBOUNCE_MS) {
+    return result(state, recorded, `program status debounced: hook ${sinceHook}ms ago`);
+  }
+  const reason = `program status: ${summary.state}${summary.kind ? ` (${summary.kind})` : ""}`;
+  switch (summary.state) {
+    case "blocked":
+      return result(state, withStatus(recorded, "requires_input", reason), reason);
+    case "working":
+      return result(state, withStatus(recorded, "working", reason), reason);
+    case "error":
+      return result(state, withStatus(recorded, "error", reason), reason);
+    case "idle":
+      return result(state, withStatus(recorded, "idle", reason), reason);
+    case "done":
+      // Like a title done marker: only a turn in progress can finish.
+      return isActiveStatus(recorded.status)
+        ? result(state, withStatus(recorded, "responded", reason), reason)
+        : result(state, recorded, `${reason}: no turn in progress`);
+  }
 }
 
 // ── Output ──

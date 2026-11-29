@@ -16,6 +16,8 @@ import type {
   StreamCommand,
 } from "./types";
 import { isDaemonStale } from "./types";
+import type { ResumeOffer } from "./program-resume/store";
+import type { ResumeAction } from "./program-resume/link";
 import type { HostTransport } from "./transport";
 import { LocalTransport } from "./transport-local";
 import { execReplyTimeoutMs } from "./exec-runner";
@@ -628,6 +630,19 @@ export class TerminalHostClient {
   async getPaneFacts(sessionId: string): Promise<PaneFacts | null> {
     await this.ensureConnected();
     return (await this.rpc.call({ type: "getPaneFacts", sessionId })).facts;
+  }
+
+  /**
+   * A restored pane's Program resume offer: read, run or dismiss it. Null for
+   * none — and from a daemon that predates `resume`, which answers an error.
+   */
+  async resume(sessionId: string, action: ResumeAction): Promise<ResumeOffer | null> {
+    await this.ensureConnected();
+    try {
+      return (await this.rpc.call({ type: "resume", sessionId, action })).offer;
+    } catch {
+      return null;
+    }
   }
 
   /** List all sessions */

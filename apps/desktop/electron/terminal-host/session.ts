@@ -27,6 +27,7 @@ import { ShellManager } from "../shell";
 import { manorBinDir } from "../paths";
 import { ScrollbackWriter } from "./scrollback";
 import { AGENT_NAMES, PaneFactsExtractor } from "./pane-facts";
+import { RESUME_TOKEN_ENV } from "./program-resume/link";
 import {
   choosePtyHelper,
   nodeHelperPath,
@@ -105,6 +106,8 @@ export function buildShellEnv(
     if (value === undefined) continue;
     if (key === "NODE_ENV") continue;
     if (key.startsWith("ELECTRON_")) continue;
+    // A pane's resume token is its own, never one Manor was started with.
+    if (key === RESUME_TOKEN_ENV) continue;
     env[key] = value;
   }
   const merged = { ...env, ...overrides };
@@ -353,6 +356,25 @@ export class Session {
 
   get alive(): boolean {
     return this._alive;
+  }
+
+  /**
+   * Handle an OSC sequence on this pane's parser, beside OSC 7: how the host
+   * hears a pane's Program resume reports (`program-resume/link.ts`).
+   */
+  registerOscHandler(ident: number, handler: (payload: string) => boolean): void {
+    this.headless.parser.registerOscHandler(ident, handler);
+  }
+
+  /** The pane's first process (its shell), once it has spawned. */
+  get shellPid(): number | null {
+    return this.pid;
+  }
+
+  /** Whether the shell runs (or, before it spawns, will run) Manor's rc. */
+  get runsManorRc(): boolean {
+    const shell = defaultShell();
+    return marksPrompt(shell, spawnArgsFor(shell, this.pendingSpawnArgs));
   }
 
   /** The session's current Pane facts. */

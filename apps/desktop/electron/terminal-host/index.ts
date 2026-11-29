@@ -22,6 +22,7 @@ import {
   writeFile as fsWriteFile,
 } from "node:fs/promises";
 import { TerminalHost } from "./terminal-host";
+import { defaultResumeStore } from "./program-resume/link";
 import { TERMINAL_HOST_PROTOCOL } from "./types";
 import { PTY_SUBPROCESS_PROTOCOL } from "./pty-subprocess-ipc";
 import type {
@@ -231,6 +232,9 @@ async function handleControlMessage(
       // Null for an unknown session: main resyncs every pane it knows of
       // after a reconnect, and a missing one simply has no facts.
       return { type: "paneFacts", facts: host.getPaneFacts(request.sessionId) };
+
+    case "resume":
+      return { type: "resumeOffer", offer: host.resumeAction(request.sessionId, request.action) };
 
     case "disposeDead":
       host.disposeDeadSessions();
@@ -499,7 +503,7 @@ function startServer(role: DaemonRole): DaemonServer {
   setup(role);
   const d: Daemon = {
     role,
-    host: new TerminalHost(),
+    host: new TerminalHost(undefined, { programResume: defaultResumeStore(log) }),
     connections: new Map(),
     controlRelay: new ControlRelayStreams<net.Socket>({
       send: (socket, event) => {

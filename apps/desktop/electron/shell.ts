@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { shellBashrc, shellZdotdir } from "./paths";
+import {
+  bashResumeFunction,
+  zshResumeFunction,
+} from "./terminal-host/program-resume/shell-function";
 
 export class ShellManager {
   static zdotdirPath(): string {
@@ -56,7 +60,7 @@ __manor_osc7_precmd() {
 }
 [[ -z \${precmd_functions+x} ]] && precmd_functions=()
 precmd_functions+=(__manor_osc7_precmd)
-`,
+${zshResumeFunction()}`,
       ],
       [
         ".zlogin",
@@ -103,7 +107,7 @@ case ";\${PROMPT_COMMAND};" in
   *";__manor_osc7_prompt;"*) ;;
   *) PROMPT_COMMAND="\${PROMPT_COMMAND:+\${PROMPT_COMMAND};}__manor_osc7_prompt" ;;
 esac
-`,
+${bashResumeFunction()}`,
     );
     return file;
   }

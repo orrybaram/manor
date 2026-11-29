@@ -1,4 +1,6 @@
 import { PTY_SUBPROCESS_PROTOCOL } from "./pty-subprocess-ipc";
+import type { ResumeOffer } from "./program-resume/store";
+import type { ResumeAction } from "./program-resume/link";
 
 // ── Protocol types for Terminal Host daemon IPC ──
 
@@ -225,7 +227,13 @@ export type ControlRequest =
    * reconnect with nothing to replay. Answered with `paneFacts`; `facts` is
    * null when the daemon has no such session.
    */
-  | { type: "getPaneFacts"; sessionId: string };
+  | { type: "getPaneFacts"; sessionId: string }
+  /**
+   * A restored pane's Program resume offer (OSC 7577): read it, run it or
+   * dismiss it. Answered with `resumeOffer`. Additive: a daemon that predates
+   * it answers `error`, which the client reads as no offer.
+   */
+  | { type: "resume"; sessionId: string; action: ResumeAction };
 
 /**
  * A remote daemon's answer to `replayHooks`: journal entries
@@ -308,7 +316,9 @@ export type ControlResponse =
   /** See `HookReplay`. */
   | ({ type: "hookReplay" } & HookReplay)
   /** See `getPaneFacts`. */
-  | { type: "paneFacts"; facts: PaneFacts | null };
+  | { type: "paneFacts"; facts: PaneFacts | null }
+  /** See `resume`: the offer read or run; null for none, and after a dismiss. */
+  | { type: "resumeOffer"; offer: ResumeOffer | null };
 
 /**
  * A control message on the wire: the payload plus the id the client assigned
@@ -347,6 +357,7 @@ type ResponseMap = ExhaustiveResponseMap<{
   bootstrap: Reply<"bootstrapped">;
   replayHooks: Reply<"hookReplay">;
   getPaneFacts: Reply<"paneFacts">;
+  resume: Reply<"resumeOffer">;
 }>;
 
 /** The replies a request of type `T` can get: its own, or an `error`. */
@@ -382,6 +393,7 @@ export const REPLY_TYPES = {
   bootstrap: ["bootstrapped"],
   replayHooks: ["hookReplay"],
   getPaneFacts: ["paneFacts"],
+  resume: ["resumeOffer"],
 } as const satisfies {
   [K in ControlRequest["type"]]: readonly SuccessFor<K>["type"][];
 };

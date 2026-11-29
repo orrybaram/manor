@@ -9,13 +9,30 @@ import type net from "node:net";
 import { Session } from "./session";
 import { SESSIONS_DIR } from "./scrollback";
 import type { SessionInfo, TerminalSnapshot, PaneFacts } from "./types";
+import type { ResumeStore, ResumeOffer } from "./program-resume/store";
+import {
+  actOnResume,
+  linkSession,
+  resumeEnv,
+  type ResumeAction,
+} from "./program-resume/link";
+
+export interface TerminalHostOptions {
+  /**
+   * Where Program resume records live; none means panes get no
+   * `OSC7577_TOKEN` and reports are not heard (tests, harnesses).
+   */
+  programResume?: ResumeStore | null;
+}
 
 export class TerminalHost {
   private sessions = new Map<string, Session>();
   private sessionsDir: string;
+  private resume: ResumeStore | null;
 
-  constructor(sessionsDir: string = SESSIONS_DIR) {
+  constructor(sessionsDir: string = SESSIONS_DIR, opts: TerminalHostOptions = {}) {
     this.sessionsDir = sessionsDir;
+    this.resume = opts.programResume ?? null;
   }
 
   /**
@@ -50,9 +67,11 @@ export class TerminalHost {
       return existing.info;
     }
 
-    const session = new Session(sessionId, cwd, cols, rows, this.sessionsDir, envOverrides);
+    const resume = resumeEnv(this.resume, envOverrides);
+    const session = new Session(sessionId, cwd, cols, rows, this.sessionsDir, resume.env);
     session.prewarmed = prewarmed ?? false;
     this.sessions.set(sessionId, session);
+    if (this.resume && resume.token) linkSession(this.resume, sessionId, session, resume.token);
     session.spawn(shellArgs);
     return session.info;
   }
@@ -106,10 +125,21 @@ export class TerminalHost {
   /** Kill a session's PTY process and remove it so the ID can be reused */
   async kill(sessionId: string): Promise<void> {
     const session = this.sessions.get(sessionId);
+    // Closed on purpose: nothing of it is resumed again.
+    this.resume?.forget(sessionId);
     if (session) {
       this.sessions.delete(sessionId);
       await session.disposeAndWait();
     }
+  }
+
+  /**
+   * A restored pane's Program resume offer: what it is (`offer`), or run or
+   * dismiss it. Null when there is none, or none any more.
+   */
+  resumeAction(sessionId: string, action: ResumeAction): ResumeOffer | null {
+    if (!this.resume) return null;
+    return actOnResume(this.resume, sessionId, this.sessions.get(sessionId), action);
   }
 
   /** Get a snapshot for warm restore */
@@ -160,6 +190,8 @@ export class TerminalHost {
    * them.
    */
   disposeAll(): Promise<void> {
+    // Shutting down is not closing: every pane's records stay as they are.
+    this.resume?.freeze();
     const persisted: Promise<void>[] = [];
     for (const session of this.sessions.values()) {
       session.dispose();

@@ -47,6 +47,8 @@ export type ThemePickerProps = {
   autoFocusSearch?: boolean;
   /** Extra class on the wall, to size it for the host. */
   wallClassName?: string;
+  /** Told of each theme the user picks here, as they pick it. */
+  onPick?: (name: string) => void;
 };
 
 /**
@@ -59,6 +61,7 @@ export function ThemePicker({
   pinFirst,
   autoFocusSearch = true,
   wallClassName,
+  onPick,
 }: ThemePickerProps) {
   const [catalog, setCatalog] = useState<ThemeCatalog>(EMPTY);
   const [filter, setFilter] = useState<ThemeFilter>("all");
@@ -112,11 +115,12 @@ export function ThemePicker({
 
   const select = useCallback(
     async (name: string) => {
+      onPick?.(name);
       await setTheme(name);
       setPicked(name);
       await reload();
     },
-    [setTheme, reload],
+    [setTheme, reload, onPick],
   );
 
   const setSort = (next: ThemeSort) => {

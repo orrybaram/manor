@@ -130,6 +130,11 @@ export function Welcome(props: WelcomeProps) {
     if (selectedThemeName === "__ghostty__") void setTheme(applied.before);
   }, []);
 
+  /** A tile clicked on Theme is a choice, even Match Ghostty: nothing to take back. */
+  const keepPickedTheme = useCallback(() => {
+    ghosttyApplied.current = null;
+  }, []);
+
   // A second look keeps the first one's rows on screen until it answers, so
   // an install's terminal stays put.
   const [checking, setChecking] = useState(false);
@@ -326,7 +331,7 @@ export function Welcome(props: WelcomeProps) {
       case "github":
         return <GitHubStep gh={gh} signedIn={signedIn} onSignedIn={() => setGhSignedIn(true)} />;
       case "theme":
-        return <ThemeStep ghostty={facts?.ghostty ?? null} />;
+        return <ThemeStep ghostty={facts?.ghostty ?? null} onPick={keepPickedTheme} />;
       case "project":
         return (
           <ProjectStep

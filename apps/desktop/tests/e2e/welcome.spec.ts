@@ -200,3 +200,27 @@ test("Skipping Theme keeps the theme Welcome found, not Match Ghostty", async ({
   await expect(window.getByTestId("welcome-step-theme")).toHaveAttribute("data-state", "skipped");
   await expect.poll(selected).toBe("__default__");
 });
+
+test("Picking Match Ghostty again on Theme is a choice Skip keeps", async ({ window, tempHome }) => {
+  ghosttyConfig(tempHome, "Synthwave Everything");
+  await window.evaluate(() => window.electronAPI.theme.setSelected("__default__"));
+  await window.reload();
+  await window.waitForLoadState("domcontentloaded");
+  await expect(window.getByTestId("welcome")).toBeVisible({ timeout: 30_000 });
+  const selected = () => window.evaluate(() => window.electronAPI.theme.getSelectedName());
+
+  await window.getByTestId("welcome-step-theme").click();
+  await expect(window.getByTestId("welcome-ghostty-found")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(selected).toBe("__ghostty__");
+
+  // Another tile, then Match Ghostty on purpose…
+  await window.locator('[data-testid="theme-tile"]:not([data-theme-name="__ghostty__"])').first().click();
+  await expect.poll(selected).not.toBe("__ghostty__");
+  await window.locator('[data-testid="theme-tile"][data-theme-name="__ghostty__"]').click();
+  await expect.poll(selected).toBe("__ghostty__");
+
+  // …so leaving Theme keeps it.
+  await window.getByTestId("welcome-skip").click();
+  await expect(window.getByTestId("welcome-step-theme")).toHaveAttribute("data-state", "skipped");
+  await expect.poll(selected).toBe("__ghostty__");
+});

@@ -5,7 +5,14 @@ import { StateRow } from "./welcome-parts";
 import styles from "./Welcome.module.css";
 
 /** Step 3: Settings' own theme picker, with Match Ghostty first when there's a config. */
-export function ThemeStep({ ghostty }: { ghostty: ProbeResult<GhosttyThemeSetting> | null }) {
+export function ThemeStep({
+  ghostty,
+  onPick,
+}: {
+  ghostty: ProbeResult<GhosttyThemeSetting> | null;
+  /** A tile clicked: the user chose, Match Ghostty included. */
+  onPick: () => void;
+}) {
   const config = ghostty?.status === "ok" && ghostty.configPath ? ghostty : null;
   return (
     <>
@@ -23,6 +30,7 @@ export function ThemeStep({ ghostty }: { ghostty: ProbeResult<GhosttyThemeSettin
         pinFirst={config ? "__ghostty__" : undefined}
         autoFocusSearch={false}
         wallClassName={styles.themeWall}
+        onPick={onPick}
       />
     </>
   );

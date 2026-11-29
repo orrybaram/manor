@@ -75,6 +75,11 @@ export type StreamPosition = number;
  *     relays to that stream ahead of any app's. An older daemon ignores the
  *     field and relays to whoever enabled last, which is the host server too,
  *     since a current desktop no longer enables the relay at all.
+ *
+ * Still 6 — `PaneFacts` gained an optional `programStatus` (OSC 7501 Program
+ *     status records). An older daemon never sends it, which reads as no
+ *     records; an older app ignores the field. Neither is misserved, and a
+ *     bump would restart remote daemons and end their sessions.
  */
 export const TERMINAL_HOST_PROTOCOL = 6;
 

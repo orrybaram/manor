@@ -273,6 +273,8 @@ test("Run Manor setup… opens Welcome over the app on what's already set up", a
   await expect(window.getByRole("heading", { name: "Sign in to GitHub" })).toBeVisible();
   await expect(window.getByTestId("welcome-step-theme")).toHaveAttribute("data-state", "done");
   await expect(window.getByTestId("welcome-step-theme-meta")).not.toBeEmpty();
+  // A display name, never an internal one like __ghostty__.
+  await expect(window.getByTestId("welcome-step-theme-meta")).not.toContainText("__");
   await expect(window.getByTestId("welcome-step-project")).toHaveAttribute("data-state", "done");
   await expect(window.getByTestId("welcome-step-project-meta")).toHaveText("test-project");
   await both(window, window.locator("body"), testInfo, "welcome-rerun");

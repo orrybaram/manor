@@ -92,7 +92,13 @@ export function useThemeLabel(ghosttyTheme: string | null): { label: string; ref
     );
   }, []);
   useMountEffect(refresh);
+  // Never an internal name: "Match Ghostty" before (or without) the Ghostty
+  // config's theme, and the catalog's display name for the rest.
   const label =
-    selected === "__ghostty__" && ghosttyTheme ? `${ghosttyTheme} (from Ghostty)` : (names[selected] ?? selected);
+    selected === "__ghostty__"
+      ? ghosttyTheme
+        ? `${ghosttyTheme} (from Ghostty)`
+        : (names[selected] ?? "Match Ghostty")
+      : (names[selected] ?? (selected === "__default__" ? "Default" : selected));
   return { label, refresh };
 }

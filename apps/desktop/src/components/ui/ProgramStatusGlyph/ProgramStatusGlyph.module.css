@@ -1,0 +1,21 @@
+/* A plain pane's Program status, in the Agent dot's slot. */
+
+.slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.red {
+  color: var(--red, #f38ba8);
+}
+
+.yellow {
+  color: var(--yellow, #f9e2af);
+}
+
+.green {
+  color: var(--green, #a6e3a1);
+}

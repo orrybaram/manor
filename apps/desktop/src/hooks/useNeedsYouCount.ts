@@ -3,6 +3,7 @@ import { useProjectStore } from "../store/project-store";
 import { useAppStore } from "../store/app-store";
 import { useAgentStore } from "../store/agent-store";
 import { useActiveSnoozes } from "../store/snooze-store";
+import { useProgramStatusStore } from "../store/program-status-store";
 import { itemKey, needsYouItems, type NeedsYouInput } from "../lib/home-dashboard";
 
 /** How many Needs you items the dashboard shows: every item minus the snoozed ones. */
@@ -39,14 +40,23 @@ export function useNeedsYouCount(): number {
   const unseenRespondedAgentIds = useAgentStore(
     (s) => s.unseenRespondedAgentIds,
   );
+  const programStatus = useProgramStatusStore((s) => s.byPane);
+  const workspaceLayouts = useAppStore((s) => s.workspaceLayouts);
   const snoozed = useActiveSnoozes();
 
   return useMemo(
     () =>
       visibleNeedsYouCount(
-        { projects, agents, paneAgentStatus, unseenRespondedAgentIds },
+        {
+          projects,
+          agents,
+          paneAgentStatus,
+          unseenRespondedAgentIds,
+          programStatus,
+          workspaceLayouts,
+        },
         snoozed,
       ),
-    [projects, agents, paneAgentStatus, unseenRespondedAgentIds, snoozed],
+    [projects, agents, paneAgentStatus, unseenRespondedAgentIds, programStatus, workspaceLayouts, snoozed],
   );
 }

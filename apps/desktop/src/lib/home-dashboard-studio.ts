@@ -11,6 +11,7 @@ import type {
   WorkspaceInfo,
 } from "../store/project-store";
 import { prVerdict, type PrBlocker, type PrStage } from "./pr-readiness";
+import { displayProgramText, type ProgramAttention } from "./program-status";
 import type { PrInfo } from "./pr-info";
 import {
   itemKey,
@@ -228,6 +229,11 @@ export interface ThreadSnippet {
 export type NeedsYouCardContext =
   | { kind: "input"; paneTitle?: string }
   | { kind: "error"; paneTitle?: string }
+  /**
+   * A plain pane's Program status: what it needs (or that it failed or
+   * finished), its `msg` (display-safe) and the pane's title.
+   */
+  | { kind: `program-${ProgramAttention}`; msg?: string; paneTitle?: string }
   | Exclude<PrBlocker, { kind: "threads" }>
   | (Extract<PrBlocker, { kind: "threads" }> & { comment?: ThreadSnippet })
   | { kind: "finished"; diff?: DiffStats }
@@ -284,6 +290,15 @@ function cardContext(
       checksTotal: item.pr.checks?.total ?? 0,
     };
   }
+  if (item.kind === "program") {
+    const msg = displayProgramText(item.record.msg) || displayProgramText(item.record.title);
+    const paneTitle = input.paneTitle?.[item.paneId];
+    return {
+      kind: `program-${item.attention}`,
+      ...(msg ? { msg } : {}),
+      ...(paneTitle ? { paneTitle } : {}),
+    };
+  }
   switch (item.tier) {
     case "input":
     case "error": {
@@ -320,10 +335,13 @@ export function needsYouCards(
       ...item,
       key,
       context: cardContext(item, input),
+      // A Program status record carries no time.
       ageMs:
         item.kind === "agent"
           ? ageSince(item.agent.updatedAt, now)
-          : ageSince(item.pr.updatedAt, now),
+          : item.kind === "pr"
+            ? ageSince(item.pr.updatedAt, now)
+            : null,
     });
   }
   return cards;

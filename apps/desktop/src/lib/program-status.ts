@@ -114,3 +114,25 @@ export function programStatusLine(record: ProgramStatusRecord): string {
   if (record.progress !== undefined) parts.push(`${record.progress}%`);
   return parts.join(" · ");
 }
+
+/**
+ * The record a set of panes (a tab's) shows: the worst over every pane that
+ * is not an agent pane — an agent pane's Program status is the Status
+ * reconciler's to weigh, and it shows its Agent status instead. Null for
+ * nothing to show (idle counts as nothing).
+ */
+export function worstPaneProgram(
+  paneIds: Iterable<string>,
+  byPane: Readonly<Record<string, readonly ProgramStatusRecord[]>>,
+  isAgentPane: (paneId: string) => boolean,
+): { paneId: string; record: ProgramStatusRecord } | null {
+  let best: { paneId: string; record: ProgramStatusRecord } | null = null;
+  for (const paneId of paneIds) {
+    const records = byPane[paneId];
+    if (!records || isAgentPane(paneId)) continue;
+    const record = worstProgramRecord(records);
+    if (!record || record.state === "idle") continue;
+    if (!best || worstProgramRecord([best.record, record]) === record) best = { paneId, record };
+  }
+  return best;
+}

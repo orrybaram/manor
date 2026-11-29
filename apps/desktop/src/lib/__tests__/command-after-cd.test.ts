@@ -17,4 +17,11 @@ describe("getAgentKindForCommand", () => {
     expect(getAgentKindForCommand("cd /repo/api && codex resume t1")).toBe("codex");
     expect(getAgentKindForCommand("cd /repo && opencode --session s")).toBe("opencode");
   });
+
+  it("names copilot copilot, though it holds pi", () => {
+    expect(getAgentKindForCommand("copilot --yolo")).toBe("copilot");
+    expect(getAgentKindForCommand("pi")).toBe("pi");
+    expect(getAgentKindForCommand("gemini -y")).toBe("gemini");
+    expect(getAgentKindForCommand("/home/me/go/bin/crush")).toBe("crush");
+  });
 });

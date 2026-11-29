@@ -31,6 +31,9 @@ describe("agentKindForProcess", () => {
     expect(agentKindForProcess("codex")).toBe("codex");
     expect(agentKindForProcess("opencode")).toBe("opencode");
     expect(agentKindForProcess("pi")).toBe("pi");
+    expect(agentKindForProcess("gemini")).toBe("gemini");
+    expect(agentKindForProcess("copilot")).toBe("copilot");
+    expect(agentKindForProcess("/home/me/go/bin/crush")).toBe("crush");
   });
 
   it("uses the basename, case-insensitively", () => {
@@ -48,6 +51,11 @@ describe("agentKindForProcess", () => {
       AGENT_COMMAND_PATTERNS.find(([re]) => re.test(line))?.[1] ?? null;
     expect(kindOf("node /opt/node_modules/@anthropic-ai/claude-code/cli.mjs")).toBe("claude");
     expect(kindOf("node /usr/local/bin/pi")).toBe("pi");
+    expect(kindOf("node /opt/lib/node_modules/@google/gemini-cli/bundle/gemini.js")).toBe("gemini");
+    expect(kindOf("node /opt/lib/node_modules/@github/copilot/npm-loader.js")).toBe("copilot");
+    // `copilot` holds `pi`, but not as a word.
+    expect(kindOf("node /home/me/.local/bin/copilot")).toBe("copilot");
+    expect(kindOf("node /opt/lib/node_modules/@charmland/crush/run-crush.js")).toBe("crush");
     expect(kindOf("node /srv/api/server.js")).toBeNull();
   });
 });

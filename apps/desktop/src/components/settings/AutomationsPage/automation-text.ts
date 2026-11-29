@@ -18,6 +18,8 @@ export const AGENT_KIND_LABEL: Record<AutomationAgentKind, string> = {
   codex: "Codex",
   pi: "pi",
   opencode: "opencode",
+  gemini: "Gemini CLI",
+  copilot: "Copilot CLI",
 };
 
 export const AGENT_KINDS = Object.keys(AGENT_KIND_LABEL) as AutomationAgentKind[];

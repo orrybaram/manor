@@ -14,10 +14,11 @@ export const PROBE_TIMEOUT_MS = 15_000;
  * Per-user install folders, under the home directory, that installers add
  * to PATH from an interactive rc file (`.zshrc`, `.bashrc`) a login shell
  * never reads: Claude Code's native installer and most `curl | sh` CLIs
- * (`.local/bin`), OpenCode's installer (`.opencode/bin`), and Claude Code's
- * older local install (`.claude/local`).
+ * (`.local/bin`, Copilot CLI's `install.sh` among them), OpenCode's installer
+ * (`.opencode/bin`), Claude Code's older local install (`.claude/local`), and
+ * `go install`'s default (`go/bin`, where Crush lands).
  */
-const USER_BIN_DIRS = [".local/bin", ".opencode/bin", ".claude/local"] as const;
+const USER_BIN_DIRS = [".local/bin", ".opencode/bin", ".claude/local", "go/bin"] as const;
 
 /**
  * Wrap `snippet` so it runs under the user's own login shell rather than

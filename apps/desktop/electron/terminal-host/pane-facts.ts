@@ -28,6 +28,9 @@ const AGENT_KIND_BY_NAME: ReadonlyArray<readonly [name: string, kind: AgentKind]
   ["opencode", "opencode"],
   ["codex", "codex"],
   ["pi", "pi"],
+  ["gemini", "gemini"],
+  ["copilot", "copilot"],
+  ["crush", "crush"],
 ];
 
 /** The agent CLI names, in match order: sent to the native PTY helper. */

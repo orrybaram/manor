@@ -96,3 +96,15 @@ export const FAKE_CHAT_LOSE_STOP = "lose the stop hook";
  * `bash`, so the file needs no exec bit.
  */
 export const FAKE_AGENT_KIND = path.join(__dirname, "fake-agent-kind.sh");
+
+/**
+ * `fake-agents/<kind>`: a Gemini CLI, Copilot CLI or Crush stand-in, run by
+ * that name so the pane's foreground process is detected as that Agent kind.
+ * Point a project's agent command at it. It also posts that kind's hooks
+ * (`FAKE_AGENT_NO_HOOKS=1` to skip them), so the pane gets an Agent in the
+ * sidebar whose session id is the one it was resumed with, or
+ * `FAKE_AGENT_SESSION`, or a fresh one.
+ */
+export function fakeNamedAgent(kind: "gemini" | "copilot" | "crush"): string {
+  return path.join(__dirname, "fake-agents", kind);
+}

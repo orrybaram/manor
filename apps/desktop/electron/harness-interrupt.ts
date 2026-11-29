@@ -7,7 +7,12 @@
 export function interruptSequenceFor(agentKind: string, custom?: string): string {
   switch (agentKind) {
     case "claude":
+    case "gemini":
+    case "copilot":
       return "\x1b";
+    // One Esc only arms crush's cancel; Ctrl-C opens its quit dialog.
+    case "crush":
+      return "\x1b\x1b";
     case "codex":
     case "opencode":
     case "pi":

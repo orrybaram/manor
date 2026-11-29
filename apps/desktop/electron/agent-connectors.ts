@@ -28,6 +28,13 @@ export interface AgentConnector {
   readonly defaultCommand: string;
 
   /**
+   * How a launch hands the agent its first prompt and stays interactive:
+   * `"positional"` (the prompt is the first argument), a flag that takes it
+   * (`-i`), or `"none"` when the CLI can't be started with one.
+   */
+  readonly promptArg: "positional" | "none" | `-${string}`;
+
+  /**
    * `baseCommand` resuming `sessionId`, keeping only the flags the kind's
    * resume rule keeps (`./agent-resume-rules.ts`): a session picker such as
    * `-c` or `--resume <other>` in it gives way to `sessionId`. Null without
@@ -73,6 +80,7 @@ abstract class RuleResumedConnector implements AgentConnector {
   abstract readonly kind: AgentKind;
   abstract readonly label: string;
   abstract readonly defaultCommand: string;
+  readonly promptArg: AgentConnector["promptArg"] = "positional";
   abstract registerHooks(hookScriptPath: string): string[];
   abstract registerMcp(mcpServerScriptPath: string): string[];
 
@@ -617,6 +625,47 @@ export class OpencodeConnector extends RuleResumedConnector {
   }
 }
 
+// ── Gemini CLI, Copilot CLI and Crush Connectors ──
+
+/**
+ * An agent Manor launches, detects and resumes, but doesn't wire into: it has
+ * no hooks or MCP server of Manor's yet, so its Agent status comes from its
+ * process and output alone.
+ */
+abstract class UnhookedConnector extends RuleResumedConnector {
+  registerHooks(_hookScriptPath: string): string[] {
+    return [];
+  }
+
+  registerMcp(_mcpServerScriptPath: string): string[] {
+    return [];
+  }
+}
+
+export class GeminiConnector extends UnhookedConnector {
+  readonly kind: AgentKind = "gemini";
+  readonly label = "Gemini CLI";
+  readonly defaultCommand = "gemini";
+  // A positional prompt runs one-shot when gemini thinks it's headless (`CI=true`).
+  override readonly promptArg = "-i";
+}
+
+export class CopilotConnector extends UnhookedConnector {
+  readonly kind: AgentKind = "copilot";
+  readonly label = "Copilot CLI";
+  readonly defaultCommand = "copilot";
+  // No positional prompt: a bare word reads as a subcommand.
+  override readonly promptArg = "-i";
+}
+
+export class CrushConnector extends UnhookedConnector {
+  readonly kind: AgentKind = "crush";
+  readonly label = "Crush";
+  readonly defaultCommand = "crush";
+  // Only `crush run` takes a prompt, and it isn't interactive.
+  override readonly promptArg = "none";
+}
+
 // ── Registry ──
 
 const connectors: Map<AgentKind, AgentConnector> = new Map();
@@ -631,6 +680,9 @@ function ensureDefaults(): void {
     connectors.set(codex.kind, codex);
     connectors.set(pi.kind, pi);
     connectors.set(opencode.kind, opencode);
+    for (const connector of [new GeminiConnector(), new CopilotConnector(), new CrushConnector()]) {
+      connectors.set(connector.kind, connector);
+    }
   }
 }
 
@@ -659,16 +711,24 @@ export function getAllAgentKinds(): AgentKind[] {
 }
 
 /**
- * Detect which connector matches a given agent command string.
- * Falls back to the default (Claude) connector if no match.
+ * Detect which connector matches a given agent command string: the kind
+ * whose name the command's first word contains, its basename before the
+ * rest of its path, the longest such name winning (`copilot` holds `pi`).
+ * Falls back to the default (Claude) connector if no match. Mirrors
+ * `getAgentKindForCommand` in `src/agent-defaults.ts`.
  */
 export function getConnectorForCommand(command: string): AgentConnector {
   ensureDefaults();
   const firstToken = commandAfterCd(command).split(" ")[0]?.toLowerCase() ?? "";
-  for (const connector of connectors.values()) {
-    if (firstToken.includes(connector.kind)) {
-      return connector;
+  const base = firstToken.split("/").pop() ?? "";
+  for (const word of [base, firstToken]) {
+    let best: AgentConnector | null = null;
+    for (const connector of connectors.values()) {
+      if (word.includes(connector.kind) && connector.kind.length > (best?.kind.length ?? 0)) {
+        best = connector;
+      }
     }
+    if (best) return best;
   }
   return connectors.get("claude")!;
 }

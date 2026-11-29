@@ -5,7 +5,7 @@ import { DEFAULT_AGENT_COMMAND } from "./agent-command";
  * can drive. Mirrors `AgentKind` in `electron/terminal-host/types.ts` at the
  * points that matter for launch/interrupt behavior.
  */
-type HarnessKind = "claude" | "codex";
+type HarnessKind = "claude" | "codex" | "gemini" | "copilot" | "crush";
 
 export interface HarnessAdapter {
   kind: HarnessKind;
@@ -41,18 +41,47 @@ const codexHarness: HarnessAdapter = {
   isIdle: isIdleStatus,
 };
 
+/** gemini and copilot, like claude, end their turn on Esc; Ctrl-C twice quits them. */
+const geminiHarness: HarnessAdapter = {
+  kind: "gemini",
+  launchCommand: () => "gemini",
+  interruptSequence: () => "\x1b",
+  isIdle: isIdleStatus,
+};
+
+const copilotHarness: HarnessAdapter = {
+  kind: "copilot",
+  launchCommand: () => "copilot",
+  interruptSequence: () => "\x1b",
+  isIdle: isIdleStatus,
+};
+
+/** crush cancels on a second Esc; Ctrl-C opens its quit dialog. */
+const crushHarness: HarnessAdapter = {
+  kind: "crush",
+  launchCommand: () => "crush",
+  interruptSequence: () => "\x1b\x1b",
+  isIdle: isIdleStatus,
+};
+
 /**
  * Resolve the harness adapter for a live agent's `agentKind`, for interrupting
  * a running pane before steering it with a new prompt. Mirrors
  * `interruptSequenceFor` in `electron/harness-interrupt.ts` — that file can't
  * be imported here (electron/src sit in separate tsconfigs), so the mapping
- * has to be kept in step by hand. Anything other than "claude" ends its turn
- * on Ctrl-C, matching that function's `default`.
+ * has to be kept in step by hand. Anything else ends its turn on Ctrl-C,
+ * matching that function's `default`.
  */
 export function adapterForKind(kind: string): HarnessAdapter {
   switch (kind) {
     case "claude":
       return claudeHarness;
+    case "gemini":
+      return geminiHarness;
+    case "copilot":
+      return copilotHarness;
+    case "crush":
+      return crushHarness;
     case "codex":
     case "opencode":
     default:

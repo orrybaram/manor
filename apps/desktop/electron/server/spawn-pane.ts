@@ -302,7 +302,9 @@ async function deliverPendingCommand(
  * the prompt is written to `~/.manor/prompts/` on the host the
  * session runs on, and the line is `<harness> "$(cat '<file>'; rm -f
  * '<file>')"` — short whatever the prompt's length, and the shell deletes the
- * file as it reads it.
+ * file as it reads it. A kind that takes its prompt after a flag gets the
+ * flag first (`gemini -i "$(cat …)"`); one that takes none (crush) launches
+ * without it.
  *
  * `backendRegistry.get(hostId)`, not `RoutedBackend.shell`, for the
  * paste-image reason (`electron/ipc/paste-image.ts`): the session's host owns
@@ -321,6 +323,12 @@ async function promptLaunchLine(
   base: string,
   prompt: string,
 ): Promise<string> {
+  const { kind, promptArg } = getConnectorForCommand(base);
+  if (promptArg === "none") {
+    console.warn(`[pty] ${kind} can't start with a prompt; launching ${paneId} without it`);
+    return base;
+  }
+  if (promptArg !== "positional") base = `${base} ${promptArg}`;
   try {
     const host = deps.backendRegistry.get(hostId);
     const home = await host.shell.homeDir();

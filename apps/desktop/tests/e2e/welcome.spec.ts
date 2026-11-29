@@ -1,7 +1,7 @@
 import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 
 import { expect, importSeededProject, test } from "./fixtures";
 import { openSettings } from "./helpers/settings";
@@ -300,4 +300,126 @@ test("Run Manor setup… opens Welcome over the app on what's already set up", a
   });
   await window.keyboard.press("Escape");
   await expect(welcome).not.toBeVisible();
+});
+
+/** The window at phone width, once the renderer's layout mode says so. */
+async function phoneWidth(app: ElectronApplication, window: Page): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win?.isMaximized()) win.unmaximize();
+    win?.setSize(400, 844);
+  });
+  await expect
+    .poll(() => window.evaluate(() => document.documentElement.dataset.layout), { timeout: 10_000 })
+    .toBe("phone");
+  await window.waitForTimeout(400);
+}
+
+test("Welcome at phone width trades the rail for Step N of 5", async ({ app, window }, testInfo) => {
+  const welcome = window.getByTestId("welcome");
+  await expect(welcome).toBeVisible({ timeout: 30_000 });
+  await phoneWidth(app, window);
+
+  const progress = window.getByTestId("welcome-progress");
+  await expect(progress).toContainText("Step 1 of 5");
+  await expect(window.getByRole("navigation", { name: "Setup steps" })).toHaveCount(0);
+  await expect(window.getByTestId("welcome-step-agent")).toHaveCount(0);
+  await expect(window.getByTestId("welcome-no-agent")).toBeVisible({ timeout: 15_000 });
+  await both(window, welcome, testInfo, "welcome-phone-agent");
+
+  // No rail to click: the footer's Skip walks to Theme.
+  await window.getByTestId("welcome-skip").click();
+  await window.getByTestId("welcome-skip").click();
+  await expect(progress).toContainText("Step 3 of 5");
+  await expect(window.getByRole("heading", { name: "Pick a theme" })).toBeVisible();
+  await expect(window.getByTestId("theme-tile").first()).toBeVisible({ timeout: 15_000 });
+  await both(window, welcome, testInfo, "welcome-phone-theme");
+});
+
+test("Two agent CLIs: none preselected until one is picked", async ({ window, tempHome }, testInfo) => {
+  const bin = path.join(tempHome, ".local", "bin");
+  plantCli(bin, "claude");
+  plantCli(bin, "codex");
+  await window.reload();
+  await window.waitForLoadState("domcontentloaded");
+  const welcome = window.getByTestId("welcome");
+  await expect(welcome).toBeVisible({ timeout: 30_000 });
+
+  const claude = window.getByTestId("welcome-agent-claude");
+  const codex = window.getByTestId("welcome-agent-codex");
+  await expect(claude).toBeVisible({ timeout: 15_000 });
+  await expect(codex).toBeVisible();
+  await expect(claude).toHaveAttribute("aria-checked", "false");
+  await expect(codex).toHaveAttribute("aria-checked", "false");
+  const proceed = window.getByTestId("welcome-continue");
+  await expect(proceed).toBeDisabled();
+
+  await codex.click();
+  await expect(codex).toHaveAttribute("aria-checked", "true");
+  await expect(claude).toHaveAttribute("aria-checked", "false");
+  await expect(proceed).toBeEnabled();
+  await both(window, welcome, testInfo, "welcome-two-agents");
+
+  await proceed.click();
+  await expect(window.getByRole("heading", { name: "Sign in to GitHub" })).toBeVisible();
+  await expect(window.getByTestId("welcome-step-agent")).toHaveAttribute("data-state", "done");
+  await expect
+    .poll(() => window.evaluate(() => window.electronAPI.preferences.getAll().then((p) => p.defaultAgentCommand)))
+    .toBe("codex --yolo");
+});
+
+test("Theme with no Ghostty config: no banner, no Match Ghostty, and a tile repaints the app", async ({
+  window,
+}, testInfo) => {
+  const welcome = window.getByTestId("welcome");
+  await expect(welcome).toBeVisible({ timeout: 30_000 });
+  await window.getByTestId("welcome-step-theme").click();
+  await expect(window.getByRole("heading", { name: "Pick a theme" })).toBeVisible();
+
+  const tiles = window.getByTestId("theme-tile");
+  await expect(tiles.first()).toBeVisible({ timeout: 15_000 });
+  await expect(window.getByTestId("welcome-ghostty-found")).toHaveCount(0);
+  await expect(window.locator('[data-testid="theme-tile"][data-theme-name="__ghostty__"]')).toHaveCount(0);
+  await both(window, welcome, testInfo, "welcome-theme-no-ghostty");
+
+  const bg = () =>
+    window.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
+  const before = await bg();
+  await window.locator('[data-testid="theme-tile"][data-theme-name="Catppuccin Latte"]').click();
+  await expect.poll(bg).not.toBe(before);
+  await expect
+    .poll(() => window.evaluate(() => window.electronAPI.theme.getSelectedName()))
+    .toBe("Catppuccin Latte");
+});
+
+test("A probe that hangs reads Couldn't check, and the other steps still render", async ({
+  window,
+  tempHome,
+}, testInfo) => {
+  // A gh whose `auth status` outlives the 3 s deadline.
+  const bin = path.join(tempHome, ".local", "bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(
+    path.join(bin, "gh"),
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gh version 2.0.0"; exit 0; fi\nexec sleep 10\n`,
+  );
+  fs.chmodSync(path.join(bin, "gh"), 0o755);
+  await window.reload();
+  await window.waitForLoadState("domcontentloaded");
+  const welcome = window.getByTestId("welcome");
+  await expect(welcome).toBeVisible({ timeout: 30_000 });
+
+  // The agent row answers on its own, without waiting on gh's.
+  await expect(window.getByTestId("welcome-no-agent")).toBeVisible({ timeout: 15_000 });
+
+  await window.getByTestId("welcome-step-github").click();
+  const couldNot = window.getByTestId("welcome-could-not-check");
+  await expect(couldNot).toContainText("Couldn't check the GitHub CLI", { timeout: 15_000 });
+  await expect(window.getByTestId("welcome-continue")).toBeEnabled();
+  await both(window, welcome, testInfo, "welcome-couldnt-check");
+
+  await window.getByTestId("welcome-continue").click();
+  await expect(window.getByRole("heading", { name: "Pick a theme" })).toBeVisible();
+  await window.getByTestId("welcome-step-project").click();
+  await expect(window.getByTestId("add-project-card")).toBeVisible();
 });

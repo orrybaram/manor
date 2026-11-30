@@ -72,6 +72,7 @@ export const defaultPreferences: AppPreferences = {
   deleteWorkspaceAfterMerge: true,
   mergeCleanups: {},
   promptOverrides: {},
+  resumeTrustedPrograms: [],
   defaultAgentCommand: null,
 };
 

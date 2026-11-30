@@ -3,6 +3,7 @@
 export type SettingsPageId =
   | "general"
   | "app"
+  | "terminal"
   | "keybindings"
   | "notifications"
   | "integrations"
@@ -92,6 +93,18 @@ const PAGE_SECTIONS: {
         id: "app-font",
         label: "Font",
         keywords: ["font", "family", "size", "typeface"],
+      },
+    ],
+  },
+  {
+    page: "terminal",
+    pageLabel: "Terminal",
+    pageKeywords: ["terminal", "shell", "pane"],
+    sections: [
+      {
+        id: "terminal-resume",
+        label: "Programs that resume on their own",
+        keywords: ["resume", "restore", "restart", "trusted", "allow", "nvim", "vim", "program", "osc 7577"],
       },
     ],
   },

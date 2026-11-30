@@ -7,6 +7,7 @@ import {
 import type { DesktopDeps, ServerDeps } from "../../ipc/types";
 import { isSharedPreferenceKey, type AppPreferences } from "../../preferences";
 import { isPromptId, promptDefinition, promptProblems } from "../../../src/lib/prompts/catalog";
+import { parseTrustedList, type TrustedProgram } from "../../../src/lib/program-resume";
 import { method, type HandlerCtx } from "../method";
 import {
   MAIN_WINDOW_KEYBINDINGS,
@@ -60,6 +61,21 @@ export function preferencesSetPrompt(
   const { [id]: _previous, ...others } = ctx.deps.preferencesManager.get("promptOverrides");
   const isDefault = text === null || text === promptDefinition(id).template;
   ctx.deps.preferencesManager.set("promptOverrides", isDefault ? others : { ...others, [id]: text });
+}
+
+/**
+ * Settings › Terminal and the resume strip's Always writing the programs that
+ * resume without asking. On the bridge and not `POST /preferences`: a
+ * program on the list runs after a restart unasked, so an agent's CLI must
+ * not be able to add one.
+ */
+export function preferencesSetResumeTrusted(
+  ctx: HandlerCtx<ServerDeps>,
+  programs: TrustedProgram[],
+): void {
+  const parsed = parseTrustedList(programs);
+  if (!parsed) throw new Error("preferences.setResumeTrusted: not a list of programs");
+  ctx.deps.preferencesManager.set("resumeTrustedPrograms", parsed);
 }
 
 /** Through the server's sound sink: a server with no speaker plays nothing. */
@@ -158,6 +174,7 @@ export const preferences = {
   // A `full` device may write preferences.
   set: method(preferencesSet, { mutating: true }),
   setPrompt: method(preferencesSetPrompt, { mutating: true }),
+  setResumeTrusted: method(preferencesSetResumeTrusted, { mutating: true }),
   playSound: method(preferencesPlaySound),
 };
 

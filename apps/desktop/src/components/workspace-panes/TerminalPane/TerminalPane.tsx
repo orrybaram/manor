@@ -20,6 +20,7 @@ import { TerminalFileLinkMenuItems, TerminalLinkMenuItems } from "./TerminalLink
 import type { TerminalLink } from "../../../terminal/link-hover";
 import { TerminalSearch } from "./TerminalSearchBar";
 import { HostOfflineBanner } from "./HostOfflineBanner";
+import { ResumeStrip } from "./ResumeStrip";
 import { onUiRequest } from "../../../utils/ui-request";
 import {
   isRemotePane,
@@ -114,155 +115,158 @@ export function TerminalPane(props: TerminalPaneProps) {
   };
 
   return (
-    <ContextMenu.Root onOpenChange={onMenuOpenChange}>
-      <ContextMenu.Trigger asChild {...touch.triggerProps}>
-        <div
-          ref={containerRef}
-          className={`${styles.container} ${follower ? styles.containerFollowing : ""}`}
-          data-testid="terminal-pane"
-        >
-          <HostOfflineBanner paneId={paneId} workspaceKey={workspaceKey} />
-          {/* Why this pane does not fit its box: some other viewer — the
-              desktop app, or another browser that attached more
-              recently — owns this session's winsize, and this one is
-              following it. Saying so is cheaper than leaving the user to
-              discover that dragging the pane changes nothing. Unnamed on
-              purpose: `pty.onWinsizeOwner` says whether this viewer owns it,
-              not who does. A phone always follows and cannot claim
-              (`mayOwnWinsize`), so it is not told. */}
-          {follower && !phone && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className={styles.followerBadge}
-              data-testid="terminal-follower"
-              title="Resize this terminal to fit here"
-              aria-label={`Following a ${follower.cols}×${follower.rows} grid. Fit to this screen`}
-              // Not a long-press on the terminal, and not a tap that focuses it.
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                void window.electronAPI.pty.claimWinsize(paneId);
+    <div className={styles.stack}>
+      <ResumeStrip paneId={paneId} onAnswered={() => term?.focus()} />
+      <ContextMenu.Root onOpenChange={onMenuOpenChange}>
+        <ContextMenu.Trigger asChild {...touch.triggerProps}>
+          <div
+            ref={containerRef}
+            className={`${styles.container} ${follower ? styles.containerFollowing : ""}`}
+            data-testid="terminal-pane"
+          >
+            <HostOfflineBanner paneId={paneId} workspaceKey={workspaceKey} />
+            {/* Why this pane does not fit its box: some other viewer — the
+                desktop app, or another browser that attached more
+                recently — owns this session's winsize, and this one is
+                following it. Saying so is cheaper than leaving the user to
+                discover that dragging the pane changes nothing. Unnamed on
+                purpose: `pty.onWinsizeOwner` says whether this viewer owns it,
+                not who does. A phone always follows and cannot claim
+                (`mayOwnWinsize`), so it is not told. */}
+            {follower && !phone && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className={styles.followerBadge}
+                data-testid="terminal-follower"
+                title="Resize this terminal to fit here"
+                aria-label={`Following a ${follower.cols}×${follower.rows} grid. Fit to this screen`}
+                // Not a long-press on the terminal, and not a tap that focuses it.
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void window.electronAPI.pty.claimWinsize(paneId);
+                }}
+              >
+                following · {follower.cols}×{follower.rows}
+              </Button>
+            )}
+            {searchOpen && term && (
+              <Suspense fallback={null}>
+                <TerminalSearch
+                  term={term}
+                  openNonce={searchNonce}
+                  onClose={() => setSearchOpen(false)}
+                />
+              </Suspense>
+            )}
+            <Dialog.Root open={!!ptyError && !dismissed} onOpenChange={(open) => { if (!open) setDismissed(true); }}>
+              <Dialog.Portal>
+                <Dialog.Overlay className={styles.errorOverlay} />
+                <Dialog.Content className={styles.errorBox}>
+                  <Dialog.Title className={styles.errorTitle}>
+                    Terminal failed to start
+                  </Dialog.Title>
+                  <Dialog.Description className={styles.errorMessage}>
+                    {ptyError}
+                  </Dialog.Description>
+                  <p className={styles.errorHint}>
+                    Manor may need Full Disk Access or Developer Tools permissions.
+                    Open <strong>System Settings &rarr; Privacy &amp; Security</strong> and
+                    grant access to Manor under <strong>Full Disk Access</strong> or{" "}
+                    <strong>Developer Tools</strong>.
+                  </p>
+                  <Row gap="sm" className={styles.errorActions}>
+                    {/* A macOS Settings deep link — no such surface in a
+                        browser tab. */}
+                    {!isWebApp() && (
+                      <button
+                        className={styles.errorButton}
+                        onClick={() => {
+                          window.electronAPI.shell.openExternal(
+                            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+                          );
+                        }}
+                      >
+                        Open Privacy &amp; Security
+                      </button>
+                    )}
+                    <Dialog.Close asChild>
+                      <button className={styles.errorButton}>
+                        Dismiss
+                      </button>
+                    </Dialog.Close>
+                  </Row>
+                </Dialog.Content>
+              </Dialog.Portal>
+            </Dialog.Root>
+          </div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content className={styles.contextMenu}>
+            {menuLink?.kind === "url" && (
+              <TerminalLinkMenuItems url={menuLink.url} paneId={paneId} containerRef={containerRef} />
+            )}
+            {menuLink?.kind === "file" && (
+              <TerminalFileLinkMenuItems link={menuLink} paneId={paneId} containerRef={containerRef} />
+            )}
+            <ContextMenu.Item
+              className={styles.contextMenuItem}
+              onSelect={() => {
+                const sel = term?.getSelection();
+                if (sel) navigator.clipboard.writeText(sel);
               }}
             >
-              following · {follower.cols}×{follower.rows}
-            </Button>
-          )}
-          {searchOpen && term && (
-            <Suspense fallback={null}>
-              <TerminalSearch
-                term={term}
-                openNonce={searchNonce}
-                onClose={() => setSearchOpen(false)}
-              />
-            </Suspense>
-          )}
-          <Dialog.Root open={!!ptyError && !dismissed} onOpenChange={(open) => { if (!open) setDismissed(true); }}>
-            <Dialog.Portal>
-              <Dialog.Overlay className={styles.errorOverlay} />
-              <Dialog.Content className={styles.errorBox}>
-                <Dialog.Title className={styles.errorTitle}>
-                  Terminal failed to start
-                </Dialog.Title>
-                <Dialog.Description className={styles.errorMessage}>
-                  {ptyError}
-                </Dialog.Description>
-                <p className={styles.errorHint}>
-                  Manor may need Full Disk Access or Developer Tools permissions.
-                  Open <strong>System Settings &rarr; Privacy &amp; Security</strong> and
-                  grant access to Manor under <strong>Full Disk Access</strong> or{" "}
-                  <strong>Developer Tools</strong>.
-                </p>
-                <Row gap="sm" className={styles.errorActions}>
-                  {/* A macOS Settings deep link — no such surface in a
-                      browser tab. */}
-                  {!isWebApp() && (
-                    <button
-                      className={styles.errorButton}
-                      onClick={() => {
-                        window.electronAPI.shell.openExternal(
-                          "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
-                        );
-                      }}
-                    >
-                      Open Privacy &amp; Security
-                    </button>
-                  )}
-                  <Dialog.Close asChild>
-                    <button className={styles.errorButton}>
-                      Dismiss
-                    </button>
-                  </Dialog.Close>
-                </Row>
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
-        </div>
-      </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Content className={styles.contextMenu}>
-          {menuLink?.kind === "url" && (
-            <TerminalLinkMenuItems url={menuLink.url} paneId={paneId} containerRef={containerRef} />
-          )}
-          {menuLink?.kind === "file" && (
-            <TerminalFileLinkMenuItems link={menuLink} paneId={paneId} containerRef={containerRef} />
-          )}
-          <ContextMenu.Item
-            className={styles.contextMenuItem}
-            onSelect={() => {
-              const sel = term?.getSelection();
-              if (sel) navigator.clipboard.writeText(sel);
-            }}
-          >
-            <Clipboard size={14} />
-            Copy
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            className={styles.contextMenuItem}
-            onSelect={() => {
-              const readClipboardText = () => {
-                navigator.clipboard.readText().then((text) => {
-                  if (text) write(text);
-                });
-              };
-              if (term && isWebApp()) {
-                // The browser's clipboard holds the image. Its
-                // async read prompts in Chromium and is limited elsewhere, so
-                // anything short of an image falls back to text.
-                void pasteWebClipboard(term, paneId, readClipboardText);
-              } else if (term && isRemotePane(paneId)) {
-                void pasteClipboardImage(term, paneId, readClipboardText);
-              } else {
-                readClipboardText();
-              }
-            }}
-          >
-            <ClipboardPaste size={14} />
-            Paste
-          </ContextMenu.Item>
+              <Clipboard size={14} />
+              Copy
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className={styles.contextMenuItem}
+              onSelect={() => {
+                const readClipboardText = () => {
+                  navigator.clipboard.readText().then((text) => {
+                    if (text) write(text);
+                  });
+                };
+                if (term && isWebApp()) {
+                  // The browser's clipboard holds the image. Its
+                  // async read prompts in Chromium and is limited elsewhere, so
+                  // anything short of an image falls back to text.
+                  void pasteWebClipboard(term, paneId, readClipboardText);
+                } else if (term && isRemotePane(paneId)) {
+                  void pasteClipboardImage(term, paneId, readClipboardText);
+                } else {
+                  readClipboardText();
+                }
+              }}
+            >
+              <ClipboardPaste size={14} />
+              Paste
+            </ContextMenu.Item>
 
-          <ContextMenu.Separator className={styles.contextMenuSeparator} />
+            <ContextMenu.Separator className={styles.contextMenuSeparator} />
 
-          <PaneMenuItems paneId={paneId} workspaceKey={workspaceKey} containerRef={containerRef} />
+            <PaneMenuItems paneId={paneId} workspaceKey={workspaceKey} containerRef={containerRef} />
 
-          <ContextMenu.Separator className={styles.contextMenuSeparator} />
+            <ContextMenu.Separator className={styles.contextMenuSeparator} />
 
-          <ContextMenu.Item
-            className={styles.contextMenuItem}
-            onSelect={reset}
-          >
-            <RotateCw size={14} />
-            Reset Terminal
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            className={`${styles.contextMenuItem} ${styles.contextMenuItemDanger}`}
-            onSelect={() => closePaneById(paneId)}
-          >
-            <X size={14} />
-            Close Terminal
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
+            <ContextMenu.Item
+              className={styles.contextMenuItem}
+              onSelect={reset}
+            >
+              <RotateCw size={14} />
+              Reset Terminal
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className={`${styles.contextMenuItem} ${styles.contextMenuItemDanger}`}
+              onSelect={() => closePaneById(paneId)}
+            >
+              <X size={14} />
+              Close Terminal
+            </ContextMenu.Item>
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+    </div>
   );
 }

@@ -45,6 +45,14 @@ _Avoid_: detector state, agent state
 The one module, in Electron main, that turns a pane's **Status signals** into its **Agent status**.
 _Avoid_: detector, relay
 
+**Resume record**:
+What the **Daemon** keeps of a program's verified OSC 7577 report in a plain pane: the
+command (argv and directory) that brings the program back after a cold restore, owned
+by its process and persisted under `~/.manor/resume` on the host that runs the pane.
+Offered back in the pane's resume strip, or run without asking for a program trusted in
+Settings › Terminal. Agent panes have none; Manor resumes the **Agent** itself.
+_Avoid_: resume command (that is an **Agent**'s), session restore, resurrect
+
 **Resume rule**:
 Per **Agent kind**, the arguments that resume or fork a **Session**, and each flag the
 agent was launched with, kept (it shapes the session: model, permissions) or dropped

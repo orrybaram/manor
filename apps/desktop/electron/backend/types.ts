@@ -18,6 +18,7 @@ import type {
   PaneInspection,
 } from "../terminal-host/types";
 import type { MachineFacts } from "./machine-facts";
+import type { ResumeAction, ResumeResult } from "../terminal-host/program-resume/link";
 
 export type { MachineFacts } from "./machine-facts";
 
@@ -89,6 +90,12 @@ export interface PtyBackend {
    * such session. Main resyncs with it after a reconnect.
    */
   getPaneFacts(sessionId: string): Promise<PaneFacts | null>;
+
+  /**
+   * A restored pane's Program resume offer, on the host that runs it: read
+   * it, run it, or dismiss it. Null when there is none.
+   */
+  resume(sessionId: string, action: ResumeAction): Promise<ResumeResult>;
 
   /**
    * What runs in a session (`PaneInspection`). Null when the host has no

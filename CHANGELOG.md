@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.28.0] - 2026-11-30
+
+### Features
+
+- **Program resume**
+  - Programs can register how to restart themselves with OSC 7577. After a cold restore, such as a daemon restart or a reboot, the pane shows that command on a strip so you can run it.
+  - If you trust a program, its resume command runs right away. Manage the list in Settings › Terminal. Agents can't add programs to it.
+  - The strip only types the command at the shell's own prompt and tells you when the shell is busy.
+  - Agent panes don't use this. Agents still resume the way Manor already handles them.
+- Any program in a pane can report its status with OSC 7501: working, blocked, done or error, with a message and progress. Manor shows the status on the pane's tab. Panes that are blocked, failed or finished show up in Needs you.
+- **Agents**
+  - Manor now supports Gemini CLI, Copilot CLI and Crush. It can launch them, recognise them running in a pane and resume their sessions.
+  - Gemini CLI and Copilot CLI report their status through hooks. Manor installs these hooks only where you use those CLIs.
+  - Crush can't start with a prompt. If you launch it with one, it opens without the prompt and Manor tells you.
+- **Welcome**
+  - With no projects yet, the desktop now shows Welcome, a set of five setup steps. Skip skips only the current step, and Finish lists what you skipped.
+  - Finish hands the new project to a Setup agent. The agent tests its setup script in a scratch workspace and reports what it did in four lists: Applied, Already set, Couldn't do and Pending.
+  - You can edit the Setup agent's brief in Settings › Prompts, under "Set up a new project".
+  - A project added from Welcome skips the five-step wizard. Projects you add later still get the wizard.
+- **Dashboard**
+  - Home now opens on Needs you and a table of every open PR. Each PR row shows its CI, review, thread and merge status. On a wide pane, stats sit in a side rail.
+  - Each Needs you row says why the item needs you.
+  - Merge opens the same PR card as the sidebar, so you can pick a merge method and clean up the workspace there.
+  - The Needs you count now shows on the sidebar's Dashboard row and on the rail icon.
+- Phone: When a terminal has the keyboard, a bar with Esc, Tab, Ctrl and arrow keys floats above the soft keyboard. Ctrl applies to the next key only. Swiping right on the bar no longer opens the drawer.
+- Right-click a project header and choose **Open on GitHub** to open its `origin`. For other git hosts the item is called **Open Repository**.
+- CLI: `update-project --commands` replaces a project's commands.
+
+### Fixes
+
+- Claude now launches as plain `claude`, so your own permission mode applies. Before, Manor added a flag that turned all permission checks off.
+
+### Improvements
+
+- Each Trophy Room track now gives a title at its first badge and at halfway, not only when you finish the track. Lord of the Manor still has a single title.
+- When you resume, fork or freshly launch an agent, Manor now keeps only the launch flags listed for that kind of agent. Before, it removed a few session flags and kept all the others.
+
 ## [Unreleased]
 
 ### Features

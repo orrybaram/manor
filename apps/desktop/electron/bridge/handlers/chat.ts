@@ -124,7 +124,7 @@ export async function chatSteer(
   ctx: HandlerCtx<ChatDeps>,
   paneId: string,
   text: string,
-  interruptKeys: string | null,
+  interruptKeys: readonly string[] | null,
   /** The pane's harness, when the caller knows it better than the mirror
    *  does: the mirror knows only this host's agents. */
   agentKind?: AgentKind,
@@ -136,8 +136,8 @@ export async function chatSteer(
     ? (adapterFor(agentKind) ?? claudeAdapter).promptWrites(text)
     : ctx.deps.chatMirror.input(paneId).promptWrites(text);
   return enqueueWrite(paneId, async () => {
-    if (interruptKeys) {
-      ctx.deps.backend.pty.write(paneId, interruptKeys);
+    if (interruptKeys && interruptKeys.length > 0) {
+      await writeKeys(ctx, paneId, interruptKeys);
       await pause(STEER_GAP_MS);
     }
     for (const [i, data] of writes.entries()) {
@@ -147,16 +147,34 @@ export async function chatSteer(
   });
 }
 
+/** Each key its own write, `INTERRUPT_GAP_MS` apart. Call inside the pane's queue. */
+async function writeKeys(
+  ctx: HandlerCtx<ChatDeps>,
+  paneId: string,
+  keys: readonly string[],
+): Promise<void> {
+  for (const [i, key] of keys.entries()) {
+    if (i > 0) await pause(INTERRUPT_GAP_MS);
+    ctx.deps.backend.pty.write(paneId, key);
+  }
+}
+
+/**
+ * Write a stop sequence (`interruptKeysFor`) into the pane, one key per
+ * write with a gap between, in the pane's write queue.
+ */
+export function chatWriteKeys(
+  ctx: HandlerCtx<ChatDeps>,
+  paneId: string,
+  keys: readonly string[],
+): Promise<void> {
+  return enqueueWrite(paneId, () => writeKeys(ctx, paneId, keys));
+}
+
 /** What stops the pane's agent mid-turn in its own TUI: Esc, for Claude. */
 export function chatInterrupt(ctx: HandlerCtx<ChatDeps>, paneId: string): Promise<void> {
   assertString(paneId, "paneId");
-  const keys = ctx.deps.chatMirror.input(paneId).interruptKeys;
-  return enqueueWrite(paneId, async () => {
-    for (const [i, key] of keys.entries()) {
-      if (i > 0) await pause(INTERRUPT_GAP_MS);
-      ctx.deps.backend.pty.write(paneId, key);
-    }
-  });
+  return chatWriteKeys(ctx, paneId, ctx.deps.chatMirror.input(paneId).interruptKeys);
 }
 
 /** One navigation key into the pane, for driving a TUI menu from the phone. */

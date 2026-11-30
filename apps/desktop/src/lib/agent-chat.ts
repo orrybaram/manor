@@ -9,7 +9,7 @@
  * `TranscriptAdapter` (`electron/chat-mirror/adapters`), which only main has.
  */
 
-type AgentKind = "claude" | "codex" | "pi" | "opencode";
+type AgentKind = "claude" | "codex" | "pi" | "opencode" | "gemini" | "copilot" | "crush";
 
 export interface AgentChat {
   /** What the chat calls the agent: "Claude", "Codex", "pi", "opencode". */
@@ -57,6 +57,30 @@ const AGENT_CHATS: Record<AgentKind, AgentChat> = {
     commands: "none",
     clearCommands: [],
     // One Esc only arms opencode's interrupt; the second stops the turn.
+    interruptKeys: [ESC, ESC],
+    answersPickers: false,
+  },
+  // No transcript adapter yet (not in `CHAT_KINDS`): these only name the
+  // agent and say how to stop it.
+  gemini: {
+    name: "Gemini",
+    commands: "none",
+    clearCommands: ["clear"],
+    interruptKeys: [ESC],
+    answersPickers: false,
+  },
+  copilot: {
+    name: "Copilot",
+    commands: "none",
+    clearCommands: ["clear", "new", "reset"],
+    interruptKeys: [ESC],
+    answersPickers: false,
+  },
+  crush: {
+    name: "Crush",
+    commands: "none",
+    clearCommands: [],
+    // Like opencode: the first Esc arms the cancel, the second stops the turn.
     interruptKeys: [ESC, ESC],
     answersPickers: false,
   },

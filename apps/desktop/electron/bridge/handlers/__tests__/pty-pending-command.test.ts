@@ -7,7 +7,7 @@
  * already running.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { ptyCreate } from "../pty";
 import { localCtx } from "../../method";
@@ -89,7 +89,10 @@ describe("ptyCreate and pending commands", () => {
   });
 
   // A successful create attaches its caller as a viewer of the pane.
-  afterEach(() => resetAttachments());
+  afterEach(() => {
+    resetAttachments();
+    vi.restoreAllMocks();
+  });
 
   it("writes the queued command when the session is fresh", async () => {
     pendingCommands.set(PANE, "echo hello");
@@ -320,6 +323,29 @@ describe("ptyCreate and pending commands", () => {
       expect(requeued?.text).toBe("claude");
       expect(requeued?.prompt).toBe(PROMPT);
       expect(requeued?.requeued).toBe(true);
+    });
+
+    it("hands gemini and copilot the prompt after -i, so they stay interactive", async () => {
+      for (const kind of ["gemini", "copilot"]) {
+        hostWrites.length = 0;
+        afterReady.length = 0;
+        pendingCommands.set(PANE, `${kind} --yolo`, "agent-startup", { prompt: PROMPT });
+
+        await ptyCreate(localCtx(deps), PANE, "/repo", 80, 24);
+
+        const { path } = hostWrites[0];
+        expect(afterReady).toEqual([[PANE, `${kind} --yolo -i "$(cat '${path}'; rm -f '${path}')"\r`]]);
+      }
+    });
+
+    it("launches crush without the prompt, which it can't take", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      pendingCommands.set(PANE, "crush", "agent-startup", { prompt: PROMPT });
+
+      await ptyCreate(localCtx(deps), PANE, "/repo", 80, 24);
+
+      expect(hostWrites).toEqual([]);
+      expect(afterReady).toEqual([[PANE, "crush\r"]]);
     });
 
     it("leaves a command without a prompt alone", async () => {

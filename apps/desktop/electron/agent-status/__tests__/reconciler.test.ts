@@ -1560,3 +1560,35 @@ describe("reconcile: background subagents", () => {
     expect(reconcile(start, hook(ev("SessionEnd")), ctx({ existingAgent: agent() })).state.finishedSubagents.size).toBe(0);
   });
 });
+
+describe("H-1: a gemini or copilot run nested in another agent's pane", () => {
+  it("ignores a `gemini -p` Claude runs mid-turn: the turn, root and kind stay Claude's", () => {
+    const results = run([
+      facts({ foreground: fg("claude", "claude") }),
+      hook(ev("SessionStart", "claude-1")),
+      hook(ev("UserPromptSubmit", "claude-1")),
+      hook(ev("SessionStart", "gemini-1", "gemini")),
+      hook(ev("UserPromptSubmit", "gemini-1", "gemini")),
+      hook(ev("Stop", "gemini-1", "gemini")),
+    ]);
+    const last = results[results.length - 1];
+    expect(last.state.rootSessionId).toBe("claude-1");
+    expect(last.state.kind).toBe("claude");
+    expect(last.state.status).toBe("thinking");
+    expect(results.slice(3).flatMap((r) => r.effects)).toEqual([]);
+    expect(results[3].reason).toBe("SessionStart hook from gemini nested in claude ignored");
+  });
+
+  it("takes gemini's hooks when gemini is the pane's foreground, or none is known yet", () => {
+    const own = run([facts({ foreground: fg("gemini", "gemini") }), hook(ev("SessionStart", "gemini-1", "gemini"))]);
+    expect(own[1].state.rootSessionId).toBe("gemini-1");
+    expect(own[1].state.kind).toBe("gemini");
+    const shell = run([facts({ foreground: fg("zsh") }), hook(ev("SessionStart", "copilot-1", "copilot"))]);
+    expect(shell[1].state.rootSessionId).toBe("copilot-1");
+  });
+
+  it("leaves the other kinds' hooks alone: theirs carry the pane's launch kind", () => {
+    const results = run([facts({ foreground: fg("claude", "claude") }), hook(ev("SessionStart", "x-1", "codex"))]);
+    expect(results[1].state.rootSessionId).toBe("x-1");
+  });
+});

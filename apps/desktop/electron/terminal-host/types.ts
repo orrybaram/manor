@@ -413,7 +413,7 @@ export function parseHello(line: string): BridgeHello | null {
 
 // ── Agent status types ──
 
-export type AgentKind = "claude" | "opencode" | "codex" | "pi";
+export type AgentKind = "claude" | "opencode" | "codex" | "pi" | "gemini" | "copilot" | "crush";
 
 /**
  * The one live state shown for an Agent's pane. There is no

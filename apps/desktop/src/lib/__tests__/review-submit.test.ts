@@ -181,6 +181,26 @@ describe("submitReview", () => {
     expect(write.mock.calls[0]).toEqual(["pane-1", "\x03"]);
   });
 
+  it("sends crush's two Escs as separate writes, a gap apart, before the prompt", async () => {
+    vi.useFakeTimers();
+    try {
+      submitReview(WS_PATH, [makeComment()], {
+        kind: "agent",
+        agent: makeAgent({ agentKind: "crush" }),
+      });
+      expect(write.mock.calls).toEqual([["pane-1", "\x1b"]]);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(write.mock.calls[1]).toEqual(["pane-1", "\x1b"]);
+      // The prompt waits a steer's gap, so Esc and its first letter aren't Alt+<letter>.
+      await vi.advanceTimersByTimeAsync(499);
+      expect(write).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(write).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("toasts what was sent and where", () => {
     submitReview(
       WS_PATH,

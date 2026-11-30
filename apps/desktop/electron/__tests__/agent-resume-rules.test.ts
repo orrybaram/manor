@@ -94,6 +94,36 @@ const RESUME_CASES: Record<AgentKind, Case[]> = {
     ["opencode run 'fix the tests' --prompt hi", "opencode --session ID"],
     ["opencode --log-level DEBUG --pure", "opencode --log-level DEBUG --pure --session ID"],
   ],
+  gemini: [
+    ["gemini", "gemini --resume ID"],
+    ["gemini --resume latest --yolo", "gemini --yolo --resume ID"],
+    ["gemini -r", "gemini --resume ID"],
+    ["gemini -m gemini-2.5-pro -i 'fix the tests'", "gemini -m gemini-2.5-pro --resume ID"],
+    ["gemini --approval-mode auto_edit --include-directories ../a ../b -d", "gemini --approval-mode auto_edit --include-directories ../a ../b -d --resume ID"],
+    ["gemini -p hi --output-format json", "gemini --resume ID"],
+    ["gemini --session-id abc -w feature -e ext1 ext2", "gemini -e ext1 ext2 --resume ID"],
+    ["gemini 'what now'", "gemini --resume ID"],
+    ["node /opt/lib/node_modules/@google/gemini-cli/bundle/gemini.js --sandbox", "node /opt/lib/node_modules/@google/gemini-cli/bundle/gemini.js --sandbox --resume ID"],
+  ],
+  copilot: [
+    ["copilot", "copilot --resume ID"],
+    ["copilot --continue --allow-all-tools", "copilot --allow-all-tools --resume ID"],
+    ["copilot --resume=old --model=gpt-5", "copilot --model=gpt-5 --resume ID"],
+    ["copilot -r --yolo", "copilot --yolo --resume ID"],
+    ["copilot -i 'fix the tests' --add-dir ../a ../b", "copilot --add-dir ../a ../b --resume ID"],
+    ["copilot --allow-tool 'shell(git)' write --deny-tool 'shell(rm)'", "copilot --allow-tool 'shell(git)' write --deny-tool 'shell(rm)' --resume ID"],
+    ["copilot -p hi -s --share", "copilot --resume ID"],
+    ["copilot --session-id abc -n mine --no-banner", "copilot --no-banner --resume ID"],
+    ["copilot -C ../repo --log-level debug", "copilot -C ../repo --log-level debug --resume ID"],
+  ],
+  crush: [
+    ["crush", "crush --session ID"],
+    ["crush -C --yolo", "crush --yolo --session ID"],
+    ["crush -s old -yy", "crush -yy --session ID"],
+    ["crush --session=old -c ../repo -D ~/.crush -d", "crush -c ../repo -D ~/.crush -d --session ID"],
+    ["crush run 'fix the tests'", "crush --session ID"],
+    ["/home/me/go/bin/crush --continue", "/home/me/go/bin/crush --session ID"],
+  ],
 };
 
 describe("resumeCommand", () => {
@@ -128,6 +158,9 @@ describe("forkCommand", () => {
     ["opencode", "opencode -s old --model m", "s1", "", "opencode --model m --session s1 --fork"],
     ["pi", "pi --session x --thinking high", "s1", "/p/a b.jsonl", "pi --thinking high --fork '/p/a b.jsonl'"],
     ["pi", "pi", "s1", "", null],
+    ["gemini", "gemini --yolo", "s1", "", null],
+    ["copilot", "copilot --allow-all-tools", "s1", "", null],
+    ["crush", "crush -y", "s1", "", null],
     ["claude", "claude", "", "/t.jsonl", null],
   ])("%s: %s", (kind, launch, id, sessionPath, forked) => {
     expect(forkCommand(kind, launch, id, sessionPath)).toBe(forked);
@@ -142,6 +175,9 @@ describe("freshCommand", () => {
     ["codex", "codex --yolo resume --last", "codex --yolo"],
     ["pi", "pi --session /a.jsonl --thinking high", "pi --thinking high"],
     ["opencode", "opencode --session=ses_1 -c", "opencode"],
+    ["gemini", "gemini --resume latest -y -i 'go'", "gemini -y"],
+    ["copilot", "copilot --continue --allow-all-tools", "copilot --allow-all-tools"],
+    ["crush", "crush -s old --yolo", "crush --yolo"],
   ])("%s: %s", (kind, launch, fresh) => {
     expect(freshCommand(kind, launch)).toBe(fresh);
   });

@@ -18,6 +18,9 @@ const KIND_LABELS: Record<AgentKind, string> = {
   codex: "Codex",
   opencode: "opencode",
   pi: "pi",
+  gemini: "Gemini",
+  copilot: "Copilot",
+  crush: "Crush",
 };
 
 /** ⌘↵ on a Mac, Ctrl+↵ elsewhere. */

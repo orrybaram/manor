@@ -5,6 +5,8 @@
  * change and whether the chosen branch exists on the chosen host.
  */
 
+import { sanitizeBranchName } from "../utils/branch-name";
+
 /** What these helpers need of a project. */
 interface DialogProject {
   id: string;
@@ -142,5 +144,56 @@ export function checkBranchOnHost(input: {
   return {
     state: "missing",
     message: `"${branch}" isn't on ${hostName}. Push it to origin first, then create the workspace there.`,
+  };
+}
+
+/** Longest workspace name the dialog accepts. */
+export const WORKSPACE_NAME_MAX = 200;
+
+export type NewWorkspaceNames =
+  | { ok: false; error: string }
+  | {
+      ok: true;
+      name: string;
+      branch: string;
+      /**
+       * Only a prompt was given: the workspace takes `generatedName` for now,
+       * and the agent is asked to name it.
+       */
+      agentNames: boolean;
+    };
+
+/**
+ * The name and new branch a "new branch" create uses. Every field is
+ * optional: a name names the branch, a branch alone names the workspace,
+ * and with neither the workspace takes `generatedName` (a word name), which
+ * the agent replaces when there is a prompt to work from.
+ */
+export function newWorkspaceNames(input: {
+  name: string;
+  branchName: string;
+  generatedName: string;
+  hasPrompt: boolean;
+}): NewWorkspaceNames {
+  const name = input.name.trim();
+  const branch = input.branchName.trim();
+  if (name.length > WORKSPACE_NAME_MAX) {
+    return { ok: false, error: `Name must be ${WORKSPACE_NAME_MAX} characters or fewer` };
+  }
+  if (name) {
+    // A name with nothing git can use (all emoji) still gets a branch.
+    return {
+      ok: true,
+      name,
+      branch: branch || sanitizeBranchName(name) || input.generatedName,
+      agentNames: false,
+    };
+  }
+  if (branch) return { ok: true, name: branch, branch, agentNames: false };
+  return {
+    ok: true,
+    name: input.generatedName,
+    branch: input.generatedName,
+    agentNames: input.hasPrompt,
   };
 }

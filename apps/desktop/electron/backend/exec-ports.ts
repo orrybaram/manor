@@ -36,19 +36,40 @@ function isIpv6Loopback(address: string): boolean {
   return address === "[::1]" || address === "::1";
 }
 
+/** An address `localhost` reaches a listener on: a wildcard or loopback. */
+function reachableAsLocalhost(address: string): boolean {
+  const bare = address.replace(/^\[|\]$/g, "");
+  return (
+    bare === "*" ||
+    bare === "0.0.0.0" ||
+    bare === "::" ||
+    bare === "::1" ||
+    bare.startsWith("127.") ||
+    bare === "::ffff:127.0.0.1"
+  );
+}
+
 /**
  * One `ScannedPort` per port, the first socket's pid winning (as lsof lists
  * them). A port every one of whose sockets is bound to `[::1]` only is
  * marked with `loopbackHost: "::1"`: a forward to the box's 127.0.0.1 would
- * not reach it.
+ * not reach it. One bound only to one specific other address carries it as
+ * `bindAddress`.
  */
 function collapseListeners(sockets: ListenSocket[]): ScannedPort[] {
-  const byPort = new Map<number, { port: ScannedPort; v6Only: boolean }>();
+  const byPort = new Map<
+    number,
+    { port: ScannedPort; v6Only: boolean; specific: string | null }
+  >();
   for (const socket of sockets) {
     const v6 = isIpv6Loopback(socket.address);
+    const specific = reachableAsLocalhost(socket.address)
+      ? null
+      : socket.address.replace(/^\[|\]$/g, "");
     const seen = byPort.get(socket.port);
     if (seen) {
       seen.v6Only &&= v6;
+      if (seen.specific !== specific) seen.specific = null;
       continue;
     }
     byPort.set(socket.port, {
@@ -60,10 +81,12 @@ function collapseListeners(sockets: ListenSocket[]): ScannedPort[] {
         hostname: null,
       },
       v6Only: v6,
+      specific,
     });
   }
-  return Array.from(byPort.values(), ({ port, v6Only }) => {
+  return Array.from(byPort.values(), ({ port, v6Only, specific }) => {
     if (v6Only) port.loopbackHost = "::1";
+    if (specific) port.bindAddress = specific;
     return port;
   });
 }
@@ -160,6 +183,37 @@ async function stdoutEvenOnFailure(
   }
 }
 
+/** `pid ppid` lines (as `ps -o pid,ppid` prints them) into parent by pid. */
+export function parsePsTree(output: string): Map<number, number> {
+  const parents = new Map<number, number>();
+  for (const line of output.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+    if (match) parents.set(Number(match[1]), Number(match[2]));
+  }
+  return parents;
+}
+
+/** `root` and every process below it in `parents` (parent by pid). */
+export function descendantsOf(parents: ReadonlyMap<number, number>, root: number): Set<number> {
+  const children = new Map<number, number[]>();
+  for (const [pid, ppid] of parents) {
+    if (pid === ppid) continue;
+    const list = children.get(ppid);
+    if (list) list.push(pid);
+    else children.set(ppid, [pid]);
+  }
+  const found = new Set<number>([root]);
+  const queue = [root];
+  while (queue.length > 0) {
+    for (const child of children.get(queue.pop()!) ?? []) {
+      if (found.has(child)) continue;
+      found.add(child);
+      queue.push(child);
+    }
+  }
+  return found;
+}
+
 /**
  * Listening ports on whichever machine an `Exec` reaches. The uid
  * whose listeners count, the home directory never attributed to a
@@ -190,32 +244,9 @@ export class ExecPortsBackend implements PortsBackend {
   ) {}
 
   async scan(workspacePaths: string[]): Promise<ScannedPort[]> {
-    let uid: number;
-    let platform: PortsPlatform;
-    try {
-      uid = await this.facts.uid();
-      platform = parsePlatform(await this.facts.platform());
-    } catch {
-      return [];
-    }
-
-    let results: ScannedPort[];
-    let cwdsByPid: (pids: number[]) => Promise<Map<number, string>>;
-    if (platform === "linux" && !this.ssMissing) {
-      const ss = await this.scanSs(uid);
-      if (ss === "missing") {
-        this.ssMissing = true;
-        results = await this.scanLsof(PATH_LSOF, uid);
-        cwdsByPid = (pids) => this.cwdsByPid(pids, PATH_LSOF);
-      } else {
-        results = ss;
-        cwdsByPid = (pids) => this.cwdsByProcfs(pids);
-      }
-    } else {
-      const lsof = platform === "darwin" ? DARWIN_LSOF : PATH_LSOF;
-      results = await this.scanLsof(lsof, uid);
-      cwdsByPid = (pids) => this.cwdsByPid(pids, lsof);
-    }
+    const scanned = await this.listeners();
+    if (!scanned) return [];
+    const { results, cwdsByPid } = scanned;
 
     // Asked even with no listeners, so the cache forgets every pid.
     const cwds =
@@ -239,6 +270,72 @@ export class ExecPortsBackend implements PortsBackend {
     return results
       .filter((p) => p.workspacePath !== null)
       .sort((a, b) => a.port - b.port);
+  }
+
+  /**
+   * Every listener of this machine's user, one per port, unattributed — and
+   * how to look up their cwds with the scanner that found them. Null when the
+   * machine's facts could not be read.
+   */
+  private async listeners(): Promise<{
+    results: ScannedPort[];
+    cwdsByPid: (pids: number[]) => Promise<Map<number, string>>;
+  } | null> {
+    let uid: number;
+    let platform: PortsPlatform;
+    try {
+      uid = await this.facts.uid();
+      platform = parsePlatform(await this.facts.platform());
+    } catch {
+      return null;
+    }
+
+    if (platform === "linux" && !this.ssMissing) {
+      const ss = await this.scanSs(uid);
+      if (ss !== "missing") {
+        return { results: ss, cwdsByPid: (pids) => this.cwdsByProcfs(pids) };
+      }
+      this.ssMissing = true;
+      return {
+        results: await this.scanLsof(PATH_LSOF, uid),
+        cwdsByPid: (pids) => this.cwdsByPid(pids, PATH_LSOF),
+      };
+    }
+    const lsof = platform === "darwin" ? DARWIN_LSOF : PATH_LSOF;
+    return {
+      results: await this.scanLsof(lsof, uid),
+      cwdsByPid: (pids) => this.cwdsByPid(pids, lsof),
+    };
+  }
+
+  /**
+   * The ports `rootPid` or any process below it listens on, sorted: a
+   * pane's dev server, found from the pane's shell. Whatever cwd it runs
+   * in, so a server started outside every workspace still counts.
+   */
+  async listenersUnder(rootPid: number): Promise<ScannedPort[]> {
+    const [scanned, tree] = await Promise.all([this.listeners(), this.processTree()]);
+    if (!scanned || scanned.results.length === 0) return [];
+    const under = descendantsOf(tree, rootPid);
+    return scanned.results.filter((p) => under.has(p.pid)).sort((a, b) => a.port - b.port);
+  }
+
+  /**
+   * Every process's parent on this machine. `ps -A -o pid= -o ppid=` works
+   * on macOS and procps; BusyBox's `ps` takes no `-A` but lists everything
+   * anyway, under a header the parser skips.
+   */
+  private async processTree(): Promise<Map<number, number>> {
+    for (const args of [["-A", "-o", "pid=", "-o", "ppid="], ["-o", "pid,ppid"]]) {
+      try {
+        const { stdout } = await this.execImpl.file("ps", args, { timeout: 5000 });
+        const tree = parsePsTree(stdout);
+        if (tree.size > 0) return tree;
+      } catch {
+        // Try the next form.
+      }
+    }
+    return new Map();
   }
 
   /**

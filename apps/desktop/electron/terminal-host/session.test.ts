@@ -1142,6 +1142,84 @@ describe("Session", () => {
       ]);
     });
   });
+
+  describe("Program status (OSC 7501)", () => {
+    const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+
+    function typedInto(s: Session): () => string {
+      let text = "";
+      const decoder = new FrameDecoder((type, payload) => {
+        if (type === MSG.WRITE) text += payload.toString("utf-8");
+      });
+      (s as any).subprocess.stdin.on("data", (c: Buffer) => decoder.push(c));
+      return () => text;
+    }
+
+    const states = () => (session.getPaneFacts().programStatus ?? []).map((r) => r.state);
+
+    it("answers the feature query on the pty, and nothing else", async () => {
+      session.spawn();
+      const typed = typedInto(session);
+      pushDataFrame(session, "\x1b]7501;?\x1b\\");
+      pushDataFrame(session, "\x1b]7501;state=working\x07");
+      await session.getSnapshot();
+      expect(typed()).toBe(
+        "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\",
+      );
+    });
+
+    it("carries records in Pane facts, split across chunks", async () => {
+      const { socket, written } = mockSocket();
+      session.attachClient(socket);
+      pushDataFrame(session, `\x1b]7501;state=blocked:kind=permission:app=tf:msg=${b64("Apply?")}`);
+      pushDataFrame(session, "\x1b\\");
+      await session.getSnapshot();
+      expect(session.getPaneFacts().programStatus).toEqual([
+        { id: "", state: "blocked", kind: "permission", app: "tf", msg: "Apply?", seq: 1 },
+      ]);
+      const last = written.map((l) => JSON.parse(l) as StreamEvent).filter((e) => e.type === "paneFacts").pop();
+      expect(last && last.type === "paneFacts" && last.facts.programStatus?.[0].state).toBe("blocked");
+    });
+
+    it("ignores malformed and oversize reports", async () => {
+      pushDataFrame(session, "\x1b]7501;state=done:msg=not_base64\x07");
+      pushDataFrame(session, `\x1b]7501;state=done:msg=${b64("bad\nline")}\x07`);
+      pushDataFrame(session, `\x1b]7501;state=done:msg=${b64("x".repeat(3000))}\x07`);
+      pushDataFrame(session, "\x1b]7501;app=nostate\x07");
+      await session.getSnapshot();
+      expect(session.getPaneFacts().programStatus).toBeUndefined();
+    });
+
+    it("drops working and blocked at the next prompt; done stays", async () => {
+      pushDataFrame(session, "\x1b]7501;state=working:id=a\x07\x1b]7501;state=blocked:id=b\x07");
+      pushDataFrame(session, "\x1b]7501;state=done:id=c\x07");
+      await session.getSnapshot();
+      expect(states()).toEqual(["working", "blocked", "done"]);
+      pushDataFrame(session, "\x1b]133;D;0\x1b\\");
+      await session.getSnapshot();
+      expect(states()).toEqual(["working", "blocked", "done"]);
+      pushDataFrame(session, "\x1b]133;A\x1b\\$ ");
+      await session.getSnapshot();
+      expect(states()).toEqual(["done"]);
+    });
+
+    it("drops working and blocked when the process exits", async () => {
+      pushDataFrame(session, "\x1b]7501;state=working\x07");
+      await session.getSnapshot();
+      pushExitFrame(session, 0);
+      await session.getSnapshot();
+      expect(session.getPaneFacts().programStatus).toBeUndefined();
+    });
+
+    it("removes every record on a full reset (RIS)", async () => {
+      pushDataFrame(session, "\x1b]7501;state=done\x07\x1b]7501;state=error:id=x\x07");
+      await session.getSnapshot();
+      expect(states()).toEqual(["done", "error"]);
+      pushDataFrame(session, "\x1bc");
+      await session.getSnapshot();
+      expect(session.getPaneFacts().programStatus).toBeUndefined();
+    });
+  });
 });
 
 describe("buildShellEnv", () => {
@@ -1328,5 +1406,54 @@ describe("marksPrompt", () => {
     expect(marksPrompt("/bin/zsh", ["-c", "make"])).toBe(false);
     expect(marksPrompt("/bin/bash", [])).toBe(false);
     expect(marksPrompt("/usr/bin/fish", [])).toBe(false);
+  });
+});
+
+describe("Session inspection", () => {
+  let session: Session;
+  const table = {
+    foregroundGroup: async () => 4242,
+    groupMembers: async () => [4242],
+    name: async (pid: number) => (pid === 4242 ? "vim" : "zsh"),
+    command: async (pid: number) => (pid === 4242 ? "vim x.md" : "zsh"),
+  };
+
+  beforeEach(() => {
+    session = new Session("inspect-session", "/tmp", 10, 5);
+  });
+
+  it("records the last command's exit status from OSC 133;D", async () => {
+    expect((await session.inspect(table)).lastCommand).toBeNull();
+    pushDataFrame(session, "\x1b]133;A\x1b\\$ false\r\n\x1b]133;D;1\x1b\\\x1b]133;A\x1b\\$ ");
+    const { lastCommand } = await session.inspect(table);
+    expect(lastCommand?.exitCode).toBe(1);
+    expect(lastCommand?.at).toBeGreaterThan(Date.now() - 5_000);
+
+    pushDataFrame(session, "true\r\n\x1b]133;D;0\x1b\\\x1b]133;A\x1b\\$ ");
+    expect((await session.inspect(table)).lastCommand?.exitCode).toBe(0);
+    // A prompt alone (Enter on an empty line) leaves the last status as it was.
+    pushDataFrame(session, "\r\n\x1b]133;A\x1b\\$ ");
+    expect((await session.inspect(table)).lastCommand?.exitCode).toBe(0);
+  });
+
+  it("reports the alternate screen while a TUI has it", async () => {
+    expect((await session.inspect(table)).screen).toBe("primary");
+    pushDataFrame(session, "\x1b[?1049h");
+    expect((await session.inspect(table)).screen).toBe("alternate");
+    pushDataFrame(session, "\x1b[?1049l");
+    expect((await session.inspect(table)).screen).toBe("primary");
+  });
+
+  it("looks up the foreground from its shell's pid, and stops once it exits", async () => {
+    (session as any).pid = 100;
+    expect((await session.inspect(table)).foreground).toEqual({
+      pid: 4242,
+      name: "vim",
+      command: "vim x.md",
+      shell: false,
+    });
+    pushExitFrame(session, 3);
+    const gone = await session.inspect(table);
+    expect(gone).toMatchObject({ alive: false, exitCode: 3, foreground: null, pid: 100 });
   });
 });

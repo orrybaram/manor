@@ -1,6 +1,7 @@
 import type { NeedsYouCard, NeedsYouCardContext } from "../../../lib/home-dashboard-studio";
 import type { NeedsYouTier } from "../../../lib/home-dashboard";
 import { PR_BLOCKER } from "../../../lib/pr-readiness";
+import { displayProgramText } from "../../../lib/program-status";
 
 /**
  * Card accent per Needs-you tier (red / yellow / green / cyan).
@@ -16,11 +17,15 @@ const TIER_COLOR: Record<NeedsYouTier, string> = {
 
 const TONE_COLOR = { bad: "var(--red)", warn: "var(--yellow)" };
 
-/** A card's accent: its blocker's tone for a blocked PR, otherwise its tier's colour. */
+/**
+ * A card's accent: its blocker's tone for a blocked PR, yellow for a program
+ * waiting on a login, otherwise its tier's colour.
+ */
 export function cardColor(card: NeedsYouCard): string {
   if (card.kind === "pr" && card.blocker) {
     return TONE_COLOR[PR_BLOCKER[card.blocker.kind].tone];
   }
+  if (card.kind === "program" && card.attention === "auth") return "var(--yellow)";
   return TIER_COLOR[card.tier];
 }
 
@@ -34,14 +39,23 @@ const KIND_LABEL: Record<NeedsYouCardContext["kind"], string> = {
   threads: PR_BLOCKER.threads.title,
   finished: "Finished",
   ready: "Ready to merge",
+  "program-permission": "Needs approval",
+  "program-question": "Needs an answer",
+  "program-auth": "Needs login",
+  "program-error": "Failed",
+  "program-done": "Finished",
 };
 
 export function needsYouKindLabel(card: NeedsYouCard): string {
   return KIND_LABEL[card.context.kind];
 }
 
-/** A card's title: the agent's name, or "#N PR title". */
+/** A card's title: the agent's name, a program's `app` or its pane's title, or "#N PR title". */
 export function needsYouTitle(card: NeedsYouCard): string {
   if (card.kind === "pr") return `#${card.pr.number} ${card.pr.title}`;
+  if (card.kind === "program") {
+    const paneTitle = "paneTitle" in card.context ? card.context.paneTitle : undefined;
+    return displayProgramText(card.record.app) || paneTitle || "Terminal";
+  }
   return card.agent.name ?? card.workspace?.name ?? card.workspace?.path ?? "Agent";
 }

@@ -3,6 +3,7 @@ import { useProjectStore } from "../../../store/project-store";
 import { useAppStore } from "../../../store/app-store";
 import { useAgentStore } from "../../../store/agent-store";
 import { useActiveSnoozes } from "../../../store/snooze-store";
+import { useProgramStatusStore } from "../../../store/program-status-store";
 import { useCleanPaneTitles } from "../../../hooks/useAgentDisplay";
 import {
   needsYouCards,
@@ -48,6 +49,8 @@ export function HomeDashboard(props: HomeDashboardProps) {
   const unseenRespondedAgentIds = useAgentStore(
     (s) => s.unseenRespondedAgentIds,
   );
+  const programStatus = useProgramStatusStore((s) => s.byPane);
+  const workspaceLayouts = useAppStore((s) => s.workspaceLayouts);
   const snoozed = useActiveSnoozes();
   const now = useNow();
   const animate = useDashboardAnimate();
@@ -60,6 +63,8 @@ export function HomeDashboard(props: HomeDashboardProps) {
           agents,
           paneAgentStatus,
           unseenRespondedAgentIds,
+          programStatus,
+          workspaceLayouts,
           paneTitle,
           snoozed,
         },
@@ -70,6 +75,8 @@ export function HomeDashboard(props: HomeDashboardProps) {
       agents,
       paneAgentStatus,
       unseenRespondedAgentIds,
+      programStatus,
+      workspaceLayouts,
       paneTitle,
       snoozed,
       now,

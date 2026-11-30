@@ -4,6 +4,8 @@ import {
   parsePlatform,
   parseStatUids,
   parseSsListeners,
+  parsePsTree,
+  descendantsOf,
   type PortsPlatform,
 } from "./exec-ports";
 import type { Exec, ExecError } from "./exec";
@@ -511,5 +513,99 @@ describe("ExecPortsBackend scanner selection", () => {
     const backend = new ExecPortsBackend(exec, host);
     expect(await backend.scan([WS])).toEqual([]);
     expect(calls).toEqual([]);
+  });
+});
+
+// ── A pane's process tree ──
+
+describe("parsePsTree", () => {
+  it("reads `pid ppid` lines and skips a header", () => {
+    const tree = parsePsTree("  PID  PPID\n    1     0\n  500     1\n  501   500\n\n");
+    expect([...tree]).toEqual([
+      [1, 0],
+      [500, 1],
+      [501, 500],
+    ]);
+  });
+});
+
+describe("descendantsOf", () => {
+  it("is the root and everything below it, not its siblings or parent", () => {
+    const tree = new Map([
+      [1, 0],
+      [100, 1], // the pane's shell
+      [101, 100],
+      [102, 101], // a grandchild: the server a script started
+      [200, 1], // another pane's shell
+      [201, 200],
+    ]);
+    expect([...descendantsOf(tree, 100)].sort()).toEqual([100, 101, 102]);
+  });
+
+  it("survives a cycle", () => {
+    const tree = new Map([
+      [5, 6],
+      [6, 5],
+    ]);
+    expect([...descendantsOf(tree, 5)].sort()).toEqual([5, 6]);
+  });
+});
+
+describe("ExecPortsBackend.listenersUnder", () => {
+  const PS = ["1 0", "100 1", "101 100", "102 101", "200 1", "201 200"].join("\n");
+
+  it("keeps only the ports the root's tree listens on, by lsof on macOS", async () => {
+    const lsof = ["p102", "cPython", "n*:8000", "p201", "cnode", "n127.0.0.1:3000", "p100", "czsh", "n[::1]:9000"].join("\n");
+    const { exec } = fakeExec((cmd) => (cmd === "ps" ? PS : lsof));
+    const backend = new ExecPortsBackend(exec, fakeHost("darwin"));
+    const ports = await backend.listenersUnder(100);
+    expect(ports.map((p) => [p.port, p.pid])).toEqual([
+      [8000, 102],
+      [9000, 100],
+    ]);
+    expect(ports[1].loopbackHost).toBe("::1");
+  });
+
+  it("uses ss on Linux, and BusyBox's ps form when -A is refused", async () => {
+    const { exec, calls } = fakeExec((cmd, args) => {
+      if (cmd === "ps") {
+        return args[0] === "-A" ? execError({ stderr: "ps: invalid option -- 'A'" }) : `PID   PPID\n${PS}`;
+      }
+      return SS_FIXTURE.replace("pid=3000", "pid=101");
+    });
+    const backend = new ExecPortsBackend(exec, fakeHost("linux"));
+    const ports = await backend.listenersUnder(100);
+    expect(ports.map((p) => p.port)).toEqual([8000]);
+    expect(calls.filter((c) => c.cmd === "ps").map((c) => c.args)).toEqual([
+      ["-A", "-o", "pid=", "-o", "ppid="],
+      ["-o", "pid,ppid"],
+    ]);
+  });
+
+  it("is empty when nothing in the tree listens", async () => {
+    const { exec } = fakeExec((cmd) => (cmd === "ps" ? PS : ["p201", "cnode", "n*:3000"].join("\n")));
+    const backend = new ExecPortsBackend(exec, fakeHost("darwin"));
+    expect(await backend.listenersUnder(100)).toEqual([]);
+  });
+});
+
+describe("a listener bound to one specific address", () => {
+  it("carries it as bindAddress; wildcard and loopback ones don't", async () => {
+    const lsof = [
+      "p10", "cpython3", "n192.168.1.5:8000",
+      "p11", "cnode", "n*:3000",
+      "p12", "cnode", "n127.0.0.1:4000",
+      "p13", "cnode", "n[fe80::1%en0]:5000",
+      "p14", "cnode", "n10.0.0.2:6000", "n*:6000",
+    ].join("\n");
+    const { exec } = fakeExec((cmd) => (cmd === "ps" ? "1 0\n10 1\n11 1\n12 1\n13 1\n14 1" : lsof));
+    const ports = await new ExecPortsBackend(exec, fakeHost("darwin")).listenersUnder(1);
+    expect(Object.fromEntries(ports.map((p) => [p.port, p.bindAddress]))).toEqual({
+      3000: undefined,
+      4000: undefined,
+      5000: "fe80::1%en0",
+      6000: undefined,
+      8000: "192.168.1.5",
+    });
   });
 });

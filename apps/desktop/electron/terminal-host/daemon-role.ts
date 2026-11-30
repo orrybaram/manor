@@ -30,7 +30,12 @@ import {
   remoteHookPortFile,
   type DaemonNamespace,
 } from "../paths";
-import { bootstrapHost, ensureHookScript, type BootstrapHostResult } from "./bootstrap-host";
+import {
+  bootstrapHost,
+  ensureHookScript,
+  registerAllAgents,
+  type BootstrapHostResult,
+} from "./bootstrap-host";
 import { HookJournal } from "./hook-journal";
 import { HookListener } from "./hook-listener";
 import { ControlRelayListener, type ControlRelay } from "./control-relay-listener";
@@ -251,7 +256,11 @@ export function remoteRole(log: Log): DaemonRole {
     },
     acceptsEnvKey: (key) => !CLIENT_MACHINE_ENV_KEYS.has(key),
     async bootstrap() {
-      const { agents, warnings } = runBootstrap();
+      const first = !bootstrapped;
+      const done = runBootstrap();
+      // Every later connect registers again (each connector's is idempotent),
+      // so an agent CLI installed since the daemon started gets its hooks.
+      const { agents, warnings } = first ? done : registerAllAgents({ mcpServerScriptPath: null });
       const report = { agents, warnings: [...warnings] };
       const nodeWarning = nodeVersionWarning(process.versions.node);
       if (nodeWarning) report.warnings.push(nodeWarning);

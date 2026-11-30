@@ -19,7 +19,9 @@ the two share the CLI's session id. Manor reads these stores and never writes th
 _Avoid_: conversation, thread, chat (each CLI's own word), history entry
 
 **Agent kind**:
-Which agent CLI an **Agent** is: `claude`, `codex`, `pi` or `opencode`.
+Which agent CLI an **Agent** is: `claude`, `codex`, `pi`, `opencode`, `gemini` (Gemini CLI),
+`copilot` (Copilot CLI) or `crush`. Crush has no hooks: its **Agent status** comes from its
+process and output alone.
 _Avoid_: harness, agent type
 
 **Agent status**:
@@ -50,6 +52,12 @@ by its process and persisted under `~/.manor/resume` on the host that runs the p
 Offered back in the pane's resume strip, or run without asking for a program trusted in
 Settings › Terminal. Agent panes have none; Manor resumes the **Agent** itself.
 _Avoid_: resume command (that is an **Agent**'s), session restore, resurrect
+
+**Resume rule**:
+Per **Agent kind**, the arguments that resume or fork a **Session**, and each flag the
+agent was launched with, kept (it shapes the session: model, permissions) or dropped
+(it picks a session or runs one prompt). Applies to resume, fork and fresh launches.
+_Avoid_: resume flags, session args
 
 **Program status**:
 What a program in a pane reported about itself over OSC 7501 (idle, working, done,

@@ -9,9 +9,13 @@
  * silent.
  */
 
-export type AutomationAgentKind = "claude" | "codex" | "pi" | "opencode";
+/**
+ * The kinds an automation can run. Not crush: a run hands its agent the prompt
+ * at launch, and crush's TUI can't be started with one.
+ */
+export type AutomationAgentKind = "claude" | "codex" | "pi" | "opencode" | "gemini" | "copilot";
 
-const AGENT_KINDS: readonly AutomationAgentKind[] = ["claude", "codex", "pi", "opencode"];
+const AGENT_KINDS: readonly AutomationAgentKind[] = ["claude", "codex", "pi", "opencode", "gemini", "copilot"];
 
 /**
  * Where a run's agent starts: a fresh workspace per run (optionally keeping

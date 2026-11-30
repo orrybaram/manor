@@ -334,7 +334,7 @@ export interface ManorProcessInfo {
   ports: ActivePort[];
 }
 
-export type AgentKind = "claude" | "opencode" | "codex" | "pi";
+export type AgentKind = "claude" | "opencode" | "codex" | "pi" | "gemini" | "copilot" | "crush";
 
 /**
  * The one live state shown for an Agent's pane. There is no

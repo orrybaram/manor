@@ -108,12 +108,42 @@ pub fn mentions_word(line: &str, name: &str) -> bool {
     false
 }
 
+/// The agents whose name is a common word in a path (`~/code/gemini-chat`),
+/// with the npm package each installs as. Mirrors `STRICT_AGENT_PACKAGES` in
+/// `electron/terminal-host/pane-facts.ts`.
+const STRICT_AGENT_PACKAGES: &[(&str, &str)] = &[
+    ("gemini", "@google/gemini-cli"),
+    ("copilot", "@github/copilot"),
+    ("crush", "@charmland/crush"),
+];
+
+/// Whether `line` runs the agent `name`: for a `STRICT_AGENT_PACKAGES` one, a
+/// path through its package or a word whose basename (less `.js`, `.mjs`,
+/// `.cjs`) is the name; for any other, the name as a word.
+fn mentions_agent(line: &str, name: &str) -> bool {
+    let Some((_, pkg)) = STRICT_AGENT_PACKAGES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) else {
+        return mentions_word(line, name);
+    };
+    let hay = line.to_ascii_lowercase();
+    if hay.contains(&format!("/{pkg}/")) {
+        return true;
+    }
+    hay.split_whitespace().any(|word| {
+        let base = word.rsplit('/').next().unwrap_or(word);
+        let base = [".mjs", ".cjs", ".js"]
+            .iter()
+            .find_map(|ext| base.strip_suffix(ext))
+            .unwrap_or(base);
+        base == name.to_ascii_lowercase()
+    })
+}
+
 /// The first agent named in any of the command lines, in line order, then
 /// name order (as `detectAgentFromChildArgs` reads `ps` output).
 pub fn agent_in_lines(lines: impl IntoIterator<Item = String>, agent_names: &[String]) -> Option<&str> {
     for line in lines {
         for name in agent_names {
-            if mentions_word(&line, name) {
+            if mentions_agent(&line, name) {
                 return Some(name);
             }
         }

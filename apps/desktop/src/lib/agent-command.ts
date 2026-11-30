@@ -29,6 +29,19 @@
 export const DEFAULT_AGENT_COMMAND = "claude";
 
 /**
+ * The Agent kinds whose TUI can't be started with a prompt, by label: a
+ * launch with one opens without it (`promptArg: "none"` on their connector
+ * in `electron/agent-connectors.ts`).
+ */
+const PROMPTLESS_AGENTS: Readonly<Record<string, string>> = { crush: "Crush" };
+
+/** What a launch of `kind` with a prompt tells the user, or null when it keeps the prompt. */
+export function droppedPromptWarning(kind: string): string | null {
+  const label = Object.prototype.hasOwnProperty.call(PROMPTLESS_AGENTS, kind) ? PROMPTLESS_AGENTS[kind] : null;
+  return label ? `${label} can't start with a prompt; it opened without it` : null;
+}
+
+/**
  * Escape a prompt for interpolation inside a double-quoted shell argument.
  * The launch line is `<harness> "<escaped prompt>"`, which is how a harness's
  * first turn gets seeded.

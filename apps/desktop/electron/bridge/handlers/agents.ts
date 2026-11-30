@@ -151,10 +151,8 @@ export async function agentsBuildSessionCommand(
     throw new Error("agents:buildSessionCommand: refusing control characters");
   }
   const connector = getConnector(ref.kind);
-  // A project command that always continues would resume the wrong session.
-  const base = connector.withoutSessionArgs(
-    await kindCommandIn(ctx, ref.kind, ref.hostId, ref.workspacePath),
-  );
+  // The resume rule drops a project command's own `-c`, which would resume the wrong session.
+  const base = await kindCommandIn(ctx, ref.kind, ref.hostId, ref.workspacePath);
   return action === "resume"
     ? connector.getResumeCommand(base, ref.sessionId)
     : connector.getForkCommand(base, ref.sessionId, ref.path);

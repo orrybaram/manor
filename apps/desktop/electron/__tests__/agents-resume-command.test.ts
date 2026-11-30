@@ -71,7 +71,7 @@ describe("agents.buildSessionCommand", () => {
 
   it("resumes with the workspace project's command when it runs the same kind", async () => {
     const command = await agentsBuildSessionCommand(ctx(base, [project("codex --model o3")]), ref, "resume");
-    expect(command).toBe("codex resume 019a-thread");
+    expect(command).toBe("codex --model o3 resume 019a-thread");
   });
 
   it("forks with the kind's default when the project runs another kind", async () => {

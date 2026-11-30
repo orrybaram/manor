@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentCommandWithPrompt,
   agentCommandWithPromptFile,
+  droppedPromptWarning,
   flattenPrompt,
 } from "../agent-command";
 
@@ -49,5 +50,14 @@ describe("agentCommandWithPrompt", () => {
 describe("flattenPrompt", () => {
   it("collapses newlines and bare carriage returns, which a harness reads as Enter", () => {
     expect(flattenPrompt("one\n  two\r\nthree\rfour  \n")).toBe("one two three four");
+  });
+});
+
+describe("droppedPromptWarning", () => {
+  it("warns for crush, which can't start with a prompt, and for no one else", () => {
+    expect(droppedPromptWarning("crush")).toBe("Crush can't start with a prompt; it opened without it");
+    for (const kind of ["claude", "codex", "pi", "opencode", "gemini", "copilot", "toString"]) {
+      expect(droppedPromptWarning(kind)).toBeNull();
+    }
   });
 });

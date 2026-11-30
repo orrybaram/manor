@@ -89,6 +89,20 @@ describe("start_agent", () => {
     expect(out).toContain("Agent a9 is running");
   });
 
+  it("passes on the launch's warning: crush opened without its prompt", async () => {
+    vi.useFakeTimers();
+    const result = agentsModule.handlers.start_agent(
+      { projectId: "p1", workspacePath: "/wt/feat-x", prompt: "fix it" },
+      http(
+        async () => [row("a9", "pane-9", "/wt/feat-x")],
+        async () => ({ paneId: "pane-9", tabId: "t", warning: "Crush can't start with a prompt; it opened without it" }),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    const out = (await result).content[0].text;
+    expect(out).toContain("Warning: Crush can't start with a prompt; it opened without it.");
+  });
+
   it("says not to relaunch when the agent hasn't registered in time", async () => {
     vi.useFakeTimers();
     const result = launch(async () => []);

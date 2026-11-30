@@ -16,19 +16,34 @@ const AGENT_KIND_TOKENS: Array<{ kind: string; tokens: string[] }> = [
   { kind: "opencode", tokens: ["opencode"] },
   { kind: "pi", tokens: ["pi"] },
   { kind: "claude", tokens: ["claude"] },
+  { kind: "gemini", tokens: ["gemini"] },
+  { kind: "copilot", tokens: ["copilot"] },
+  { kind: "crush", tokens: ["crush"] },
 ];
 
 /**
- * Derive the agent kind from a CLI command string.
- * Mirrors the logic in getConnectorForCommand() in electron/agent-connectors.ts.
+ * Derive the agent kind from a CLI command string: the kind whose token the
+ * first word contains, its basename before the rest of its path. The token
+ * found earliest wins, then the longest (`copilot` holds `pi`;
+ * `claude-copilot` is claude). Mirrors the logic in
+ * getConnectorForCommand() in electron/agent-connectors.ts.
  * Falls back to "claude" for unrecognised commands.
  */
 export function getAgentKindForCommand(command: string): string {
   const firstToken = (commandAfterCd(command).split(" ")[0] ?? "").toLowerCase();
-  for (const { kind, tokens } of AGENT_KIND_TOKENS) {
-    if (tokens.some((t) => firstToken.includes(t))) {
-      return kind;
+  const base = firstToken.split("/").pop() ?? "";
+  for (const word of [base, firstToken]) {
+    let best: { kind: string; at: number; length: number } | null = null;
+    for (const { kind, tokens } of AGENT_KIND_TOKENS) {
+      for (const t of tokens) {
+        const at = word.indexOf(t);
+        if (at < 0) continue;
+        if (!best || at < best.at || (at === best.at && t.length > best.length)) {
+          best = { kind, at, length: t.length };
+        }
+      }
     }
+    if (best) return best.kind;
   }
   return "claude";
 }

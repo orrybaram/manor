@@ -27,6 +27,12 @@ export type NotificationKind =
   | "automation-ran"
   /** An automation's run could not start one. */
   | "automation-failed"
+  /** A plain pane's program is blocked on the user (Program status). */
+  | "program-blocked"
+  /** A plain pane's program failed (Program status). */
+  | "program-error"
+  /** A plain pane's program finished (Program status). */
+  | "program-done"
   /** From GitHub's or Linear's own notifications (`inbox/`). */
   | InboxKind;
 
@@ -50,7 +56,9 @@ export type NotificationTarget =
    * server that keeps it, once the record has left that server (the
    * record's own `hostId`, stamped on the way).
    */
-  | { type: "automation"; automationId: string; hostId?: string };
+  | { type: "automation"; automationId: string; hostId?: string }
+  /** A pane, by id: a program's Program status in it. */
+  | { type: "pane"; paneId: string };
 
 export interface NotificationRecord {
   id: string;

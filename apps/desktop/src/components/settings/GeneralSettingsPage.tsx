@@ -18,7 +18,7 @@ const EDITOR_KINDS: { value: EditorKind; label: string }[] = [
   { value: "other", label: "Other app" },
 ];
 
-export function GeneralSettingsPage() {
+export function GeneralSettingsPage({ onRunSetup }: { onRunSetup?: () => void }) {
   const { preferences, set } = usePreferencesStore();
   const [resetStatsOpen, setResetStatsOpen] = useState(false);
   // An empty command is Manor; "Other app" shows the command field even
@@ -147,6 +147,22 @@ export function GeneralSettingsPage() {
           />
         </SettingRow>
       </Stack>
+      {/* Absent on the web app (Setup facts read this machine) and during first run. */}
+      {onRunSetup && (
+        <Stack gap="xs">
+          <SectionTitle id="general-setup">Setup</SectionTitle>
+          <SettingRow
+            plain
+            label="Manor setup"
+            hint="Go through your agent, GitHub, theme and project again, then hand the project you're in to a Setup agent."
+            data-testid="general-run-setup"
+          >
+            <Button variant="secondary" size="sm" onClick={onRunSetup}>
+              Run setup
+            </Button>
+          </SettingRow>
+        </Stack>
+      )}
       <ResetStatsDialog
         open={resetStatsOpen}
         onOpenChange={setResetStatsOpen}

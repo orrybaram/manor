@@ -54,6 +54,9 @@ const ICON_FOR: Record<NotificationKind, typeof Bell> = {
   "badge-unlocked": Award,
   "automation-ran": CalendarClock,
   "automation-failed": CalendarX,
+  "program-blocked": ShieldAlert,
+  "program-error": CircleX,
+  "program-done": CircleCheck,
   "github-review-requested": GitPullRequest,
   "github-mentioned": AtSign,
   "github-team-mentioned": AtSign,
@@ -74,6 +77,9 @@ const TONE_FOR: Partial<Record<NotificationKind, string>> = {
   "pr-changes-requested": styles.iconError,
   "pr-checks-failed": styles.iconError,
   "automation-failed": styles.iconError,
+  "program-blocked": styles.iconAttention,
+  "program-error": styles.iconError,
+  "program-done": styles.iconSuccess,
 };
 
 /**
@@ -121,7 +127,8 @@ function matchesFilter(record: NotificationRecord, filter: KindFilter): boolean 
   if (filter === "all") return true;
   const { kind } = record;
   // An automation's run is an agent starting, or failing to.
-  const isAgent = kind.startsWith("agent-") || kind.startsWith("automation-");
+  const isAgent =
+    kind.startsWith("agent-") || kind.startsWith("automation-") || kind.startsWith("program-");
   if (filter === "agent") return isAgent;
   const isIssue = isIssueRecord(record);
   return filter === "issue" ? isIssue : !isAgent && !isIssue;

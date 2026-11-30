@@ -427,3 +427,68 @@ describe("POST /projects/:projectId/workspaces/batch", () => {
   });
 });
 
+
+describe("POST /projects/:projectId/update", () => {
+  function withUpdate() {
+    const pm = makeProjectManager();
+    const updateProject = vi.fn(async (id: string, updates: Partial<ProjectInfo>) => ({
+      ...project(id, "local"),
+      ...updates,
+    }));
+    return { pm: Object.assign(pm, { updateProject }), updateProject };
+  }
+
+  it("replaces the commands, each with a fresh id", async () => {
+    const { pm, updateProject } = withUpdate();
+    const res = await call(
+      route("POST", "/projects/:projectId/update"),
+      deps(pm),
+      { projectId: "solo" },
+      {
+        commands: [
+          { name: "Test", command: "pnpm test" },
+          { id: "stale", name: " Lint ", command: "pnpm lint" },
+        ],
+      },
+    );
+    expect(res.status).toBe(200);
+    const sent = updateProject.mock.calls[0][1].commands!;
+    expect(sent.map(({ name, command }) => ({ name, command }))).toEqual([
+      { name: "Test", command: "pnpm test" },
+      { name: "Lint", command: "pnpm lint" },
+    ]);
+    expect(sent[1].id).not.toBe("stale");
+    expect(new Set(sent.map((c) => c.id)).size).toBe(2);
+  });
+
+  it("clears the commands with an empty list", async () => {
+    const { pm, updateProject } = withUpdate();
+    const res = await call(
+      route("POST", "/projects/:projectId/update"),
+      deps(pm),
+      { projectId: "solo" },
+      { commands: [] },
+    );
+    expect(res.status).toBe(200);
+    expect(updateProject).toHaveBeenCalledWith("solo", { commands: [] });
+  });
+
+  it.each([
+    ["not an array", "pnpm test", /must be a JSON array/],
+    ["a non-object item", ["pnpm test"], /commands\[0\] must be an object/],
+    ["a missing command", [{ name: "Test" }], /commands\[0\]\.command must be a non-empty string/],
+    ["a blank name", [{ name: "  ", command: "x" }], /commands\[0\]\.name must be a non-empty string/],
+    ["a non-string command", [{ name: "Ok", command: "x" }, { name: "N", command: 3 }], /commands\[1\]\.command/],
+  ])("rejects %s without updating", async (_label, commands, error) => {
+    const { pm, updateProject } = withUpdate();
+    const res = await call(
+      route("POST", "/projects/:projectId/update"),
+      deps(pm),
+      { projectId: "solo" },
+      { commands },
+    );
+    expect(res.status).toBe(400);
+    expect((res.body as { error: string }).error).toMatch(error);
+    expect(updateProject).not.toHaveBeenCalled();
+  });
+});

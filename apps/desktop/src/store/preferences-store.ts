@@ -73,6 +73,7 @@ export const defaultPreferences: AppPreferences = {
   mergeCleanups: {},
   promptOverrides: {},
   resumeTrustedPrograms: [],
+  defaultAgentCommand: null,
 };
 
 export const usePreferencesStore = create<PreferencesState>((set, get) => {

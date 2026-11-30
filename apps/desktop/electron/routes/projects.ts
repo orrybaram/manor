@@ -14,8 +14,11 @@ import type {
   LinkedIssue,
   ProjectUpdatableFields,
   ProjectGroupInfo,
+  CustomCommand,
 } from "../persistence";
+import crypto from "node:crypto";
 import { LOCAL_HOST_ID } from "../backend/types";
+import { errorMessage } from "../lib/errors";
 import { hostSpecLabel } from "../backend/providers/recipes";
 import { isIssueSource } from "../issue-sources";
 import { ghRepoOf } from "../../src/lib/gh-repo";
@@ -391,6 +394,35 @@ const UPDATABLE_PROJECT_FIELDS = [
   "setupComplete",
   "portlessEnabled",
 ] as const satisfies readonly (keyof ProjectUpdatableFields)[];
+
+/**
+ * A project's whole `commands` list from a request body: a JSON array of
+ * `{ name, command }`, each with a non-empty string `name` and `command`.
+ * Each gets a fresh id; any `id` sent is ignored, since the list replaces
+ * the old one rather than editing it.
+ */
+function parseProjectCommands(value: unknown): CustomCommand[] {
+  if (!Array.isArray(value)) {
+    throw new Error("'commands' must be a JSON array of {name, command} objects");
+  }
+  return value.map((item: unknown, i) => {
+    const entry = item as { name?: unknown; command?: unknown } | null;
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error(`commands[${i}] must be an object with 'name' and 'command'`);
+    }
+    for (const key of ["name", "command"] as const) {
+      const field = entry[key];
+      if (typeof field !== "string" || field.trim() === "") {
+        throw new Error(`commands[${i}].${key} must be a non-empty string`);
+      }
+    }
+    return {
+      id: crypto.randomUUID(),
+      name: (entry.name as string).trim(),
+      command: (entry.command as string).trim(),
+    };
+  });
+}
 
 /** Render the launch prompt for an issue-backed workspace. */
 function renderPrompt(
@@ -874,6 +906,14 @@ export const projectRoutes: ServerRoute[] = [
       for (const key of UPDATABLE_PROJECT_FIELDS) {
         if (key in body) {
           (updates as Record<string, unknown>)[key] = body[key];
+        }
+      }
+      if ("commands" in body) {
+        try {
+          updates.commands = parseProjectCommands(body.commands);
+        } catch (err) {
+          json(400, { error: errorMessage(err) });
+          return;
         }
       }
       const updated = await pm.updateProject(params.projectId, updates);

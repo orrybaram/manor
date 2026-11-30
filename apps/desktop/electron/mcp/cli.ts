@@ -62,6 +62,13 @@ const commands = new Map<string, ToolDef>(
     .map((tool) => [toCommandName(tool.name), tool] as [string, ToolDef]),
 );
 
+/** A tool's other subcommand names (`ToolDef.aliases`) → that tool. */
+const aliases = new Map<string, ToolDef>(
+  modules
+    .flatMap((m) => m.tools)
+    .flatMap((tool) => (tool.aliases ?? []).map((alias) => [alias, tool] as [string, ToolDef])),
+);
+
 /** The generated subcommand table, exposed for tests and for `--help`. */
 export function commandTable(): ReadonlyMap<string, ToolDef> {
   return commands;
@@ -116,14 +123,23 @@ function renderGlobalHelp(): string {
     lines.push("", `${moduleLabels[i]}:`);
     for (const tool of mod.tools) {
       const command = toCommandName(tool.name);
+      const also = tool.aliases?.length ? `(also: ${tool.aliases.join(", ")}) ` : "";
       lines.push(
-        `  ${pad(command, width)}  ${firstSentence(tool.description)}`,
+        `  ${pad(command, width)}  ${also}${firstSentence(tool.description)}`,
       );
     }
   });
 
   lines.push("", `  ${pad("api", width)}  ${API_SUMMARY}`, "");
   return lines.join("\n");
+}
+
+/** What a flag's value is, for help: its choices, `json`, or its type. */
+function valueLabel(schema: PropSchema): string {
+  if (schema.enum) return schema.enum.join("|");
+  if (schema.type === "object") return "json";
+  if (schema.type === "array" && schema.items?.type === "object") return "json";
+  return schema.type ?? "string";
 }
 
 function renderCommandHelp(command: string, tool: ToolDef): string {
@@ -137,7 +153,7 @@ function renderCommandHelp(command: string, tool: ToolDef): string {
     const labels = new Map(
       entries.map(([prop, schema]) => [
         prop,
-        `--${toFlagName(prop)} <${schema.enum ? schema.enum.join("|") : (schema.type ?? "string")}>`,
+        `--${toFlagName(prop)} <${valueLabel(schema)}>`,
       ]),
     );
     const width = Math.max(...Array.from(labels.values(), (l) => l.length));
@@ -297,6 +313,18 @@ export function parseArgs(
 
     if (schema.type === "number") {
       args[prop] = coerceNumber(value, flag);
+    } else if (schema.type === "array" && schema.items?.type === "object") {
+      // A list of records is one JSON array, not a repeated flag.
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        throw new UsageError(`${flag} expects a JSON array, got "${value}".`);
+      }
+      if (!Array.isArray(parsed)) {
+        throw new UsageError(`${flag} expects a JSON array, got "${value}".`);
+      }
+      args[prop] = parsed;
     } else if (schema.type === "array") {
       const list = (args[prop] as unknown[] | undefined) ?? [];
       list.push(
@@ -476,7 +504,7 @@ export async function runCli(
     }
   }
 
-  const tool = commands.get(command);
+  const tool = commands.get(command) ?? aliases.get(command);
   if (!tool && namesFile(command)) {
     return runCli(["open-file", command, ...rest], http, io);
   }

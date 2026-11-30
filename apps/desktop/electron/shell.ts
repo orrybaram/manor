@@ -60,6 +60,23 @@ __manor_osc7_precmd() {
 }
 [[ -z \${precmd_functions+x} ]] && precmd_functions=()
 precmd_functions+=(__manor_osc7_precmd)
+
+# OSC 133 shell integration: D;<exit> when a command finishes, A as each prompt
+# starts. Manor drops a program's working/blocked status (OSC 7501) at A.
+# First in precmd_functions so $? is still the command's own status.
+__manor_osc133_precmd() {
+  local ret=$?
+  [[ -n "\${__manor_cmd_ran-}" ]] && printf '\\e]133;D;%s\\e\\\\' "$ret"
+  __manor_cmd_ran=
+  printf '\\e]133;A\\e\\\\'
+  return $ret
+}
+__manor_osc133_preexec() {
+  __manor_cmd_ran=1
+}
+precmd_functions=(__manor_osc133_precmd "\${precmd_functions[@]}")
+[[ -z \${preexec_functions+x} ]] && preexec_functions=()
+preexec_functions+=(__manor_osc133_preexec)
 ${zshResumeFunction()}`,
       ],
       [
@@ -106,6 +123,30 @@ __manor_osc7_prompt() {
 case ";\${PROMPT_COMMAND};" in
   *";__manor_osc7_prompt;"*) ;;
   *) PROMPT_COMMAND="\${PROMPT_COMMAND:+\${PROMPT_COMMAND};}__manor_osc7_prompt" ;;
+esac
+
+# OSC 133 shell integration: D;<exit> when a command ran since the last
+# prompt, A as each prompt starts. Manor drops a program's working/blocked
+# status (OSC 7501) at A. A command ran when the history number moved: an
+# empty Enter or a Ctrl-C at the prompt adds no entry, so it sends no D with a
+# stale code (a command HISTCONTROL keeps out of history sends none either).
+# Prepended so $? is still the command's own status, and it returns that
+# status so the user's prompt command sees it too.
+__manor_osc133_prompt() {
+  local ret=$? histno
+  histno=$(HISTTIMEFORMAT= builtin history 1)
+  histno=\${histno#"\${histno%%[![:space:]]*}"}
+  histno=\${histno%%[!0-9]*}
+  if [ -n "\${__manor_histno+x}" ] && [ "$histno" != "$__manor_histno" ]; then
+    printf '\\e]133;D;%s\\e\\\\' "$ret"
+  fi
+  __manor_histno=$histno
+  printf '\\e]133;A\\e\\\\'
+  return $ret
+}
+case ";\${PROMPT_COMMAND};" in
+  *";__manor_osc133_prompt;"*) ;;
+  *) PROMPT_COMMAND="__manor_osc133_prompt\${PROMPT_COMMAND:+;\${PROMPT_COMMAND}}" ;;
 esac
 ${bashResumeFunction()}`,
     );

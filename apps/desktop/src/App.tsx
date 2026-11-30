@@ -25,10 +25,15 @@ import { WorkspaceEmptyState } from "./components/sidebar/WorkspaceEmptyState";
 import { HomeEmptyState } from "./components/sidebar/HomeEmptyState";
 import { TasksView } from "./components/tasks/TasksView";
 import { Onboarding } from "./components/onboarding/Onboarding";
+import { Welcome, type WelcomeOutcome } from "./components/onboarding/Welcome";
+import { rerunTarget } from "./components/onboarding/welcome-steps";
+import { hostLabel, isRemoteHost } from "./lib/hosts";
+import { useHostStore } from "./store/host-store";
 import { ManorLogo } from "./components/ui/ManorLogo";
 import { CloseAgentPaneDialog } from "./components/CloseAgentPaneDialog";
 import { UnsavedEditsDialog } from "./components/unsaved-edits/UnsavedEditsDialog";
 import { useOpenFileStore, unsavedFilesIn } from "./store/open-file-store";
+import { launchAgentInWorkspace } from "./lib/agent-prompt-launch";
 import { allPaneIds } from "./lib/layout/pane-tree";
 import { ToastContainer } from "./components/ui/Toast/Toast";
 import { UnlockToast } from "./components/achievements/UnlockToast";
@@ -116,6 +121,7 @@ import { runRowAction } from "./components/sidebar/AgentsView/session-actions";
 import { DEFAULT_AGENT_COMMAND, getAgentKindForCommand } from "./agent-defaults";
 import { isHomePath } from "./lib/home";
 import { isWebApp } from "./lib/platform";
+import { toast } from "./toast";
 import { useConnection } from "./bridge/connection";
 import { useLayoutMode } from "./hooks/useLayoutMode";
 import { WorkspaceWatchers } from "./components/WorkspaceWatchers";
@@ -134,6 +140,7 @@ function App() {
   const themedSettingsProjectId = useThemeStore((s) => s.settingsProjectId);
   const loadProjects = useProjectStore((s) => s.loadProjects);
   const projectsLoadError = useProjectStore((s) => s.loadError);
+  const projectsInitialLoadDone = useProjectStore((s) => s.initialLoadDone);
   const [appReady, setAppReady] = useState(false);
   // One hook decides phone vs. desk for every renderer. A
   // detached window (OWN_CLAIM below) holds a claim, and the hook always
@@ -201,15 +208,19 @@ function App() {
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
   const [settingsSection, setSettingsSection] = useState<string | null>(null);
   const [settingsAutomation, setSettingsAutomation] = useState<AutomationTarget | null>(null);
-  const closeSettings = useCallback(() => {
+  const resetSettings = useCallback(() => {
     setSettingsOpen(false);
     setSettingsProjectId(null);
     setSettingsPage(null);
     setSettingsSection(null);
     setSettingsAutomation(null);
-    // Revert to the active surface's theme in case settings was previewing a
-    // different theme. Home and the Tasks view have no project override —
-    // they inherit the global theme (null).
+  }, []);
+  /**
+   * Put the active surface's theme back, after Settings or a Welcome rerun
+   * showed another. Home and the Tasks view have no project override — they
+   * inherit the global theme (null).
+   */
+  const reapplySurfaceTheme = useCallback(() => {
     const appState = useAppStore.getState();
     const activeTheme =
       isHomePath(appState.activeWorkspacePath) ||
@@ -221,6 +232,10 @@ function App() {
         ]?.themeName ?? null;
     applyProjectTheme(activeTheme);
   }, [applyProjectTheme]);
+  const closeSettings = useCallback(() => {
+    resetSettings();
+    reapplySurfaceTheme();
+  }, [resetSettings, reapplySurfaceTheme]);
   // Help > "Ghosts!?" easter egg. Owned here rather than the
   // palette so it stays visible with the palette closed, and so both the
   // palette and the native menu can trigger the same overlay.
@@ -308,27 +323,201 @@ function App() {
     }
   }, [addProject, openWizardForLatestProject]);
 
+  // Welcome: the desktop's first run. "unseen" until the first project load
+  // finds none, then "open" until its Finish; it doesn't come back this run.
+  const [welcome, setWelcome] = useState<"unseen" | "open" | "closed">("unseen");
+  /**
+   * The project Welcome added. It keeps Welcome up for its Finish; a project
+   * that arrives any other way (a remote host connecting, the CLI) closes
+   * Welcome, and the app is as it would be without it.
+   */
+  const [welcomeProjectId, setWelcomeProjectId] = useState<string | null>(null);
+  /** A folder add from Welcome is under way. */
+  const [welcomeInFlight, setWelcomeInFlight] = useState(false);
+  /** The agent Welcome picked, for the project it adds. */
+  const welcomeAgentRef = useRef<string | null>(null);
+  /**
+   * The Add Project dialog was opened from Welcome: every add it makes is
+   * Welcome's. A ref, since the dialog closes before it reports a clone or
+   * runs "Open folder"; reset by the next opener that isn't Welcome.
+   */
+  const dialogFromWelcomeRef = useRef(false);
+  const [dialogFromWelcome, setDialogFromWelcome] = useState(false);
+  // Welcome's projects skip the setup wizard: the agent it picked is the
+  // project's, and the commands are the seeded ones. Never throws: the
+  // project is added either way.
+  const settleWelcomeProject = useCallback(
+    async (project: ProjectInfo) => {
+      setWelcomeProjectId(project.id);
+      // Still Welcome's add until its agent is saved: a rerun can't close.
+      setWelcomeInFlight(true);
+      const agentCommand = welcomeAgentRef.current;
+      try {
+        await updateProject(project.id, {
+          setupComplete: true,
+          ...(agentCommand ? { agentCommand } : {}),
+        });
+      } catch (err) {
+        toast.error(`Added ${project.name}, but couldn't save its agent`, {
+          id: "welcome-settle-project",
+          error: err,
+        });
+      } finally {
+        setWelcomeInFlight(false);
+      }
+    },
+    [updateProject],
+  );
+  const addWelcomeProject = useCallback(
+    async (repo: { name: string; path: string }, agentCommand: string | null) => {
+      welcomeAgentRef.current = agentCommand;
+      setWelcomeInFlight(true);
+      let project: ProjectInfo;
+      try {
+        project = await addProject(repo.name, repo.path);
+      } finally {
+        setWelcomeInFlight(false);
+      }
+      await settleWelcomeProject(project);
+    },
+    [addProject, settleWelcomeProject],
+  );
+  const handleWelcomeAddLocal = useCallback(
+    async (agentCommand: string | null) => {
+      if (isWebApp()) return;
+      const selected = await window.electronAPI.dialog.openDirectory();
+      if (!selected) return;
+      // A folder that's already a project is set up as it is, not added twice.
+      const known = useProjectStore
+        .getState()
+        .projects.find((p) => !isRemoteHost(p.hostId) && p.path === selected);
+      if (known) {
+        setWelcomeProjectId(known.id);
+        return;
+      }
+      const name = selected.split("/").pop() || "Untitled";
+      await addWelcomeProject({ name, path: selected }, agentCommand);
+    },
+    [addWelcomeProject],
+  );
+  /** Open what Welcome set up: the project's main workspace, with the Setup agent if asked. */
+  const openWelcomeOutcome = useCallback(
+    (outcome: WelcomeOutcome) => {
+      if (!outcome.projectId) return;
+      const all = useProjectStore.getState().projects;
+      const index = all.findIndex((p) => p.id === outcome.projectId);
+      if (index < 0) return;
+      const project = all[index];
+      selectProject(index);
+      const mainIndex = Math.max(0, project.workspaces.findIndex((w) => w.isMain));
+      const main = project.workspaces[mainIndex];
+      if (!main) return;
+      selectWorkspace(project.id, mainIndex);
+      // "Finish with <agent>": the Setup agent, in the main workspace, with its brief.
+      if (outcome.setupPrompt) {
+        launchAgentInWorkspace(main.path, {
+          prompt: outcome.setupPrompt,
+          // Welcome keeps the project's agent in step with its pick; a
+          // rerun's project with none runs the agent Finish named.
+          agentCommand: project.agentCommand ?? outcome.agentCommand ?? undefined,
+          hostId: project.hostId,
+        });
+      }
+    },
+    [selectProject, selectWorkspace],
+  );
+  const finishWelcome = useCallback(
+    (outcome: WelcomeOutcome) => {
+      setWelcome("closed");
+      openWelcomeOutcome(outcome);
+    },
+    [openWelcomeOutcome],
+  );
+
+  /**
+   * "Run Manor setup…" (palette, Settings › General): Welcome over the app,
+   * on the project it opened on. Null while closed.
+   */
+  const [welcomeRerun, setWelcomeRerun] = useState<{ id: string | null; note: string | null } | null>(
+    null,
+  );
+  const openWelcomeRerun = useCallback(() => {
+    const all = useProjectStore.getState().projects;
+    const active = ownerOf(all, selectActiveWorkspaceKey(useAppStore.getState()));
+    const hosts = useHostStore.getState().hosts;
+    setWelcomeProjectId(null);
+    resetSettings();
+    // Theme sets Manor's own theme: show it, not a project's, while it's up.
+    void applyProjectTheme(null);
+    setWelcomeRerun(rerunTarget(all, active?.id ?? null, (hostId) => hostLabel(hostId, hosts)));
+  }, [resetSettings, applyProjectTheme]);
+  const closeWelcomeRerun = useCallback(() => {
+    setWelcomeRerun(null);
+    setWelcomeProjectId(null);
+    reapplySurfaceTheme();
+  }, [reapplySurfaceTheme]);
+  const finishWelcomeRerun = useCallback(
+    (outcome: WelcomeOutcome) => {
+      setWelcomeRerun(null);
+      setWelcomeProjectId(null);
+      // The project the user is in stays as it is, unless the Setup agent
+      // starts in it; one added (or picked) from the rerun opens like first run's.
+      if (outcome.setupPrompt || outcome.projectId === welcomeProjectId) openWelcomeOutcome(outcome);
+      reapplySurfaceTheme();
+    },
+    [openWelcomeOutcome, welcomeProjectId, reapplySurfaceTheme],
+  );
+
   const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
   const [addProjectDialogMode, setAddProjectDialogMode] = useState<AddProjectMode>("folder");
   const handleAddProject = useCallback(() => {
+    dialogFromWelcomeRef.current = false;
+    setDialogFromWelcome(false);
     setAddProjectDialogMode("folder");
     setAddProjectDialogOpen(true);
   }, []);
   // The palette's "Clone Repository…" opens straight onto cloning.
   const handleCloneRepository = useCallback(() => {
+    dialogFromWelcomeRef.current = false;
+    setDialogFromWelcome(false);
     setAddProjectDialogMode("clone");
     setAddProjectDialogOpen(true);
   }, []);
-  // A clone onto this machine gets the same setup wizard as "Open folder".
+  // A clone onto this machine gets the same setup wizard as "Open folder",
+  // except from Welcome, whose projects skip it.
   const handleLocalProjectCloned = useCallback(
-    (project: ProjectInfo) => openWizardForProject(project.id),
-    [openWizardForProject],
+    (project: ProjectInfo) => {
+      if (dialogFromWelcomeRef.current) void settleWelcomeProject(project);
+      else openWizardForProject(project.id);
+    },
+    [settleWelcomeProject, openWizardForProject],
+  );
+  // The dialog's "Open folder", from Welcome, is Welcome's folder add.
+  const handleDialogAddLocal = useCallback(
+    () =>
+      dialogFromWelcomeRef.current
+        ? handleWelcomeAddLocal(welcomeAgentRef.current)
+        : handleAddLocalProject(),
+    [handleWelcomeAddLocal, handleAddLocalProject],
+  );
+  const handleWelcomeClone = useCallback(
+    (agentCommand: string | null) => {
+      welcomeAgentRef.current = agentCommand;
+      setAddProjectDialogMode("clone");
+      setAddProjectDialogOpen(true);
+      dialogFromWelcomeRef.current = true;
+      setDialogFromWelcome(true);
+    },
+    [],
   );
   const closeAddProjectDialog = useCallback(() => {
     setAddProjectDialogOpen(false);
   }, []);
   const handleRemoteProjectAdded = useCallback(
     (project: ProjectInfo) => {
+      // Welcome's, like a local clone; the dialog's health check stands in
+      // for the wizard either way.
+      if (dialogFromWelcomeRef.current) void settleWelcomeProject(project);
       const newIndex = useProjectStore
         .getState()
         .projects.findIndex((p) => p.id === project.id);
@@ -339,7 +528,7 @@ function App() {
         }
       }
     },
-    [selectProject, selectWorkspace],
+    [selectProject, selectWorkspace, settleWelcomeProject],
   );
 
   const handleOpenSettings = useCallback((page?: SettingsPageId) => {
@@ -535,6 +724,24 @@ function App() {
   // screen in onboarding's place.
   const projectsLoadFailed = projectsLoadError !== null && !hasProjects;
   const showOnboarding = !hasProjects && !projectsLoadFailed;
+  // Desktop only: the web app keeps the Onboarding card. Once open, Welcome
+  // stays up past the project it adds, until its Finish.
+  if (welcome === "unseen" && showOnboarding && projectsInitialLoadDone && !isWebApp()) {
+    setWelcome("open");
+  }
+  // Welcome is adding while its folder add runs or its dialog is open.
+  const welcomeBusy = welcomeInFlight || (dialogFromWelcome && addProjectDialogOpen);
+  if (welcome === "open" && hasProjects && !welcomeBusy && welcomeProjectId === null) {
+    // A project Welcome didn't add: leave it for good, not to come back
+    // half-done if that project goes.
+    setWelcome("closed");
+  }
+  const showWelcome = welcome === "open" && (!hasProjects || welcomeBusy || welcomeProjectId !== null);
+  // "Run Manor setup…": desktop only (Setup facts read this machine), and
+  // not while first run's Welcome is up.
+  const runSetup = isWebApp() || showWelcome ? undefined : openWelcomeRerun;
+  // The sidebar and window lead wait for Welcome to finish.
+  const showProjectChrome = hasProjects && !showWelcome;
   // The Tasks view covers the active workspace, which stays active
   // (and mounted) underneath.
   const showTasksView = tasksViewShown && hasProjects;
@@ -826,7 +1033,7 @@ function App() {
             {/* Around the sidebar too: its workspace rows take a pane or
                 tab dropped on them (`useWorkspaceMoveDrop`). */}
             <PaneDragProvider>
-            {hasProjects && layoutMode === "desk" && (
+            {showProjectChrome && layoutMode === "desk" && (
               <div
                 className="sidebar-column"
                 style={{ width: sidebarColumnWidth(sidebarMode, sidebarWidth) }}
@@ -849,7 +1056,7 @@ function App() {
               </div>
             )}
               <div
-                className={`main-content ${hasProjects && layoutMode === "desk" ? "" : "main-content--gutter-left"}`}
+                className={`main-content ${showProjectChrome && layoutMode === "desk" ? "" : "main-content--gutter-left"}`}
               >
                 {/* The phone shell — top bar, sidebar drawer and pane
                     switcher — sits around the workspace stack, not inside it. */}
@@ -871,17 +1078,19 @@ function App() {
                   {/* `workspaceLayouts` is keyed by `WorkspaceKey`. */}
                   <WorkspaceStack
                     visibleKey={
-                      hasTabs && !showOnboarding && !projectsLoadFailed && !showTasksView && !composerShown
+                      hasTabs && !showWelcome && !showOnboarding && !projectsLoadFailed && !showTasksView && !composerShown
                         ? activeWorkspaceKey
                         : null
                     }
                     onNewAgent={handleNewAgent}
                   />
-                  {(showOnboarding || projectsLoadFailed || showTasksView || composerShown || !(activeWorkspacePath && hasTabs)) && (
+                  {(showWelcome || showOnboarding || projectsLoadFailed || showTasksView || composerShown || !(activeWorkspacePath && hasTabs)) && (
                     <div className="empty-surface">
                       <div className="surface-header">
                         <span className="surface-title">
-                          {wizardStillValid && wizardProjectId
+                          {showWelcome
+                            ? "Welcome"
+                            : wizardStillValid && wizardProjectId
                             ? "Project setup"
                             : projectsLoadFailed
                             ? "Projects"
@@ -895,7 +1104,17 @@ function App() {
                         </span>
                       </div>
                       <div className="terminal-container">
-                        {wizardStillValid && wizardProjectId
+                        {showWelcome
+                          ? (
+                              <Welcome
+                                projectId={welcomeProjectId}
+                                onAddRepo={addWelcomeProject}
+                                onAddLocal={handleWelcomeAddLocal}
+                                onClone={handleWelcomeClone}
+                                onFinish={finishWelcome}
+                              />
+                            )
+                          : wizardStillValid && wizardProjectId
                           ? <Suspense fallback={null}><ProjectSetupWizard projectId={wizardProjectId} onClose={closeWizard} /></Suspense>
                           : projectsLoadFailed
                           ? (
@@ -943,7 +1162,7 @@ function App() {
                 `-webkit-app-region`s in DOM order, so when the lead overlaps the
                 top-left tab bar (rail and hidden modes) its buttons must come
                 after the bar's drag region or clicks on them never arrive. */}
-            {hasProjects && layoutMode === "desk" && <WindowLead />}
+            {showProjectChrome && layoutMode === "desk" && <WindowLead />}
           </div>
           <Suspense fallback={null}>
             <CommandPalette
@@ -957,7 +1176,21 @@ function App() {
               onViewAllAgents={() => setAgentsOpen(true)}
               onNewAgent={handleNewAgent}
               onRunCommand={runCommand}
+              onRunSetup={runSetup}
             />
+            {welcomeRerun && !showWelcome && (
+              <Welcome
+                mode="rerun"
+                projectId={welcomeProjectId ?? welcomeRerun.id}
+                targetNote={welcomeRerun.note}
+                busy={welcomeBusy}
+                onAddRepo={addWelcomeProject}
+                onAddLocal={handleWelcomeAddLocal}
+                onClone={handleWelcomeClone}
+                onFinish={finishWelcomeRerun}
+                onClose={closeWelcomeRerun}
+              />
+            )}
             <GoToFile open={goToFileOpen} onClose={() => setGoToFileOpen(false)} />
             <SettingsModal
               open={settingsOpen}
@@ -966,6 +1199,7 @@ function App() {
               initialPage={settingsPage}
               initialSection={settingsSection}
               initialAutomation={settingsAutomation}
+              onRunSetup={runSetup}
             />
             <FeedbackModal open={feedbackOpen} onOpenChange={setFeedbackOpen} />
             <AgentsModal
@@ -977,7 +1211,7 @@ function App() {
               open={addProjectDialogOpen}
               onClose={closeAddProjectDialog}
               initialMode={addProjectDialogMode}
-              onAddLocal={handleAddLocalProject}
+              onAddLocal={handleDialogAddLocal}
               onLocalProjectCloned={handleLocalProjectCloned}
               onRemoteProjectAdded={handleRemoteProjectAdded}
             />

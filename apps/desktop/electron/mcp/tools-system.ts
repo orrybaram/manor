@@ -16,7 +16,7 @@
 
 import { resolveProjectId, resolveWorkspacePath } from "./context";
 import type { ToolDef, ToolModule } from "./types";
-import { text } from "./types";
+import { HttpError, text } from "./types";
 
 interface NotificationRow {
   id: string;
@@ -36,6 +36,16 @@ interface ProcessesSnapshot {
     orphaned: boolean;
   }>;
   ports: PortRow[];
+}
+
+/** The wire shape `POST /ports/forward-pane` returns. */
+interface ForwardResult {
+  url: string;
+  remote: boolean;
+  hostId: string;
+  port: number;
+  localPort: number;
+  process: { port: number; pid: number; processName: string };
 }
 
 interface PortRow {
@@ -195,6 +205,28 @@ const tools: ToolDef[] = [
         },
       },
       required: ["pid"],
+    },
+  },
+
+  {
+    name: "forward_pane",
+    positional: "target",
+    description:
+      "Get a URL on this machine for the server a terminal pane runs: finds the TCP port the pane's processes listen on and prints http://localhost:<port>. For a pane on a remote host it opens a port forward first, so the URL works here. If the pane listens on several ports it lists them; pass port to pick one. A forward stays open until the host disconnects.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        target: {
+          type: "string",
+          description:
+            "Which pane. Accepts an agent id (from list_agents), a raw paneId (from list_panes), '#<issue>', or a workspace branch.",
+        },
+        port: {
+          type: "number",
+          description: "The port to forward, when the pane listens on several.",
+        },
+      },
+      required: ["target"],
     },
   },
 
@@ -526,6 +558,23 @@ const handlers: ToolModule["handlers"] = {
   async kill_port(args, http) {
     await http.post("/ports/kill", { pid: args.pid });
     return text(`Killed pid ${String(args.pid)}.`);
+  },
+
+  async forward_pane(args, http) {
+    let res: ForwardResult;
+    try {
+      res = (await http.post("/ports/forward-pane", {
+        target: args.target,
+        port: args.port,
+      })) as ForwardResult;
+    } catch (err) {
+      // Its message is the whole answer ("listens on several ports: …").
+      const body = err instanceof HttpError ? (err.body as { error?: unknown } | null) : null;
+      if (body && typeof body.error === "string") throw new Error(body.error);
+      throw err;
+    }
+    const via = res.remote ? ` (forwarded from port ${res.port} on ${res.hostId})` : "";
+    return text(`${res.url}${via}\n${res.process.processName} pid ${res.process.pid}`);
   },
 
   // ── Preferences ──

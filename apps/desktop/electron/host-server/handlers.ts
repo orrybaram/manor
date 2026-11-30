@@ -210,6 +210,7 @@ import { assertAdoptionBundle, assertPromptOverrides, assertVapidKeys } from "./
 import { assertOwned, type OwnershipState } from "./ownership";
 import type { HostRelay, HostRemoteControl, HostServerStatus } from "./relay";
 import type { HostWinsize } from "./winsize";
+import { hostProgramStatus } from "../bridge/handlers/program-status";
 
 /**
  * Everything the host table reads: what every server composes
@@ -573,6 +574,8 @@ const METHODS = flatten({
     markSeen: method(agentsMarkSeen, { mutating: true }),
     markResumed: method(agentsMarkResumed, { mutating: true }),
   },
+  // Each of this host's panes' Program status (OSC 7501).
+  programStatus: hostProgramStatus,
   // This host's agent stores, read-only.
   sessions: {
     list: method(sessionsList),

@@ -5,6 +5,7 @@ import type {
   SessionInfo,
   TerminalSnapshot,
   PaneFacts,
+  PaneInspection,
 } from "../terminal-host/types";
 
 /**
@@ -63,6 +64,10 @@ export class DaemonPtyBackend implements PtyBackend {
 
   async resume(sessionId: string, action: ResumeAction): Promise<ResumeResult> {
     return this.client.resume(sessionId, action);
+  }
+
+  async inspectPane(sessionId: string): Promise<PaneInspection | null | "unsupported"> {
+    return this.client.inspectPane(sessionId);
   }
 
   async listSessions(): Promise<SessionInfo[]> {

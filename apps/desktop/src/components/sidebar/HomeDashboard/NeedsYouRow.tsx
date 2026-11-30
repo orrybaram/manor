@@ -5,6 +5,7 @@ import CircleHelp from "lucide-react/dist/esm/icons/circle-help";
 import CircleX from "lucide-react/dist/esm/icons/circle-x";
 import GitMerge from "lucide-react/dist/esm/icons/git-merge";
 import GitMergeConflict from "lucide-react/dist/esm/icons/git-merge-conflict";
+import KeyRound from "lucide-react/dist/esm/icons/key-round";
 import MessageSquare from "lucide-react/dist/esm/icons/message-square";
 import ShieldAlert from "lucide-react/dist/esm/icons/shield-alert";
 import type {
@@ -13,6 +14,7 @@ import type {
 } from "../../../lib/home-dashboard-studio";
 import type { ProjectInfo, WorkspaceInfo } from "../../../store/project-store";
 import { navigateToAgent } from "../../../utils/agent-navigation";
+import { navigateToPane } from "../../../utils/pane-navigation";
 import { startAgentInBackground } from "../../../lib/agent-prompt-launch";
 import { fetchPrs } from "../../../hooks/usePrWatcher";
 import { toast } from "../../../toast";
@@ -42,6 +44,11 @@ const KIND_ICON: Record<NeedsYouCardContext["kind"], typeof CircleX> = {
   threads: MessageSquare,
   ready: GitMerge,
   finished: CircleCheck,
+  "program-permission": ShieldAlert,
+  "program-question": CircleHelp,
+  "program-auth": KeyRound,
+  "program-error": CircleX,
+  "program-done": CircleCheck,
 };
 
 type NeedsYouRowProps = {
@@ -69,6 +76,8 @@ export function NeedsYouRow(props: NeedsYouRowProps) {
       className={styles.row}
       style={{ "--c": cardColor(card) } as CSSProperties}
       aria-label={`${kindLabel}: ${title}`}
+      data-testid={card.kind === "program" ? "needs-you-program" : undefined}
+      data-kind={card.kind === "program" ? card.context.kind : undefined}
     >
       <span className={styles.kind}>
         <KindIcon size={13} aria-hidden />
@@ -103,6 +112,8 @@ export function NeedsYouRow(props: NeedsYouRowProps) {
             >
               PR #{card.pr.number}
             </Link>
+          ) : card.kind === "program" ? (
+            (workspace?.name ?? workspace?.branch ?? "terminal")
           ) : (
             "agent"
           )}
@@ -147,6 +158,22 @@ function primaryAction(card: NeedsYouCardData, dismiss: () => void): ReactNode {
         }}
       >
         {card.tier === "finished" ? "Review" : "Focus agent"}
+      </Button>
+    );
+  }
+  if (card.kind === "program") {
+    // Focusing the pane marks a finished program seen, which clears the row.
+    return (
+      <Button
+        variant="primary"
+        size="sm"
+        className={styles.action}
+        onClick={() => {
+          navigateToPane(card.paneId);
+          dismiss();
+        }}
+      >
+        Open pane
       </Button>
     );
   }
@@ -315,6 +342,14 @@ function RowContext(props: { card: NeedsYouCardData }) {
         context.checksTotal > 0 ? `${context.checksPassing}/${context.checksTotal} checks` : "no checks";
       return plain(context.approved ? `approved · ${checks}` : checks, styles.dim);
     }
+    case "program-permission":
+    case "program-question":
+    case "program-auth":
+      return plain(context.msg ?? context.paneTitle ?? "Waiting for you in its terminal", styles.strong);
+    case "program-error":
+      return plain(context.msg ?? context.paneTitle ?? "The program failed", styles.err);
+    case "program-done":
+      return plain(context.msg ?? context.paneTitle ?? "Finished", styles.dim);
     case "finished": {
       if (!context.diff) return plain("Finished, ready to review", styles.dim);
       const { added, removed } = context.diff;

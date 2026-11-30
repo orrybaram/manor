@@ -36,17 +36,19 @@ function loginShellCommand(snippet: string): string {
  * to the per-user install folders (`USER_BIN_DIRS`) when the login shell
  * doesn't find it or the probe itself fails to run (odd `$SHELL`, a
  * restrictive rc file). `null` if neither finds it. `cli` is a fixed name
- * from Manor's own lists, never user input.
+ * from Manor's own lists, never user input. `timeoutMs` bounds each of the
+ * two probes.
  */
 export async function findCliOnHost(
   shell: ShellBackend,
   cli: string,
+  timeoutMs: number = PROBE_TIMEOUT_MS,
 ): Promise<string | null> {
   try {
     const out = await shell.exec(
       "sh",
       ["-c", loginShellCommand(`command -v ${cli}`)],
-      { timeout: PROBE_TIMEOUT_MS },
+      { timeout: timeoutMs },
     );
     const found = out.trim();
     if (found.length > 0) return found;
@@ -62,7 +64,7 @@ export async function findCliOnHost(
         "-c",
         `for p in ${candidates.join(" ")}; do if [ -x "$p" ]; then echo "$p"; break; fi; done`,
       ],
-      { timeout: PROBE_TIMEOUT_MS },
+      { timeout: timeoutMs },
     );
     const found = out.trim();
     return found.length > 0 ? found : null;

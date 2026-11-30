@@ -23,6 +23,7 @@ export type PromptId =
   | "diffComments"
   | "pageNotes"
   | "handoff"
+  | "setupAgent"
   | "sessionHint"
   | "sessionHintRemote";
 
@@ -191,6 +192,48 @@ const definitions: PromptDefinition[] = [
       "{{recent_turns}}",
       "",
       "All committed work is on branch {{branch}}. The previous session's terminal and uncommitted state did not come along: read git log and git diff on {{branch}} to catch up, then carry on.",
+    ].join("\n"),
+  },
+  {
+    id: "setupAgent",
+    group: "Workspaces",
+    label: "Set up a new project",
+    usedWhen: "Finish with your agent, at the end of Manor's first-run setup",
+    placeholders: {
+      cli: "The manor CLI's absolute path",
+      project_id: "The project's id",
+      project_name: "The project's name",
+      project_path: "The project's main checkout, as an absolute path",
+      manor_dir: "Manor's own folder, as an absolute path",
+      scratch: "A name for the scratch workspace the check creates, new each time",
+      facts: "What Manor found in the checkout: package manager, scripts, lockfiles, .env files, version files, setup scripts",
+      current: "The project's start script, run command and commands as they are now",
+      github: "The GitHub sign-in job when gh is signed out or missing, or nothing",
+      items: "Every item the report must account for",
+    },
+    template: [
+      "Set up the Manor project {{project_name}} ({{project_path}}) so every new workspace is ready to work in. Everything you need is below: don't look anything else up, load skills or read docs.",
+      "",
+      "Rules:",
+      "- Run only the commands named here. Run Manor's as `{{cli}} <command> --project-id {{project_id}}`, always by that absolute path.",
+      "- Never edit Manor's settings files (the JSON under {{manor_dir}}); change the project only with `update-project`.",
+      "- Never print or read the contents of .env files: only copy them.",
+      "- If a command fails with \"operation not permitted\" or can't connect to Manor, don't retry it or work around it. Report that step as Pending, with one line telling the user what to do.",
+      "",
+      "What Manor found in the main checkout:",
+      "{{facts}}",
+      "",
+      "The project's settings now:",
+      "{{current}}",
+      "",
+      "Job A: project scripts. Leave a setting that is already right alone.",
+      "1. Worktree start script: one command that runs in each new workspace's directory. It copies each .env file listed above from \"$ROOT_WORKTREE_PATH\" (the main checkout; also in MANOR_PROJECT_PATH), skipping any that are missing, then installs dependencies with the package manager above. Use a setup script listed above instead if it already does this. Write it to a temporary file and set it with `update-project --worktree-start-script @<file>`.",
+      "2. Default run command: the script that starts the app or dev server, as the package manager runs it. Write it to a temporary file and set it with `update-project --default-run-command @<file>`.",
+      "3. Commands: the scripts worth one click (dev, test, lint, typecheck, build). Write them to a temporary JSON file as [{\"name\": \"Test\", \"command\": \"pnpm test\"}] and set them with `update-project --commands @<file>`, which replaces the list.",
+      "4. Check the start script. First run `list-workspaces` and remove any workspace left from an earlier check (named manor-setup-check-…) with `remove-workspace --worktree-path <its path> --delete-branch`. Then `create-workspace --name {{scratch}} --wait`: it runs the script in the new workspace's Setup tab, waits up to 8 minutes for it, and fails unless it exits 0. If that could outlast your command timeout, run it in the background or with a longer timeout. If it fails, run the script yourself in that workspace's directory with ROOT_WORKTREE_PATH and MANOR_PROJECT_PATH set to {{project_path}} to see why. Always remove the scratch workspace afterwards, even when the check failed or was cut short, with `remove-workspace --worktree-path <its path> --delete-branch`. Fix the script and check again, with a new name ending in -2, -3 and so on, until it passes.",
+      "5. Read it back: `get-project`, and check every value you set is there as you wrote it.{{github}}",
+      "",
+      "Report when you're done, briefly, with no command output and no paths. Four lists, in this order: Applied, Already set, Couldn't do (one sentence on why for each), Pending. Then one line per check: setup script run, read-back. Each of these goes in exactly one list: {{items}}.",
     ].join("\n"),
   },
   {

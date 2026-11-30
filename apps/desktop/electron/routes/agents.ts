@@ -28,7 +28,8 @@ import {
 import { agentsGetActive, agentsGetAll } from "../bridge/handlers/agents-read";
 import { localCtx } from "../bridge/method";
 import { chatSteer } from "../bridge/handlers/chat";
-import { transcriptText } from "../terminal-host/pane-facts";
+import { transcriptText, trimText } from "../terminal-host/pane-facts";
+import type { PaneFacts, TerminalSnapshot } from "../terminal-host/types";
 import { ScrollbackWriter } from "../terminal-host/scrollback";
 import { askHost, forwardToHost, onAdoptedHost } from "./host-forward";
 import type { ServerRoute, ServerRouteDeps } from "./types";
@@ -153,6 +154,80 @@ interface TargetResult {
   id: string;
   paneId: string;
   lastAgentStatus: string | null;
+}
+
+/** A read-only route's pane: the agent it was named by, if any, and its id. */
+type ResolvedPane =
+  | { ok: true; agent: AgentInfo | null; paneId: string }
+  | { ok: false; status: number; error: string };
+
+/**
+ * Resolve a read-only route's `target`. An agent handle is the *preferred*
+ * target, but not the only one: plain terminal panes never get an AgentInfo,
+ * and they are just as readable — paneId is the pty sessionId is the
+ * scrollback dir key. So an unresolved target falls through to being
+ * treated as a raw pane id.
+ */
+export function resolvePaneTarget(
+  deps: Pick<ServerRouteDeps, "agentManager" | "hostRouting">,
+  target: unknown,
+  verb: string,
+): ResolvedPane {
+  if (typeof target !== "string" || target.length === 0) {
+    return { ok: false, status: 400, error: "Missing 'target' string in request body" };
+  }
+  const agent = resolveTarget(deps.agentManager, target, deps.hostRouting?.agents());
+  if (agent && !agent.paneId) {
+    return {
+      ok: false,
+      status: 409,
+      error: `Session '${agent.id}' has no live pane to ${verb}`,
+    };
+  }
+  return { ok: true, agent, paneId: agent?.paneId ?? target };
+}
+
+/** How a read-only route's response names its target. */
+function paneTargetSummary(agent: AgentInfo | null, paneId: string) {
+  return {
+    id: agent?.id ?? paneId,
+    paneId,
+    lastAgentStatus: agent?.lastAgentStatus ?? null,
+    kind: agent ? ("session" as const) : ("pane" as const),
+  };
+}
+
+/** The `PaneInspection` fields an older daemon cannot answer. */
+const OLDER_DAEMON_MISSING = ["alive", "pid", "exitCode", "lastCommand"] as const;
+
+/**
+ * `/sessions/process` from a daemon that predates `inspectPane`: the
+ * foreground's name and Program status from its Pane facts, the screen and
+ * cwd from its snapshot, and null for the rest, listed in `partial`.
+ */
+export function olderDaemonInspection(
+  target: ReturnType<typeof paneTargetSummary>,
+  snap: Pick<TerminalSnapshot, "modes" | "cwd">,
+  facts: PaneFacts | null,
+): Record<string, unknown> {
+  // Pane facts name a foreground only when it is not the pane's shell.
+  const foreground = facts?.foreground
+    ? { pid: null, name: facts.foreground.name, command: null, shell: false }
+    : null;
+  return {
+    ok: true,
+    target,
+    alive: null,
+    pid: null,
+    exitCode: null,
+    foreground,
+    lastCommand: null,
+    screen: snap.modes.altScreen ? "alternate" : "primary",
+    cwd: snap.cwd,
+    programStatus: facts?.programStatus ?? [],
+    partial: [...OLDER_DAEMON_MISSING, "foreground.pid", "foreground.command"],
+    note: "This pane's terminal daemon predates pane inspection, so its pid, liveness and last exit status are unknown. A newer daemon starts with the next Manor update that restarts it.",
+  };
 }
 
 function prepareWrite(
@@ -585,34 +660,27 @@ export const agentRoutes: ServerRoute[] = [
     path: "/sessions/read",
     async handler({ deps, json, readBody }) {
       const body = await readBody();
-
-      const target = body.target;
-      if (typeof target !== "string" || target.length === 0) {
-        json(400, { error: "Missing 'target' string in request body" });
+      const resolved = resolvePaneTarget(deps, body.target, "read from");
+      if (!resolved.ok) {
+        json(resolved.status, { error: resolved.error });
         return;
       }
+      const { agent, paneId } = resolved;
 
-      // An agent handle is the *preferred* target, but not the only one: plain
-      // terminal panes never get an AgentInfo, and their scrollback is just as
-      // readable — paneId is the pty sessionId is the scrollback dir key. So an
-      // unresolved target falls through to being treated as a raw pane id.
-      const agent = resolveTarget(deps.agentManager, target, deps.hostRouting?.agents());
-      if (agent && !agent.paneId) {
-        json(409, {
-          error: `Session '${agent.id}' has no live pane to read from`,
-        });
-        return;
-      }
-      const paneId = agent?.paneId ?? target;
+      // `raw` is the older spelling of `format: "ansi"`.
+      const format: "text" | "ansi" =
+        body.format === "ansi" || (body.format === undefined && body.raw === true)
+          ? "ansi"
+          : "text";
+      const trim = body.trim === true && format === "text";
 
+      let source: "live" | "scrollback" = "live";
+      let cols: number | null = null;
+      let rows: number | null = null;
       const snap = await deps.backend.pty.getSnapshot(paneId);
       let ansi: string;
-      let source: "live" | "scrollback";
-      let cols: number | null;
-      let rows: number | null;
       if (snap) {
         ansi = snap.screenAnsi;
-        source = "live";
         cols = snap.cols ?? null;
         rows = snap.rows ?? null;
       } else {
@@ -623,7 +691,7 @@ export const agentRoutes: ServerRoute[] = [
         // than hand back a convincing-looking empty transcript.
         if (!agent && ansi === "" && meta === null) {
           json(404, {
-            error: `No session or pane matches target '${target}'`,
+            error: `No session or pane matches target '${String(body.target)}'`,
           });
           return;
         }
@@ -631,9 +699,10 @@ export const agentRoutes: ServerRoute[] = [
         cols = meta?.cols ?? null;
         rows = meta?.rows ?? null;
       }
+      let output = format === "ansi" ? ansi : transcriptText(ansi);
 
-      const raw = body.raw === true;
-      let output = raw ? ansi : transcriptText(ansi);
+      // Before the tail, so the tail is lines with something on them.
+      if (trim) output = trimText(output);
 
       const tailLinesParam = body.tailLines;
       const tailLines =
@@ -674,19 +743,62 @@ export const agentRoutes: ServerRoute[] = [
 
       json(200, {
         ok: true,
-        target: {
-          id: agent?.id ?? paneId,
-          paneId,
-          lastAgentStatus: agent?.lastAgentStatus ?? null,
-          kind: agent ? "session" : "pane",
-        },
+        target: paneTargetSummary(agent, paneId),
         source,
+        format,
+        trimmed: trim,
+        // Always, for text: the serializer writes a soft-wrapped row without
+        // its line break, and scrollback is the program's own output, which
+        // never had one. `unwrap` is accepted and changes nothing.
+        unwrapped: format === "text",
         text: output,
         lineCount,
         truncated,
         cols,
         rows,
       });
+    },
+  },
+
+  {
+    // What runs in a pane: its foreground process, whether its shell is
+    // alive, the last command's exit status (OSC 133;D), which screen is up,
+    // its cwd and Program status records. Read-only, like `/sessions/read`,
+    // and targeted the same way.
+    //
+    // A daemon that predates `inspectPane` still answers what Pane facts and
+    // the snapshot carry; `partial` lists what it could not.
+    method: "POST",
+    path: "/sessions/process",
+    async handler({ deps, json, readBody }) {
+      const body = await readBody();
+      const resolved = resolvePaneTarget(deps, body.target, "inspect");
+      if (!resolved.ok) {
+        json(resolved.status, { error: resolved.error });
+        return;
+      }
+      const { agent, paneId } = resolved;
+      const target = paneTargetSummary(agent, paneId);
+
+      const inspection = await deps.backend.pty.inspectPane(paneId);
+      if (inspection === null) {
+        json(404, { error: `No live pane matches target '${String(body.target)}'` });
+        return;
+      }
+      if (inspection !== "unsupported") {
+        json(200, { ok: true, target, ...inspection, partial: [] });
+        return;
+      }
+
+      const [snap, facts] = await Promise.all([
+        deps.backend.pty.getSnapshot(paneId),
+        deps.backend.pty.getPaneFacts(paneId).catch(() => null),
+      ]);
+      if (!snap) {
+        json(404, { error: `No live pane matches target '${String(body.target)}'` });
+        return;
+      }
+      json(200, olderDaemonInspection(target, snap, facts));
     },
   },
 

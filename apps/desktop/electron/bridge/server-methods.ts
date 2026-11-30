@@ -20,6 +20,7 @@ import { appCommands } from "./handlers/app-commands";
 import { branches, diffs, git, gitPush } from "./handlers/branches-diffs";
 import { chat } from "./handlers/chat";
 import { files } from "./handlers/files";
+import { firstRun } from "./handlers/first-run";
 import { github, linear } from "./handlers/integrations";
 import { jev } from "./handlers/jev";
 import { hosts } from "./handlers/hosts";
@@ -30,6 +31,7 @@ import { pasteImage } from "./handlers/paste-image";
 import { ports } from "./handlers/ports";
 import { keybindings, preferences } from "./handlers/preferences";
 import { processes } from "./handlers/processes";
+import { programStatus } from "./handlers/program-status";
 import { projects } from "./handlers/projects";
 import { pty } from "./handlers/pty";
 import { remoteControl } from "./handlers/remote-control";
@@ -57,6 +59,7 @@ export const SERVER_METHODS = flatten({
   keybindings: serverKeybindings,
   remoteControl,
   agents,
+  programStatus,
   sessions,
   notifications,
   agentActivity,
@@ -73,4 +76,5 @@ export const SERVER_METHODS = flatten({
   linear,
   jev,
   appCommands,
+  firstRun,
 }) satisfies Readonly<Record<string, Method<BridgeHandler<ServerDeps>>>>;

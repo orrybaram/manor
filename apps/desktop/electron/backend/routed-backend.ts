@@ -115,6 +115,11 @@ export class RoutedBackend implements WorkspaceBackend {
    * by. Callers that need a specific host's go through the registry.
    */
   readonly facts: MachineFacts;
+  /**
+   * The host session `sessionId` runs on, as pty calls for it are routed:
+   * its owner, else the remote host whose layout holds it, else this machine.
+   */
+  readonly hostOfSession: (sessionId: string) => HostId;
 
   constructor(
     private readonly registry: BackendRegistry,
@@ -125,8 +130,9 @@ export class RoutedBackend implements WorkspaceBackend {
   ) {
     const { sessions } = registry;
     const local = () => registry.get(LOCAL_HOST_ID);
-    const bySession = (sessionId: string) =>
-      registry.get(sessions.ownerOf(sessionId) ?? paneHostOf(sessionId) ?? LOCAL_HOST_ID).pty;
+    this.hostOfSession = (sessionId) =>
+      sessions.ownerOf(sessionId) ?? paneHostOf(sessionId) ?? LOCAL_HOST_ID;
+    const bySession = (sessionId: string) => registry.get(this.hostOfSession(sessionId)).pty;
     const byPath = (cwd: string) => registry.get(hostForPath(cwd));
     /** Refuse to create or attach `sessionId` on a host whose server owns it. */
     const notServedHere = (hostId: string, sessionId: string): void => {
@@ -174,6 +180,7 @@ export class RoutedBackend implements WorkspaceBackend {
       getSnapshot: (sessionId) => bySession(sessionId).getSnapshot(sessionId),
       getPaneFacts: (sessionId) => bySession(sessionId).getPaneFacts(sessionId),
       resume: (sessionId, action) => bySession(sessionId).resume(sessionId, action),
+      inspectPane: (sessionId) => bySession(sessionId).inspectPane(sessionId),
       listSessions: () =>
         this.acrossHosts(async (hostId, backend) => {
           const listed = await backend.pty.listSessions();
@@ -229,6 +236,8 @@ export class RoutedBackend implements WorkspaceBackend {
 
     this.ports = {
       scan: (workspacePaths) => local().ports.scan(workspacePaths),
+      // A pid names no host; a pane's caller asks its host's own backend.
+      listenersUnder: (rootPid) => local().ports.listenersUnder(rootPid),
       kill: (pid) => {
         const owners = pidHosts(pid);
         if (owners.length > 1) {

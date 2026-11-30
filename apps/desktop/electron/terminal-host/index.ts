@@ -242,6 +242,13 @@ async function handleControlMessage(
       return { type: "resumeOffer", offer: result.offer, status: result.status };
     }
 
+    case "inspectPane": {
+      const inspection = await host.inspectPane(request.sessionId);
+      return inspection
+        ? { type: "paneInspection", inspection }
+        : { type: "notFound", sessionId: request.sessionId };
+    }
+
     case "disposeDead":
       host.disposeDeadSessions();
       return { type: "disposedDead" };

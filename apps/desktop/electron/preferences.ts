@@ -103,6 +103,11 @@ export interface AppPreferences {
    * `isSharedPreferenceKey`.
    */
   resumeTrustedPrograms: TrustedProgram[];
+  /**
+   * The agent command picked on Welcome's "Your agent" step (a connector's
+   * default command, such as `claude` or `codex --yolo`); null until picked.
+   */
+  defaultAgentCommand: string | null;
 }
 
 const DEFAULTS: AppPreferences = {
@@ -150,6 +155,7 @@ const DEFAULTS: AppPreferences = {
   mergeCleanups: {},
   promptOverrides: {},
   resumeTrustedPrograms: [],
+  defaultAgentCommand: null,
 };
 
 /**

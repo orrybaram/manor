@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 
-import { expect, openTerminalTab } from "../fixtures";
+import { expect, finishWelcome, openTerminalTab, openWelcomeProjectStep } from "../fixtures";
 import {
   localApiHeaders,
   localApiUrl,
@@ -98,8 +98,8 @@ export async function openRemoteProject(
     500,
   );
 
-  // The onboarding screen's clone row opens the Add Project dialog
-  // already on its clone tab.
+  // Welcome's clone row opens the Add Project dialog already on its clone tab.
+  await openWelcomeProjectStep(window);
   await window.getByTestId("add-remote-project-button").click();
   const dialog = window.getByTestId("add-project-dialog");
   await expect(dialog).toBeVisible({ timeout: 10_000 });
@@ -118,6 +118,8 @@ export async function openRemoteProject(
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await expect(dialog).not.toBeVisible({ timeout: 5_000 });
   onRemote(`test -f ${REMOTE_DIR}/README.md`);
+  // The added project moved Welcome on to Finish.
+  await finishWelcome(window);
 
   // Before the pane exists: its agent context is read when it is created.
   if (agentCommand) await setAgentCommand(window, PROJECT_NAME, agentCommand);

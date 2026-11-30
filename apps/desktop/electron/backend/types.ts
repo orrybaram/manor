@@ -15,6 +15,7 @@ import type {
   TerminalSnapshot,
   StreamEvent,
   PaneFacts,
+  PaneInspection,
 } from "../terminal-host/types";
 import type { MachineFacts } from "./machine-facts";
 import type { ResumeAction, ResumeResult } from "../terminal-host/program-resume/link";
@@ -95,6 +96,12 @@ export interface PtyBackend {
    * it, run it, or dismiss it. Null when there is none.
    */
   resume(sessionId: string, action: ResumeAction): Promise<ResumeResult>;
+
+  /**
+   * What runs in a session (`PaneInspection`). Null when the host has no
+   * such session; `"unsupported"` when its daemon predates the request.
+   */
+  inspectPane(sessionId: string): Promise<PaneInspection | null | "unsupported">;
 
   listSessions(): Promise<SessionInfo[]>;
 
@@ -246,6 +253,13 @@ export interface ScannedPort {
    * forward must target `[::1]` rather than 127.0.0.1.
    */
   loopbackHost?: "::1";
+  /**
+   * The one address the port is bound to when every socket of it is bound to
+   * a specific address that is neither a wildcard nor loopback (a LAN or
+   * tailnet address, `192.168.1.5`, `fe80::1%en0`): `localhost` does not
+   * reach it, that address does. Unbracketed.
+   */
+  bindAddress?: string;
 }
 
 /** A scanned port tagged with the host it listens on — `"local"` included. */
@@ -255,6 +269,12 @@ export interface ActivePort extends ScannedPort {
 
 export interface PortsBackend {
   scan(workspacePaths: string[]): Promise<ScannedPort[]>;
+
+  /**
+   * The ports `rootPid` or any process below it listens on, in any cwd:
+   * how `forward_pane` finds a pane's server from the pane's shell.
+   */
+  listenersUnder(rootPid: number): Promise<ScannedPort[]>;
 
   kill(pid: number): Promise<void>;
 }

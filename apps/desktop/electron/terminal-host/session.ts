@@ -5,8 +5,8 @@
  * - Spawns a PTY subprocess (child process)
  * - Forwards output to attached stream sockets
  * - Maintains a headless xterm emulator for snapshots
- * - Takes CWD (OSC 7), titles and terminal modes from that emulator's parser,
- *   so every byte is parsed once
+ * - Takes CWD (OSC 7), titles, Program status (OSC 7501), prompts (OSC 133)
+ *   and terminal modes from that emulator's parser, so every byte is parsed once
  */
 
 import { fork, spawn, type ChildProcess } from "node:child_process";
@@ -28,6 +28,13 @@ import { manorBinDir } from "../paths";
 import { ScrollbackWriter } from "./scrollback";
 import { AGENT_NAMES, PaneFactsExtractor } from "./pane-facts";
 import { RESUME_TOKEN_ENV } from "./program-resume/link";
+import { paneForeground, parseCommandEnd, type ProcessTable } from "./pane-process";
+import {
+  PROGRAM_STATUS_OSC,
+  PROGRAM_STATUS_REPLY,
+  ProgramStatusRecords,
+  parseProgramStatus,
+} from "./program-status";
 import {
   choosePtyHelper,
   nodeHelperPath,
@@ -41,6 +48,7 @@ import type {
   StreamEvent,
   PtySpawnPayload,
   PaneFacts,
+  PaneInspection,
 } from "./types";
 
 /**
@@ -246,6 +254,10 @@ export class Session {
 
   // Pane facts: the daemon's only source of Status signals.
   private paneFacts: PaneFactsExtractor;
+  // Program status records (OSC 7501), published as part of the Pane facts.
+  private programStatus = new ProgramStatusRecords();
+  // The last command the shell finished (OSC 133;D), for `inspect`.
+  private lastCommand: PaneInspection["lastCommand"] = null;
 
   // Writes queued until the shell is ready for input (see `writeAfterReady`)
   private pendingWrites: string[] = [];
@@ -331,6 +343,27 @@ export class Session {
       return true;
     });
     this.headless.onTitleChange((title) => this.paneFacts.setTitle(title));
+    this.headless.parser.registerOscHandler(PROGRAM_STATUS_OSC, (payload) => {
+      this.handleProgramStatus(payload);
+      return true;
+    });
+    // OSC 133 A: a new shell prompt began, so whatever ran before it is done
+    // working or waiting. D;<status>: a command finished with that status.
+    // Manor's shell rc emits both (`shell.ts`).
+    this.headless.parser.registerOscHandler(133, (payload) => {
+      if (payload === "A" || payload.startsWith("A;")) {
+        this.programStatusChanged(this.programStatus.endOfProgram());
+      }
+      const exitCode = parseCommandEnd(payload);
+      if (exitCode !== null) this.lastCommand = { exitCode, at: Date.now() };
+      return true;
+    });
+    // RIS (`ESC c`) removes every Program status record. Returns false so
+    // xterm's own reset still runs.
+    this.headless.parser.registerEscHandler({ final: "c" }, () => {
+      this.programStatusChanged(this.programStatus.reset());
+      return false;
+    });
 
     // Frame decoder for subprocess output
     this.decoder = new FrameDecoder((type, payload) => {
@@ -598,6 +631,9 @@ export class Session {
         const { exitCode } = JSON.parse(payload.toString("utf-8"));
         this.exitCode = exitCode;
         this._alive = false;
+        // The pane's process is gone: nothing is working or waiting any more
+        // (after any report still being parsed).
+        this.afterHeadless(() => this.programStatusChanged(this.programStatus.endOfProgram()));
         this.scrollbackWriter?.end();
         this.scrollbackWriter?.dispose();
         this.broadcastEvent({
@@ -994,6 +1030,23 @@ export class Session {
     });
   }
 
+  /** What runs in this pane (`PaneInspection`). */
+  async inspect(table?: ProcessTable): Promise<PaneInspection> {
+    await this.flushHeadless();
+    const foreground =
+      this._alive && this.pid !== null ? await paneForeground(this.pid, table) : null;
+    return {
+      alive: this._alive,
+      pid: this.pid,
+      exitCode: this._alive ? null : this.exitCode,
+      foreground,
+      lastCommand: this.lastCommand,
+      screen: this.headless.buffer.active.type === "alternate" ? "alternate" : "primary",
+      cwd: this.cwd,
+      programStatus: this.programStatus.records(),
+    };
+  }
+
   /** Get a snapshot of the terminal state for warm restore */
   async getSnapshot(): Promise<TerminalSnapshot> {
     await this.flushHeadless();
@@ -1105,6 +1158,27 @@ export class Session {
       sessionId: this.sessionId,
       cwd: this.cwd,
     });
+  }
+
+  // ── OSC 7501 Program status ──
+
+  /**
+   * One OSC 7501 payload: answer a feature query (the only bytes this ever
+   * writes back, and nothing from any report), or apply a valid report.
+   * Invalid reports are ignored whole.
+   */
+  private handleProgramStatus(payload: string): void {
+    const parsed = parseProgramStatus(payload);
+    if (parsed.type === "query") {
+      this.write(PROGRAM_STATUS_REPLY);
+      return;
+    }
+    if (parsed.type === "invalid") return;
+    this.programStatusChanged(this.programStatus.apply(parsed.report));
+  }
+
+  private programStatusChanged(changed: boolean): void {
+    if (changed) this.paneFacts.setProgramStatus(this.programStatus.records());
   }
 
   // ── Modes ──

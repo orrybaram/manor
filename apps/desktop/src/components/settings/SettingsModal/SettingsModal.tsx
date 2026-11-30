@@ -76,6 +76,8 @@ type SettingsModalProps = {
   initialSection?: string | null;
   /** An automation to open Automations on; a new one while open goes there too. */
   initialAutomation?: AutomationTarget | null;
+  /** General's "Run setup"; absent hides it (the web app, first run's Welcome). */
+  onRunSetup?: () => void;
 };
 
 export function SettingsModal(props: SettingsModalProps) {
@@ -511,7 +513,7 @@ export function SettingsModal(props: SettingsModalProps) {
             <SettingsNavContext.Provider value={goTo}>
               <SettingsJumpContext.Provider value={pendingJump?.id ?? null}>
                 <div className={styles.content} ref={contentRef} tabIndex={-1}>
-                  {page.type === "general" && <GeneralSettingsPage />}
+                  {page.type === "general" && <GeneralSettingsPage onRunSetup={props.onRunSetup} />}
                   {page.type === "app" && <AppSettingsPage />}
                   {page.type === "terminal" && <TerminalSettingsPage />}
                   {page.type === "keybindings" && <KeybindingsPage />}

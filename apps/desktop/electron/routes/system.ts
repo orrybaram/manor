@@ -34,6 +34,8 @@ import { unattendedQuitRefusal } from "../unsaved-files";
 import { listWindows } from "../ipc/window";
 import { themeSetSelected } from "../bridge/handlers/theme";
 import { isSharedPreferenceKey } from "../preferences";
+import { forwardPane } from "../pane-forward";
+import { resolvePaneTarget } from "./agents";
 import type { Route } from "./types";
 
 /** Protocols `shell:openExternal` allows; anything else is a 400. */
@@ -160,6 +162,53 @@ export const systemRoutes: Route[] = [
         // Process may have already exited — the IPC path ignores this too.
       }
       json(200, { ok: true });
+    },
+  },
+
+  {
+    // A URL on this machine for the server pane `target` runs: the port its
+    // process tree listens on, through a forward for a remote pane. Several
+    // ports want `port`; see `../pane-forward.ts`.
+    method: "POST",
+    path: "/ports/forward-pane",
+    async handler({ deps, json, readBody }) {
+      const body = await readBody();
+      const resolved = resolvePaneTarget(deps, body.target, "forward");
+      if (!resolved.ok) {
+        json(resolved.status, { error: resolved.error });
+        return;
+      }
+      const port = body.port;
+      if (
+        port !== undefined &&
+        (typeof port !== "number" || !Number.isInteger(port) || port <= 0 || port > 65535)
+      ) {
+        json(400, { error: "'port' must be a TCP port number" });
+        return;
+      }
+      let result;
+      try {
+        result = await forwardPane(
+          {
+            inspectPane: (paneId) => deps.backend.pty.inspectPane(paneId),
+            hostOf: (paneId) => deps.backend.hostOfSession(paneId),
+            listenersUnder: (hostId, pid) =>
+              deps.backendRegistry.get(hostId).ports.listenersUnder(pid),
+            ensureForward: (hostId, remotePort, remoteHost) =>
+              deps.remoteForwards.ensure(hostId, remotePort, { remoteHost }),
+          },
+          resolved.paneId,
+          port,
+        );
+      } catch (err) {
+        json(502, { error: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      if (!result.ok) {
+        json(result.status, { error: result.error, ports: result.ports });
+        return;
+      }
+      json(200, { ...result, target: { id: resolved.agent?.id ?? resolved.paneId, paneId: resolved.paneId } });
     },
   },
 

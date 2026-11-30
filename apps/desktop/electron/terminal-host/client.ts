@@ -13,6 +13,7 @@ import type {
   TerminalSnapshot,
   HookReplay,
   PaneFacts,
+  PaneInspection,
   StreamCommand,
 } from "./types";
 import { isDaemonStale } from "./types";
@@ -645,6 +646,17 @@ export class TerminalHostClient {
     }
   }
 
+  /**
+   * What runs in a session; null when the daemon has no such session,
+   * `"unsupported"` when it predates the request.
+   */
+  async inspectPane(sessionId: string): Promise<PaneInspection | null | "unsupported"> {
+    await this.ensureConnected();
+    const resp = await this.rpc.request({ type: "inspectPane", sessionId });
+    if (resp.type === "error") return unsupportedOr(resp.message);
+    return resp.type === "paneInspection" ? resp.inspection : null;
+  }
+
   /** List all sessions */
   async listSessions(): Promise<SessionInfo[]> {
     await this.ensureConnected();
@@ -870,4 +882,14 @@ export class TerminalHostClient {
     this.stream.close();
     this.execStreams.failAll("Lost connection to the terminal host");
   }
+}
+
+/**
+ * `"unsupported"` for the error an older daemon answers a request it does not
+ * know (`handleControlMessage`'s default, and the e2e harness's); any other
+ * error is a real failure and throws.
+ */
+function unsupportedOr(message: string): "unsupported" {
+  if (/^unknown request type|^unsupported in the harness/.test(message)) return "unsupported";
+  throw new Error(message);
 }

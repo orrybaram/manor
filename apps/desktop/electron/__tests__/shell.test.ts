@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -119,6 +120,29 @@ describe("ShellManager.setupBashrc", () => {
     // Appended after any existing prompt command, and guarded against re-adding.
     expect(body).toContain('PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND};}__manor_osc7_prompt"');
     expect(body).toContain('*";__manor_osc7_prompt;"*) ;;');
+  });
+
+  it("emits OSC 133 D only after a command ran, with its exit code, and A at every prompt", () => {
+    const bash = spawnSync("bash", ["--version"]);
+    if (bash.status !== 0) return;
+    const rcfile = ShellManager.setupBashrc();
+    // `set -u` first: the prompt function must survive it. Empty lines are an
+    // Enter at the prompt, which runs nothing.
+    const run = spawnSync("bash", ["--rcfile", rcfile, "-i"], {
+      input: "set -u\ntrue\n\nfalse\n\n\n(exit 3)\nexit\n",
+      env: { PATH: process.env.PATH ?? "", HOME: tmpRoot, HISTFILE: "/dev/null", PS1: "$ " },
+      encoding: "utf-8",
+    });
+    const marks = run.stdout.match(/\x1b\]133;[AD][;0-9]*/g)?.map((m) => m.slice(6)) ?? [];
+    expect(marks).toEqual([
+      "A", // first prompt
+      "D;0", "A", // set -u
+      "D;0", "A", // true
+      "A", // Enter
+      "D;1", "A", // false
+      "A", "A", // Enter, Enter
+      "D;3", "A", // (exit 3)
+    ]);
   });
 
   it("is written by setupZdotdir too, so one bootstrap covers both shells", () => {

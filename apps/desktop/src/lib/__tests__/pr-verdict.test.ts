@@ -71,7 +71,32 @@ describe("prVerdict", () => {
       threads(1),
     ],
 
-    // Blocker precedence.
+    // Blocker precedence: changes requested → threads → conflicts → checks.
+    [
+      "changes requested over threads",
+      { reviewDecision: "CHANGES_REQUESTED", unresolvedThreads: 4 },
+      CHANGES,
+    ],
+    [
+      "threads over conflicts",
+      { unresolvedThreads: 2, hasConflicts: true },
+      threads(2),
+    ],
+    [
+      "threads over failing checks",
+      { unresolvedThreads: 3, checks: checks(1, 1, 0) },
+      threads(3),
+    ],
+    [
+      "conflicts over failing checks",
+      { hasConflicts: true, checks: checks(1, 1, 0) },
+      CONFLICTS,
+    ],
+    [
+      "changes requested over conflicts and failing checks",
+      { reviewDecision: "CHANGES_REQUESTED", hasConflicts: true, checks: checks(1, 1, 0) },
+      CHANGES,
+    ],
     [
       "conflicts over ready and queued",
       {
@@ -83,19 +108,9 @@ describe("prVerdict", () => {
       CONFLICTS,
     ],
     [
-      "conflicts over failing checks",
-      { hasConflicts: true, checks: checks(1, 1, 0) },
-      CONFLICTS,
-    ],
-    [
-      "failing checks over changes requested",
-      { checks: checks(1, 1, 0), reviewDecision: "CHANGES_REQUESTED" },
-      failingChecks(checks(1, 1, 0)),
-    ],
-    [
-      "changes requested over threads",
-      { reviewDecision: "CHANGES_REQUESTED", unresolvedThreads: 4 },
-      CHANGES,
+      "a conflicted queued PR names its first blocker",
+      { hasConflicts: true, queuedToMerge: true, unresolvedThreads: 1 },
+      threads(1),
     ],
     [
       "failing checks over ready",

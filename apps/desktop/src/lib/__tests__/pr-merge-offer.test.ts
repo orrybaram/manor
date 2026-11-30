@@ -42,6 +42,16 @@ describe("mergeOffer", () => {
     expect(mergeOffer(pr({ isDraft: true }), options).kind).toBe("none");
   });
 
+  it("still names conflicts and failing checks when threads outrank them", () => {
+    expect(mergeOffer(pr({ unresolvedThreads: 1, hasConflicts: true }), options)).toEqual({
+      kind: "none",
+      reason: "Resolve the merge conflicts first",
+    });
+    expect(
+      mergeOffer(pr({ unresolvedThreads: 1, checks: { total: 2, passing: 1, failing: 1, pending: 0 } }), options),
+    ).toEqual({ kind: "none", reason: "Fix the failing checks first" });
+  });
+
   it("leaves an unresolved thread to GitHub to enforce", () => {
     expect(mergeOffer(pr({ unresolvedThreads: 2 }), options)).toEqual({ kind: "merge" });
   });

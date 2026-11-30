@@ -212,13 +212,13 @@
   gap: 4px;
 }
 
-/* Primary action and Snooze share one height, so a row's actions line up. */
+/* Primary action and Dismiss share one height, so a row's actions line up. */
 .action.action {
   box-sizing: border-box;
   height: 26px;
 }
 
-.snooze.snooze {
+.dismiss.dismiss {
   flex: none;
   width: 26px;
   padding: 0;
@@ -229,7 +229,7 @@
   height: 36px;
 }
 
-:global(:root[data-layout="phone"]) .snooze.snooze {
+:global(:root[data-layout="phone"]) .dismiss.dismiss {
   width: 36px;
 }
 

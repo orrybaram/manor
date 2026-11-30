@@ -215,7 +215,7 @@ const tools: ToolDef[] = [
         unwrap: {
           type: "boolean",
           description:
-            "Accepted for scripts written against rex capture --unwrap; changes nothing. Text output already joins lines the terminal soft-wrapped at the pane's width.",
+            "Accepted for compatibility; changes nothing. Text output already joins lines the terminal soft-wrapped at the pane's width.",
         },
       },
       required: ["target"],

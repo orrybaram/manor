@@ -2,8 +2,8 @@ import type { PrInfo } from "./pr-info";
 
 /**
  * The PR badge answers exactly one question — "can this ship?".
- * Evaluated in order: merged → closed → conflicts → queued → blocked →
- * review → ready → pending. The first match wins.
+ * Evaluated in order: merged → closed → queued (unless conflicted) →
+ * blocked → review → ready → pending. The first match wins.
  */
 export type PrReadiness =
   | "ready"
@@ -70,8 +70,18 @@ export function blockerLabel(blocker: PrBlocker): string {
   }
 }
 
-/** The first applicable blocker, in readiness order; null when nothing blocks. */
+/**
+ * The first applicable blocker, in the order the user wants to act on them:
+ * changes requested → threads → conflicts → failing checks. Null when
+ * nothing blocks.
+ */
 function firstBlocker(pr: PrInfo): PrBlocker | null {
+  if (pr.reviewDecision === "CHANGES_REQUESTED") {
+    return { kind: "changes-requested" };
+  }
+  if (pr.unresolvedThreads != null && pr.unresolvedThreads > 0) {
+    return { kind: "threads", count: pr.unresolvedThreads };
+  }
   if (pr.hasConflicts === true) return { kind: "conflicts" };
   if (pr.checks != null && pr.checks.failing > 0) {
     return {
@@ -84,19 +94,13 @@ function firstBlocker(pr: PrInfo): PrBlocker | null {
       total: pr.checks.total,
     };
   }
-  if (pr.reviewDecision === "CHANGES_REQUESTED") {
-    return { kind: "changes-requested" };
-  }
-  if (pr.unresolvedThreads != null && pr.unresolvedThreads > 0) {
-    return { kind: "threads", count: pr.unresolvedThreads };
-  }
   return null;
 }
 
 /**
- * The one place the readiness order lives: merged → closed → conflicts →
- * queued → blocker (checks → changes requested → threads) → review → ready →
- * pending.
+ * The one place the readiness order lives: merged → closed → queued (unless
+ * conflicted) → blocker (changes requested → threads → conflicts → checks)
+ * → review → ready → pending.
  */
 export function prVerdict(pr: PrInfo): PrVerdict {
   if (pr.state === "merged") {
@@ -112,7 +116,7 @@ export function prVerdict(pr: PrInfo): PrVerdict {
   // "ship it", so that outranks a failing check (often a flaky shard the
   // queue re-runs) or a stale review state. Conflicts still win: a conflicted
   // PR can't merge from the queue, and only a human can resolve them.
-  if (pr.queuedToMerge && blocker?.kind !== "conflicts") {
+  if (pr.queuedToMerge && pr.hasConflicts !== true) {
     return { readiness: "queued", stage: "ready", blocker: null };
   }
 

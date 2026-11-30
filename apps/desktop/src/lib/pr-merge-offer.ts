@@ -14,8 +14,10 @@ export function mergeOffer(pr: PrInfo, options: PrMergeOptions | undefined): Mer
   if (pr.isDraft) return { kind: "none", reason: "A draft PR can't merge; mark it ready first" };
   const verdict = prVerdict(pr);
   if (verdict.readiness === "blocked") {
-    if (verdict.blocker.kind === "conflicts") return { kind: "none", reason: "Resolve the merge conflicts first" };
-    if (verdict.blocker.kind === "checks") return { kind: "none", reason: "Fix the failing checks first" };
+    // Read the PR, not the blocker: changes requested or threads outrank
+    // conflicts and failing checks there, but only these two stop a merge.
+    if (pr.hasConflicts === true) return { kind: "none", reason: "Resolve the merge conflicts first" };
+    if (pr.checks != null && pr.checks.failing > 0) return { kind: "none", reason: "Fix the failing checks first" };
   }
   if (options.mergeQueue) return { kind: "queue" };
   // A repo with no required review reports no decision, which the badge

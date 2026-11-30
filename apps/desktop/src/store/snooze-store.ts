@@ -12,6 +12,8 @@ const SNOOZE_STORAGE_KEY = "manor.home.snoozes";
 interface SnoozeState {
   until: Record<string, number>;
   snooze: (key: string, ms?: number) => void;
+  /** End `key`'s snooze now, if it has one. */
+  release: (key: string) => void;
 }
 
 /** The entries of `until` still in force at `now`. */
@@ -50,6 +52,15 @@ export const useSnoozeStore = create<SnoozeState>((set, get) => ({
     const now = Date.now();
     set((state) => ({ until: { ...unexpired(state.until, now), [key]: now + ms } }));
     persistSnoozes(get().until);
+    scheduleExpiry();
+  },
+
+  release: (key: string) => {
+    if (!(key in get().until)) return;
+    const rest = { ...get().until };
+    delete rest[key];
+    set({ until: rest });
+    persistSnoozes(rest);
     scheduleExpiry();
   },
 }));

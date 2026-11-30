@@ -7,6 +7,8 @@ import { navigateToAgent } from "../utils/agent-navigation";
 import { cleanAgentTitle } from "../utils/agent-title";
 import { bootAndResync } from "../bridge/resync";
 import { provideHostLookups } from "../bridge/host-lookups";
+import { useSnoozeStore } from "./snooze-store";
+import { agentItemKey } from "../lib/home-dashboard";
 
 /** Page size used for the initial agent load and for `loadMoreAgents`. */
 const TASK_PAGE_SIZE = 100;
@@ -450,6 +452,13 @@ export const useAgentStore = create<AgentStoreState>((set, get) => {
             unseenInputAgentIds: nextInput,
           });
         }
+      }
+
+      // A Needs you dismissal covers the status it was made in. Any change
+      // (answered and back to work, finished, asking again) ends it, so the
+      // agent's next ask is not hidden behind an earlier dismissal.
+      if (previous && previous.lastAgentStatus !== agent.lastAgentStatus) {
+        useSnoozeStore.getState().release(agentItemKey(agent.id));
       }
 
       set((s) => {

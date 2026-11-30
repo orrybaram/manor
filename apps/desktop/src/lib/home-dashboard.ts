@@ -128,6 +128,15 @@ export function blockedReason(pr: PrInfo): string {
 }
 
 /**
+ * An agent card's item key. A dismissal under it lasts only while the agent
+ * stays in the status it was dismissed in: the agent store releases it on
+ * the agent's next status change, so its next ask shows again.
+ */
+export function agentItemKey(agentId: string): string {
+  return `agent:${agentId}`;
+}
+
+/**
  * A Needs-you item's stable identity: the agent id or the PR URL. React keys
  * and snoozes both use it, so a snoozed card stays hidden across
  * re-renders and ranking changes.
@@ -135,7 +144,7 @@ export function blockedReason(pr: PrInfo): string {
 export function itemKey(item: NeedsYouItem): string {
   switch (item.kind) {
     case "agent":
-      return `agent:${item.agent.id}`;
+      return agentItemKey(item.agent.id);
     case "program":
       // Per record, so a snoozed report does not hide the pane's next one.
       return `program:${item.paneId}:${item.record.seq}`;

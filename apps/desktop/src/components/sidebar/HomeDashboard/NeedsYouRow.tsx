@@ -1,5 +1,4 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import AlarmClock from "lucide-react/dist/esm/icons/alarm-clock";
 import CircleCheck from "lucide-react/dist/esm/icons/circle-check";
 import CircleHelp from "lucide-react/dist/esm/icons/circle-help";
 import CircleX from "lucide-react/dist/esm/icons/circle-x";
@@ -8,6 +7,7 @@ import GitMergeConflict from "lucide-react/dist/esm/icons/git-merge-conflict";
 import KeyRound from "lucide-react/dist/esm/icons/key-round";
 import MessageSquare from "lucide-react/dist/esm/icons/message-square";
 import ShieldAlert from "lucide-react/dist/esm/icons/shield-alert";
+import X from "lucide-react/dist/esm/icons/x";
 import type {
   NeedsYouCard as NeedsYouCardData,
   NeedsYouCardContext,
@@ -60,7 +60,8 @@ type NeedsYouRowProps = {
 
 /**
  * One Needs you row: kind, title (opens the workspace) over project · agent
- * or PR, why it needs the user, age, one primary action and Snooze.
+ * or PR, why it needs the user, age, one primary action and an X that
+ * dismisses the row for an hour (a snooze).
  */
 export function NeedsYouRow(props: NeedsYouRowProps) {
   const { card, onOpenWorkspace, onSnooze } = props;
@@ -123,15 +124,15 @@ export function NeedsYouRow(props: NeedsYouRowProps) {
       <span className={styles.age}>{card.ageMs != null ? formatAge(card.ageMs) : ""}</span>
       <div className={styles.actions}>
         {primaryAction(card, dismiss)}
-        <Tooltip label="Snooze for 1 hour" side="top">
+        <Tooltip label="Dismiss for 1 hour" side="top">
           <Button
             variant="ghost"
             size="sm"
-            className={`${styles.action} ${styles.snooze}`}
-            aria-label="Snooze for 1 hour"
+            className={`${styles.action} ${styles.dismiss}`}
+            aria-label="Dismiss for 1 hour"
             onClick={dismiss}
           >
-            <AlarmClock size={14} />
+            <X size={14} />
           </Button>
         </Tooltip>
       </div>

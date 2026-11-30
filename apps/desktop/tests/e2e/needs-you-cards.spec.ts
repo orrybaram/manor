@@ -267,7 +267,7 @@ test("Needs you rows: every blocked/ready PR says why, actions inside the row", 
       "href",
       `https://github.com/acme/app/pull/${c.number}`,
     );
-    await expect(row.getByRole("button", { name: "Snooze for 1 hour" }), c.branch).toBeVisible();
+    await expect(row.getByRole("button", { name: "Dismiss for 1 hour" }), c.branch).toBeVisible();
   }
 
   // Failing checks link to the first failing run.
@@ -405,7 +405,7 @@ test("Dashboard: PR table, side rail, nav count, both themes and widths", async 
   const rows = needs.getByRole("listitem");
   await expect(rows).toHaveCount(CASES.length);
   while ((await rows.count()) > 0) {
-    await rows.first().getByRole("button", { name: "Snooze for 1 hour" }).click();
+    await rows.first().getByRole("button", { name: "Dismiss for 1 hour" }).click();
     await window.waitForTimeout(250);
   }
   await expect(needs).toContainText("Nothing needs you right now.");

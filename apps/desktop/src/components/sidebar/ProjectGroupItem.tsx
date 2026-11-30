@@ -292,7 +292,9 @@ export function ProjectGroupItem(props: ProjectGroupItemProps) {
         <NewWorkspaceDialog
           open={newWorkspaceOpen}
           onClose={() => setNewWorkspaceOpen(false)}
-          projects={members}
+          // Every project, so the project chip can move it elsewhere; it
+          // opens on this group.
+          projects={allProjects}
           selectedProjectIndex={0}
           preselectedProjectId={lead.id}
           onSubmit={async (createInId, name, branch, baseBranch, useExistingBranch, folderId, agentPrompt) => {

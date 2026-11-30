@@ -528,14 +528,13 @@ export function ProjectItem(props: ProjectItemProps) {
   const deleteWorkspaceFolder = useProjectStore((s) => s.deleteWorkspaceFolder);
   const applySidebarChange = useProjectStore((s) => s.applySidebarChange);
   const allProjects = useProjectStore((s) => s.projects);
-  // The New Workspace dialog offers every member of a linked group, so its
-  // host picker can create on another host.
-  const dialogProjects = useMemo(() => {
-    const memberIds = project.group?.memberIds;
-    if (!memberIds) return [project];
-    const members = allProjects.filter((p) => memberIds.includes(p.id));
-    return members.some((p) => p.id === project.id) ? members : [project];
-  }, [project, allProjects]);
+  // The New Workspace dialog offers every project, so its project chip can
+  // move the workspace elsewhere and its host picker can create on another
+  // of a linked group's hosts. It still opens on this one.
+  const dialogProjects = useMemo(
+    () => (allProjects.some((p) => p.id === project.id) ? allProjects : [project]),
+    [project, allProjects],
+  );
   const openRemoveFromHost = useProjectStore((s) => s.openRemoveFromHost);
   const allHosts = useHostStore((s) => s.hosts);
   const hostName = memberDisplayName(project.hostId, allHosts);

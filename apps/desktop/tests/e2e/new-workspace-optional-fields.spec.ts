@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, importSeededProject, test } from "./fixtures";
-import { setAgentCommand } from "./helpers/settings";
+import { openSettings, setAgentCommand } from "./helpers/settings";
 import { useTheme } from "./helpers/theme";
 
 /**
@@ -219,4 +219,14 @@ test("phone width: the blank dialog fits", async ({ app, window, tempHome }) => 
   const width = await window.evaluate(() => window.innerWidth);
   expect(box!.x + box!.width).toBeLessThanOrEqual(width);
   await shot(window, "phone-dark", window);
+});
+
+test("the naming brief is a prompt in Settings", async ({ window }) => {
+  await useTheme(window, "Catppuccin Mocha");
+  await openSettings(window);
+  await window.getByTestId("settings-nav-prompts").click();
+  await window.getByTestId("prompt-card-nameWorkspace").click();
+  const text = window.getByTestId("prompt-text");
+  await expect(text).toContainText("git branch -m");
+  await shot(window, "settings-prompt-dark", window);
 });

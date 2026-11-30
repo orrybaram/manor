@@ -43,6 +43,8 @@ import {
   reseedBaseBranch,
 } from "../../../lib/new-workspace";
 import { takenWorkspaceNames, workspaceWordName } from "../../../lib/workspace-words";
+import { nameWorkspacePrompt } from "../../../lib/name-workspace-prompt";
+import { savedPromptOverrides } from "../../../lib/prompts/saved-overrides";
 import { HostPicker } from "./HostPicker";
 import {
   applySuggestionResult,
@@ -533,7 +535,10 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
         baseBranch,
         false,
         activeFolderId,
-        promptToSend,
+        // Nobody named it: the agent does, once it has read the task.
+        names.agentNames && promptToSend
+          ? nameWorkspacePrompt(names.branch, promptToSend, savedPromptOverrides())
+          : promptToSend,
       );
       if (!success) {
         setIsCreating(false);
@@ -651,7 +656,10 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
                   placeholder={
                     mode === "existing"
                       ? existingBranch || "Workspace name"
-                      : branchName.trim() || generatedName
+                      : branchName.trim() ||
+                        (agentPrompt.trim() || images.attachments.length > 0
+                          ? "The agent will name it"
+                          : generatedName)
                   }
                   data-testid="new-workspace-name-input"
                 />

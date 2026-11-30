@@ -23,6 +23,7 @@ export type PromptId =
   | "diffComments"
   | "pageNotes"
   | "handoff"
+  | "nameWorkspace"
   | "setupAgent"
   | "sessionHint"
   | "sessionHintRemote";
@@ -192,6 +193,21 @@ const definitions: PromptDefinition[] = [
       "{{recent_turns}}",
       "",
       "All committed work is on branch {{branch}}. The previous session's terminal and uncommitted state did not come along: read git log and git diff on {{branch}} to catch up, then carry on.",
+    ].join("\n"),
+  },
+  {
+    id: "nameWorkspace",
+    group: "Workspaces",
+    label: "Let the agent name a workspace",
+    usedWhen: "Creating a workspace with only a prompt, no name or branch",
+    placeholders: {
+      branch: "The placeholder name the workspace and its branch start with",
+      prompt: "What you asked the agent to do",
+    },
+    template: [
+      "{{prompt}}",
+      "",
+      "This workspace has a placeholder name, {{branch}}. Once you understand the task, before you commit or push anything, give it a real one: rename the branch with `git branch -m <short-kebab-case-name>`, then give the workspace a short title in plain words with `manor rename-workspace --name \"<title>\"`. If the manor command isn't available, renaming the branch is enough.",
     ].join("\n"),
   },
   {

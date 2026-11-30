@@ -14,7 +14,7 @@ describe("the prompt catalog", () => {
   it("lists each prompt once", () => {
     const ids = PROMPT_DEFINITIONS.map((d) => d.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(12);
+    expect(ids).toHaveLength(13);
   });
 
   it("uses every placeholder a prompt offers in its default", () => {

@@ -28,7 +28,7 @@ const sidebarNames = (window: Page) => window.getByTestId("workspace-name");
 async function shot(window: Page, name: string, target: Locator | Page = dialog(window)): Promise<void> {
   if (!SHOTS) return;
   await window.waitForTimeout(250);
-  await target.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+  await target.screenshot({ path: path.join(SHOTS, `optional-fields-${name}.png`) });
 }
 
 async function openDialog(window: Page): Promise<void> {

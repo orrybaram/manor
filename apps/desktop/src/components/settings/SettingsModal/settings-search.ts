@@ -223,7 +223,7 @@ const PAGE_SECTIONS: {
       {
         id: "prompts-list",
         label: "Prompts",
-        keywords: ["fix with agent", "issue", "failing checks", "review", "merge conflicts", "page notes", "handoff", "session start hint"],
+        keywords: ["fix with agent", "issue", "failing checks", "review", "merge conflicts", "page notes", "handoff", "name workspace", "session start hint"],
       },
     ],
   },

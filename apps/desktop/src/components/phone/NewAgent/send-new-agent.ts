@@ -2,31 +2,15 @@ import { launchAgentInWorkspace } from "../../../lib/agent-prompt-launch";
 import { useAppStore } from "../../../store/app-store";
 import { useProjectStore, type ProjectInfo } from "../../../store/project-store";
 import { worktreeNameFromPrompt } from "../../../utils/branch-name";
+import { takenWorkspaceNames } from "../../../lib/workspace-words";
 import { commandStartsOnChat } from "../ChatPane/chat-view";
 import { markChatStarting } from "../ChatPane/usePaneChatView";
 import { baseBranchOf, resolveTarget, type NewAgentTarget, type ResolvedTarget } from "./new-agent-target";
 
-/**
- * Names a new worktree must not take, lowercased (prompt names are, and git
- * refs can clash by case on a case-insensitive disk): the project's workspace
- * names, branches and directories, and every local branch. Creation checks
- * out a branch that already exists instead of failing, so a stale branch
- * with no worktree must count too. A failed branch listing leaves the
- * workspaces' branches.
- */
+/** Names a new worktree must not take; a failed branch listing leaves the workspaces' own. */
 async function takenNames(project: ProjectInfo): Promise<Set<string>> {
-  const taken = new Set<string>();
-  const add = (name: string | null | undefined) => {
-    if (name) taken.add(name.toLowerCase());
-  };
-  for (const w of project.workspaces) {
-    add(w.name);
-    add(w.branch);
-    add(w.path.split("/").pop());
-  }
   const branches = await window.electronAPI.projects.listLocalBranches(project.id).catch(() => []);
-  for (const branch of branches) add(branch);
-  return taken;
+  return takenWorkspaceNames(project.workspaces, branches);
 }
 
 /** Whether `project` launches an agent whose chat opens before its Agent exists. */

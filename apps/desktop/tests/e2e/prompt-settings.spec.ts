@@ -35,7 +35,7 @@ test("Settings › Prompts edits what agents are told, warns, and resets", async
 
   const list = window.getByTestId("prompts-list");
   await expect(list).toBeVisible();
-  await expect(list.locator("button")).toHaveCount(11);
+  await expect(list.locator("button")).toHaveCount(13);
   await shot(window, testInfo, "prompts-list-dark");
 
   // Edit a prompt: typing saves it, and a placeholder goes in at the cursor.

@@ -36,11 +36,15 @@ import {
   baseBranchOptions,
   checkBranchOnHost,
   existingBranchOptions as listExistingBranchOptions,
+  newWorkspaceNames,
   projectForSelectValue,
   projectSelectOptions,
   projectSelectValue,
   reseedBaseBranch,
 } from "../../../lib/new-workspace";
+import { takenWorkspaceNames, workspaceWordName } from "../../../lib/workspace-words";
+import { nameWorkspacePrompt } from "../../../lib/name-workspace-prompt";
+import { savedPromptOverrides } from "../../../lib/prompts/saved-overrides";
 import { HostPicker } from "./HostPicker";
 import {
   applySuggestionResult,
@@ -281,6 +285,16 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
   const remoteBranches = remoteList ?? NO_BRANCHES;
   const localBranches = localList ?? NO_BRANCHES;
 
+  // The name a workspace gets when nobody names it; the empty fields preview it.
+  const generatedName = useMemo(
+    () =>
+      workspaceWordName(
+        activeProjectId,
+        takenWorkspaceNames(activeProject?.workspaces ?? [], localBranches),
+      ),
+    [activeProjectId, activeProject, localBranches],
+  );
+
   const allBranchOptions = useMemo(
     () => baseBranchOptions(defaultBranch, remoteBranches),
     [defaultBranch, remoteBranches],
@@ -311,7 +325,11 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
       : null;
   const branchMissingMessage =
     branchOnHost?.state === "missing" ? branchOnHost.message : null;
-  const waitingForBranches = branchOnHost?.state === "pending";
+  // A blank create takes the generated name, which must skip local
+  // branches: it waits for them to load.
+  const waitingForBranches =
+    branchOnHost?.state === "pending" ||
+    (mode === "new" && !name.trim() && !branchName.trim() && localList === undefined);
 
   /**
    * Move to another member or project, reseeding what belongs to it. Pass
@@ -502,30 +520,29 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
         return;
       }
 
-      const trimmedName = name.trim();
-      if (!trimmedName) {
-        setError("Name is required");
-        return;
-      }
-      if (trimmedName.length > 200) {
-        setError("Name must be 200 characters or fewer");
-        return;
-      }
-      const finalBranch = branchName.trim() || sanitizeBranchName(trimmedName);
-      if (!finalBranch) {
-        setError("Could not derive a valid branch name");
+      const names = newWorkspaceNames({
+        name,
+        branchName,
+        generatedName,
+        hasPrompt: !!promptToSend,
+      });
+      if (!names.ok) {
+        setError(names.error);
         return;
       }
       setError(null);
       setIsCreating(true);
       const success = await onSubmit(
         projectId,
-        trimmedName,
-        finalBranch,
+        names.name,
+        names.branch,
         baseBranch,
         false,
         activeFolderId,
-        promptToSend,
+        // Nobody named it: the agent does, once it has read the task.
+        names.agentNames && promptToSend
+          ? nameWorkspacePrompt(names.branch, promptToSend, savedPromptOverrides())
+          : promptToSend,
       );
       if (!success) {
         setIsCreating(false);
@@ -534,6 +551,7 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
     [
       name,
       branchName,
+      generatedName,
       baseBranch,
       existingBranch,
       mode,
@@ -642,7 +660,10 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
                   placeholder={
                     mode === "existing"
                       ? existingBranch || "Workspace name"
-                      : "New workspace"
+                      : branchName.trim() ||
+                        (agentPrompt.trim() || images.attachments.length > 0
+                          ? "The agent will name it"
+                          : generatedName)
                   }
                   data-testid="new-workspace-name-input"
                 />
@@ -666,7 +687,7 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
                         setBranchManuallyEdited(true);
                         scheduleSuggestion({ branchName: e.target.value });
                       }}
-                      placeholder="new-workspace"
+                      placeholder={generatedName}
                       data-testid="new-workspace-branch-input"
                     />
                   )}

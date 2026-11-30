@@ -528,14 +528,20 @@ export function ProjectItem(props: ProjectItemProps) {
   const deleteWorkspaceFolder = useProjectStore((s) => s.deleteWorkspaceFolder);
   const applySidebarChange = useProjectStore((s) => s.applySidebarChange);
   const allProjects = useProjectStore((s) => s.projects);
-  // The New Workspace dialog offers every member of a linked group, so its
-  // host picker can create on another host.
-  const dialogProjects = useMemo(() => {
+  // A linked group's members, so the New Folder dialog's host picker can
+  // make the folder on another of its hosts.
+  const memberProjects = useMemo(() => {
     const memberIds = project.group?.memberIds;
     if (!memberIds) return [project];
     const members = allProjects.filter((p) => memberIds.includes(p.id));
     return members.some((p) => p.id === project.id) ? members : [project];
   }, [project, allProjects]);
+  // The New Workspace dialog offers every project, so its project chip can
+  // move the workspace elsewhere; it still opens on this one.
+  const dialogProjects = useMemo(
+    () => (allProjects.some((p) => p.id === project.id) ? allProjects : [project]),
+    [project, allProjects],
+  );
   const openRemoveFromHost = useProjectStore((s) => s.openRemoveFromHost);
   const allHosts = useHostStore((s) => s.hosts);
   const hostName = memberDisplayName(project.hostId, allHosts);
@@ -1411,7 +1417,7 @@ export function ProjectItem(props: ProjectItemProps) {
         }}
         // Moving rows or nesting in a folder ties the new folder to this
         // host; a bare "New Folder" can go on any of the group's hosts.
-        hostChoices={(pendingMovePaths || newFolderParentId ? [project] : dialogProjects).map(
+        hostChoices={(pendingMovePaths || newFolderParentId ? [project] : memberProjects).map(
           (p) => ({ projectId: p.id, hostId: p.hostId, disabledReason: null }),
         )}
         initialProjectId={project.id}

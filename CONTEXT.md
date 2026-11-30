@@ -141,6 +141,27 @@ _Avoid_: offline, stopped (in UI copy), suspended
 A repo, set up on one or more **Hosts**, with at most one checkout per host.
 _Avoid_ in UI copy: group, member, linked project
 
+**Setup facts**:
+What the local **Manor server** finds on this machine for a new user: each agent CLI's
+path and version, `gh` and its sign-in, the Ghostty theme, and recent git repos under
+the usual code folders. Each is found best-effort, and one it can't check says so.
+_Avoid_: environment, diagnostics, health check (that is a remote project's)
+
+**Welcome**:
+The desktop app's first run with zero projects: five guided steps (Your agent, GitHub,
+Theme, First project, Finish) filled from **Setup facts**. Each step can be skipped; a
+project added from it skips the project setup wizard. "Run Manor setup…" (the palette,
+Settings › General) opens it again over the app, on what's already set up and the active
+project. The web app keeps the plain "Add a project" card.
+_Avoid_: onboarding (the older card, still the web app's), setup wizard (that is a project's), checklist
+
+**Setup agent**:
+The agent **Welcome**'s "Finish with <agent>" starts in the new project's main workspace,
+briefed with what Manor found in its checkout (names, never contents) and the only `manor`
+commands it may run. It writes the project's start script, run command and commands, tests
+them in a scratch workspace, and reports in four lists. The brief is a Settings › Prompts template.
+_Avoid_: onboarding agent, setup wizard (that is a project's), bootstrap
+
 **Set up on** / **Remove from host**:
 Adding a project's repo to a host (clone or adopt a checkout), and dropping a host's
 checkout without deleting files. A "move" is both.

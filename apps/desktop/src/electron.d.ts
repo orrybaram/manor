@@ -71,6 +71,8 @@ export interface AppPreferences {
   mergeCleanups: Record<string, string>;
   /** Read-only here: set through `preferences.setPrompt`. */
   promptOverrides: PromptOverrides;
+  /** The agent command picked on Welcome's "Your agent" step; null until picked. */
+  defaultAgentCommand: string | null;
 }
 
 export type AgentLifecycleStatus =

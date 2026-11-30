@@ -376,6 +376,31 @@ describe("get_project", () => {
   });
 });
 
+describe("get_project's read-back", () => {
+  it("shows the run command, teardown script and commands", async () => {
+    const http = fakeHttp({
+      get: async () => ({
+        id: "p1",
+        name: "tango",
+        path: "/code/tango",
+        defaultBranch: "main",
+        worktreeStartScript: null,
+        worktreeTeardownScript: "bash scripts/down.sh",
+        defaultRunCommand: "pnpm run dev",
+        commands: [
+          { id: "c1", name: "Test", command: "pnpm test" },
+          { id: "c2", name: "Lint", command: "pnpm lint" },
+        ],
+        workspaces: [],
+      }),
+    });
+    const text = (await projectsModule.handlers.get_project({ projectId: "p1" }, http)).content[0].text;
+    expect(text).toContain("  teardown script: bash scripts/down.sh");
+    expect(text).toContain("  default run command: pnpm run dev");
+    expect(text).toContain("  commands (2):\n  - Test: pnpm test\n  - Lint: pnpm lint");
+  });
+});
+
 describe("move_workspace_to_host", () => {
   const moveTo = (answer: Record<string, unknown>) =>
     fakeHttp({ post: async () => ({ sourceHost: "This machine", targetHost: "me@box", ...answer }) });

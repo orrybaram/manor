@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import type { Page, TestInfo } from "@playwright/test";
 
-import { expect, test } from "./fixtures";
+import { expect, finishWelcome, test } from "./fixtures";
 
 /**
  * Project Setup's agent list finds CLIs installed in per-user folders
@@ -57,7 +57,11 @@ test("Project Setup lists agents installed only in per-user folders", async ({
   await app.evaluate(({ dialog }, projectPath) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [projectPath] });
   }, path.join(tempHome, "test-project"));
-  await window.locator('[data-testid="import-project-button"]').click();
+  // Welcome's projects skip the wizard: leave Welcome without one, and the
+  // plain "Add a project" card's folder row adds it the wizard's way.
+  await window.getByTestId("welcome-step-finish").click({ timeout: 30_000 });
+  await finishWelcome(window);
+  await window.getByTestId("onboarding").locator('[data-testid="import-project-button"]').click();
 
   const wizard = window.getByTestId("project-setup-wizard");
   await expect(wizard).toBeVisible({ timeout: 10_000 });

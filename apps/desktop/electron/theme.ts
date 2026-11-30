@@ -161,6 +161,26 @@ function parseGhosttyFile(content: string): {
   return { config, palette };
 }
 
+/** What the user's Ghostty config says about its theme. */
+export interface GhosttyThemeSetting {
+  /** The config file Ghostty reads, or null when there is none. */
+  configPath: string | null;
+  /**
+   * Its `theme = …` value as written (a name, or Ghostty's
+   * `light:A,dark:B` pair), or null when the config sets none.
+   */
+  themeName: string | null;
+}
+
+/** Read the Ghostty config's theme line. Rejects only if the file can't be read. */
+export async function readGhosttyThemeSetting(): Promise<GhosttyThemeSetting> {
+  const configPath = ghosttyConfigPath();
+  if (!configPath) return { configPath: null, themeName: null };
+  const { config } = parseGhosttyFile(await fs.promises.readFile(configPath, "utf-8"));
+  const themeName = config.get("theme")?.trim();
+  return { configPath, themeName: themeName ? themeName : null };
+}
+
 /**
  * Ghostty accepts a colour without its `#`; the renderer's colour maths needs
  * one. Anything that isn't a bare 6-digit hex is left as written.

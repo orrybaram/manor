@@ -332,7 +332,9 @@ export function videoDir(): string | undefined {
  * directory is linked into a shim directory that takes its place.
  */
 function pathWithoutAgents(currentPath: string, tempHome: string): string {
-  const agents = ["claude", "codex"];
+  // Every agent kind Manor knows, so Setup facts on the Welcome screen see
+  // only the CLIs a test plants.
+  const agents = ["claude", "codex", "opencode", "pi"];
   const isExecutable = (file: string) => {
     try {
       fs.accessSync(file, fs.constants.X_OK);
@@ -427,7 +429,27 @@ export async function killApp(app: ElectronApplication): Promise<void> {
 }
 
 /**
- * Import the seeded project and dismiss the setup wizard.
+ * Open Welcome's First project step, where "Open a folder" and "Clone from a
+ * repo" are. A fresh home always starts on Welcome (desktop, zero projects).
+ */
+export async function openWelcomeProjectStep(window: Page): Promise<void> {
+  await window.getByTestId("welcome-step-project").click({ timeout: 30_000 });
+  await expect(window.getByTestId("add-project-card")).toBeVisible();
+}
+
+/**
+ * Leave Welcome from its Finish step, which a project added on First project
+ * opens; "Open the project" selects it.
+ */
+export async function finishWelcome(window: Page): Promise<void> {
+  const welcome = window.getByTestId("welcome");
+  await window.getByTestId("welcome-finish").click({ timeout: 30_000 });
+  await expect(welcome).not.toBeVisible({ timeout: 5_000 });
+}
+
+/**
+ * Import the seeded project through Welcome and leave it. Welcome's projects
+ * skip the setup wizard.
  *
  * Split out from `bootWorkspaceWithTerminal` because *when* a project exists
  * matters to anything that configures it: a test that wants a different agent
@@ -448,18 +470,12 @@ export async function importSeededProject(
     });
   }, seededProjectPath);
 
-  // The onboarding screen's "Open a folder" row runs the (stubbed)
-  // folder picker directly — no Add Project dialog in between.
+  // Welcome's "Open a folder" runs the (stubbed) folder picker directly —
+  // no Add Project dialog in between — and the added project moves it on to
+  // Finish.
+  await openWelcomeProjectStep(window);
   await window.locator('[data-testid="import-project-button"]').click();
-
-  const wizard = window.locator('[data-testid="project-setup-wizard"]');
-  const skipButton = wizard.getByRole("button", { name: "Skip", exact: true });
-  await expect(wizard).toBeVisible({ timeout: 10_000 });
-  for (let i = 0; i < 5; i++) {
-    if (!(await wizard.isVisible())) break;
-    await skipButton.click();
-  }
-  await expect(wizard).not.toBeVisible({ timeout: 5_000 });
+  await finishWelcome(window);
 }
 
 /**

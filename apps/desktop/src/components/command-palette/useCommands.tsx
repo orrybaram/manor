@@ -39,6 +39,7 @@ import RadioTower from "lucide-react/dist/esm/icons/radio-tower";
 import Server from "lucide-react/dist/esm/icons/server";
 import Rows2 from "lucide-react/dist/esm/icons/rows-2";
 import Settings from "lucide-react/dist/esm/icons/settings";
+import Sparkles from "lucide-react/dist/esm/icons/sparkles";
 import CalendarClock from "lucide-react/dist/esm/icons/calendar-clock";
 import SquareArrowOutUpRight from "lucide-react/dist/esm/icons/square-arrow-out-up-right";
 import SquareTerminal from "lucide-react/dist/esm/icons/square-terminal";
@@ -75,6 +76,8 @@ interface UseCommandsParams {
   onOpenSettings?: (page?: SettingsPageId) => void;
   /** Run a command-table command through `App`'s one handler map. */
   onRunCommand: (commandId: string, args?: Record<string, unknown>) => void;
+  /** "Run Manor setup…"; absent hides it. */
+  onRunSetup?: () => void;
   activePorts: ActivePort[];
   navigateToProcesses: () => void;
   navigateToStats: () => void;
@@ -108,6 +111,7 @@ export function useCommands({
   onClose,
   onOpenSettings,
   onRunCommand,
+  onRunSetup,
   activePorts,
   navigateToProcesses,
   navigateToStats,
@@ -572,6 +576,22 @@ export function useCommands({
           requestUi({ type: "clone-repository" });
         },
       },
+      // Welcome over the app. Absent on the web app (Setup facts read this
+      // machine) and while first run's Welcome is up.
+      ...(!onRunSetup
+        ? []
+        : [
+            {
+              id: "run-setup",
+              label: "Run Manor setup…",
+              icon: <Sparkles size={14} />,
+              keywords: ["setup", "welcome", "onboarding", "first run", "agent", "github", "theme"],
+              action: () => {
+                onClose();
+                onRunSetup();
+              },
+            },
+          ]),
       ...fromTable([
         { command: "settings", icon: <Settings size={14} /> },
         { command: "toggle-sidebar", icon: <PanelLeft size={14} /> },
@@ -843,6 +863,7 @@ export function useCommands({
     onClose,
     onOpenSettings,
     onRunCommand,
+    onRunSetup,
     bindings,
     activeWorkspacePath,
     activeWorkspaceKey,

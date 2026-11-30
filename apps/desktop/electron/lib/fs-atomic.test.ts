@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { writeFileAtomicAsync } from "./fs-atomic";
+import { writeFileAtomic, writeFileAtomicAsync } from "./fs-atomic";
 
 describe("writeFileAtomicAsync", () => {
   let dir: string;
@@ -46,5 +46,65 @@ describe("writeFileAtomicAsync", () => {
     ]);
     const text = fs.readFileSync(file, "utf8");
     expect(text === "a".repeat(100_000) || text === "b".repeat(100_000)).toBe(true);
+  });
+});
+
+describe("writeFileAtomic", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "manor-fs-atomic-sync-"));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("writes through a temp file of its own, not a shared `<file>.tmp`, leaving none behind", () => {
+    const file = path.join(dir, "a", "settings.json");
+    fs.mkdirSync(path.dirname(file));
+    // Another writer's temp file under the old fixed name.
+    fs.writeFileSync(`${file}.tmp`, "someone else's partial write");
+    writeFileAtomic(file, "one");
+    writeFileAtomic(file, "two");
+    expect(fs.readFileSync(file, "utf8")).toBe("two");
+    expect(fs.readFileSync(`${file}.tmp`, "utf8")).toBe("someone else's partial write");
+    expect(fs.readdirSync(path.dirname(file)).sort()).toEqual(["settings.json", "settings.json.tmp"]);
+  });
+
+  it("writes a symlinked file's target, keeping the link and the target's mode", () => {
+    const real = path.join(dir, "dotfiles", "settings.json");
+    fs.mkdirSync(path.dirname(real));
+    fs.writeFileSync(real, "{}", { mode: 0o600 });
+    fs.chmodSync(real, 0o600);
+    const link = path.join(dir, "home", ".gemini", "settings.json");
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(real, link);
+
+    writeFileAtomic(link, '{"a":1}');
+
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(real, "utf8")).toBe('{"a":1}');
+    expect(fs.statSync(real).mode & 0o777).toBe(0o600);
+  });
+
+  it("keeps an existing file's mode, and applies a given one", () => {
+    const file = path.join(dir, "f");
+    fs.writeFileSync(file, "x");
+    fs.chmodSync(file, 0o640);
+    writeFileAtomic(file, "y");
+    expect(fs.statSync(file).mode & 0o777).toBe(0o640);
+    writeFileAtomic(file, "z", { mode: 0o600 });
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it("removes its temp file and leaves the target when the rename fails", () => {
+    // A directory in the file's place: the rename over it fails.
+    const file = path.join(dir, "f");
+    fs.mkdirSync(file);
+    fs.writeFileSync(path.join(file, "inside"), "x");
+    expect(() => writeFileAtomic(file, "new")).toThrow();
+    expect(fs.readdirSync(dir)).toEqual(["f"]);
+    expect(fs.readdirSync(file)).toEqual(["inside"]);
   });
 });

@@ -4,6 +4,8 @@
  * its user would see rather than the one a daemon or GUI app inherited.
  */
 
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { shellQuote } from "../terminal-host/ssh-config";
 import type { ShellBackend } from "./types";
 
@@ -14,10 +16,41 @@ export const PROBE_TIMEOUT_MS = 15_000;
  * Per-user install folders, under the home directory, that installers add
  * to PATH from an interactive rc file (`.zshrc`, `.bashrc`) a login shell
  * never reads: Claude Code's native installer and most `curl | sh` CLIs
- * (`.local/bin`), OpenCode's installer (`.opencode/bin`), and Claude Code's
- * older local install (`.claude/local`).
+ * (`.local/bin`, Copilot CLI's `install.sh` among them), OpenCode's installer
+ * (`.opencode/bin`), Claude Code's older local install (`.claude/local`), and
+ * `go install`'s default (`go/bin`, where Crush lands).
  */
-const USER_BIN_DIRS = [".local/bin", ".opencode/bin", ".claude/local"] as const;
+const USER_BIN_DIRS = [".local/bin", ".opencode/bin", ".claude/local", "go/bin"] as const;
+
+/** System-wide install folders a GUI app's PATH may lack (Homebrew's among them). */
+const SYSTEM_BIN_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"] as const;
+
+/**
+ * Whether `cli` is installed on the machine this process runs on, found
+ * without a shell: on `PATH`, in the per-user install folders
+ * (`USER_BIN_DIRS`) or in `SYSTEM_BIN_DIRS`. For the host bootstrap, which is
+ * synchronous and runs on the host itself (a remote daemon on its own box).
+ * `cli` is a fixed name from Manor's own lists.
+ */
+export function findCliSync(
+  cli: string,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = env.HOME || "/tmp",
+): boolean {
+  const dirs = [
+    ...(env.PATH ?? "").split(path.delimiter).filter((d) => d !== ""),
+    ...USER_BIN_DIRS.map((dir) => path.join(home, dir)),
+    ...SYSTEM_BIN_DIRS,
+  ];
+  return dirs.some((dir) => {
+    try {
+      fs.accessSync(path.join(dir, cli), fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
 
 /**
  * Wrap `snippet` so it runs under the user's own login shell rather than

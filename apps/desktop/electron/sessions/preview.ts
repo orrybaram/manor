@@ -74,6 +74,7 @@ const MAX_WINDOW_BYTES = 4 * 1024 * 1024;
 const ZSTD_MAX_BYTES = 64 * 1024 * 1024;
 const ZSTD_TIMEOUT_MS = 10_000;
 
+/** The kinds with a Session store Manor reads; gemini, copilot and crush have none yet. */
 const AGENT_KINDS: ReadonlySet<string> = new Set<AgentKind>(["claude", "codex", "opencode", "pi"]);
 
 type Rec = Record<string, unknown>;
@@ -163,6 +164,11 @@ async function storeRoots(kind: AgentKind, env: SessionEnv): Promise<string[]> {
       const db = opencodeDbPath(env);
       return db ? [db] : [];
     }
+    // No Session store reader for these kinds yet: nothing to preview.
+    case "gemini":
+    case "copilot":
+    case "crush":
+      return [];
   }
 }
 

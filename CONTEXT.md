@@ -19,7 +19,9 @@ the two share the CLI's session id. Manor reads these stores and never writes th
 _Avoid_: conversation, thread, chat (each CLI's own word), history entry
 
 **Agent kind**:
-Which agent CLI an **Agent** is: `claude`, `codex`, `pi` or `opencode`.
+Which agent CLI an **Agent** is: `claude`, `codex`, `pi`, `opencode`, `gemini` (Gemini CLI),
+`copilot` (Copilot CLI) or `crush`. Crush has no hooks: its **Agent status** comes from its
+process and output alone.
 _Avoid_: harness, agent type
 
 **Agent status**:

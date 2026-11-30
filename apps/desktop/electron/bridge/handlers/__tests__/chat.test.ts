@@ -3,7 +3,8 @@ import { localCtx } from "../../method";
 import { ChatMirror } from "../../../chat-mirror/mirror";
 import { chatTaskKey } from "../../../chat-mirror/task-key";
 import type { AgentKind } from "../../../terminal-host/types";
-import { chatInterrupt, chatKey, chatSend, wireChatMirror } from "../chat";
+import { chatInterrupt, chatKey, chatSend, chatSteer, chatWriteKeys, wireChatMirror } from "../chat";
+import { interruptKeysFor } from "../../../harness-interrupt";
 
 /** Panes p1 and p2 run Claude unless `kinds` says otherwise; p0 has no agent. */
 function setup(kinds: Record<string, AgentKind> = {}) {
@@ -69,6 +70,48 @@ describe("chat.send and chat.interrupt per agent kind", () => {
       ["p2", "\x1b"],
       ["p2", "\x1b"],
     ]);
+  });
+});
+
+describe("stop keys for send_to_session", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("names crush's two Escs as two keys, and one key for everyone else", () => {
+    expect(interruptKeysFor("crush")).toEqual(["\x1b", "\x1b"]);
+    expect(interruptKeysFor("gemini")).toEqual(["\x1b"]);
+    expect(interruptKeysFor("copilot")).toEqual(["\x1b"]);
+    expect(interruptKeysFor("claude")).toEqual(["\x1b"]);
+    expect(interruptKeysFor("codex")).toEqual(["\x03"]);
+    expect(interruptKeysFor("custom", "\x07")).toEqual(["\x07"]);
+  });
+
+  it("writes each stop key on its own, a gap apart, so two Escs aren't Alt+Esc", async () => {
+    vi.useFakeTimers();
+    const { write, ctx } = setup();
+    const stop = chatWriteKeys(ctx, "p1", interruptKeysFor("crush"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(write.mock.calls).toEqual([["p1", "\x1b"]]);
+    await vi.advanceTimersByTimeAsync(50);
+    await stop;
+    expect(write.mock.calls).toEqual([
+      ["p1", "\x1b"],
+      ["p1", "\x1b"],
+    ]);
+  });
+
+  it("steers crush with both Escs as separate writes before the prompt", async () => {
+    vi.useFakeTimers();
+    const { write, ctx } = setup();
+    const sent = chatSteer(ctx, "p1", "hi", interruptKeysFor("crush"), "claude");
+    await vi.advanceTimersByTimeAsync(2000);
+    await sent;
+    expect(write.mock.calls.slice(0, 2)).toEqual([
+      ["p1", "\x1b"],
+      ["p1", "\x1b"],
+    ]);
+    expect(write.mock.calls.length).toBeGreaterThan(2);
   });
 });
 

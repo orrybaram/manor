@@ -287,8 +287,10 @@ const handlers: ToolModule["handlers"] = {
       workspacePath: args.workspacePath,
     };
     if (args.prompt !== undefined) body.prompt = args.prompt;
-    const result = (await http.post("/agents", body)) as { paneId: string };
-    const launched = `Launched agent in ${args.workspacePath} (pane ${result.paneId}).`;
+    const result = (await http.post("/agents", body)) as { paneId: string; warning?: string };
+    const launched =
+      `Launched agent in ${args.workspacePath} (pane ${result.paneId}).` +
+      (result.warning ? `\nWarning: ${result.warning}.` : "");
     const agent = await awaitAgentRow(http, result.paneId);
     return text(
       agent

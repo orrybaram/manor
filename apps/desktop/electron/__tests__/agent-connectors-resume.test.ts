@@ -5,9 +5,14 @@ import {
   CodexConnector,
   PiConnector,
   OpencodeConnector,
+  GeminiConnector,
+  CopilotConnector,
+  CrushConnector,
+  getAllConnectors,
   getConnector,
   getConnectorForCommand,
 } from "../agent-connectors";
+import { droppedPromptWarning } from "../../src/lib/agent-command";
 
 // ── ClaudeConnector ────────────────────────────────────────────────────────────
 
@@ -192,6 +197,78 @@ describe("getConnector registry", () => {
     const connector = getConnector("pi");
     expect(connector.kind).toBe("pi");
     expect(connector).toBeInstanceOf(PiConnector);
+  });
+});
+
+// ── Gemini CLI, Copilot CLI, Crush ──────────────────────────────────────────
+
+describe("connectors for gemini, copilot and crush", () => {
+  it.each([
+    ["gemini", GeminiConnector, "Gemini CLI"],
+    ["copilot", CopilotConnector, "Copilot CLI"],
+    ["crush", CrushConnector, "Crush"],
+  ] as const)("registers %s, launched by its own name", (kind, Connector, label) => {
+    const connector = getConnector(kind);
+    expect(connector).toBeInstanceOf(Connector);
+    expect(connector.label).toBe(label);
+    expect(connector.defaultCommand).toBe(kind);
+    expect(getConnectorForCommand(kind)).toBe(connector);
+  });
+
+  it("registers no MCP server, and crush no hooks", () => {
+    for (const kind of ["gemini", "copilot", "crush"] as const) {
+      expect(getConnector(kind).registerMcp("/x/mcp.js")).toEqual([]);
+    }
+    expect(getConnector("crush").registerHooks("/x/hook.sh")).toEqual([]);
+  });
+
+  it.each([
+    ["gemini", "gemini --yolo -i 'fix it'", "gemini --yolo --resume s1"],
+    ["copilot", "copilot --continue --allow-all-tools", "copilot --allow-all-tools --resume s1"],
+    ["crush", "crush -C -y", "crush -y --session s1"],
+  ] as const)("%s resumes by id, keeping the session's flags", (kind, base, resumed) => {
+    const connector = getConnector(kind);
+    expect(connector.getResumeCommand(base, "s1")).toBe(resumed);
+    expect(connector.getResumeCommand(base, "")).toBeNull();
+    expect(connector.getForkCommand(base, "s1", "/t")).toBeNull();
+  });
+
+  it.each([
+    ["gemini", "gemini --resume latest -m flash", "gemini -m flash"],
+    ["copilot", "copilot -r old --model gpt-5", "copilot --model gpt-5"],
+    ["crush", "crush --session old --cwd ../repo", "crush --cwd ../repo"],
+  ] as const)("%s starts fresh without its session picker", (kind, base, fresh) => {
+    expect(getConnector(kind).getFreshCommand(base)).toBe(fresh);
+  });
+
+  it("takes a first prompt after -i for gemini and copilot, and none for crush", () => {
+    expect(getConnector("gemini").promptArg).toBe("-i");
+    expect(getConnector("copilot").promptArg).toBe("-i");
+    expect(getConnector("crush").promptArg).toBe("none");
+    expect(getConnector("claude").promptArg).toBe("positional");
+  });
+
+  it("warns about a dropped prompt for exactly the kinds that take none", () => {
+    for (const connector of getAllConnectors()) {
+      expect(droppedPromptWarning(connector.kind) !== null).toBe(connector.promptArg === "none");
+    }
+  });
+});
+
+describe("getConnectorForCommand", () => {
+  it.each([
+    ["copilot --yolo", "copilot"],
+    ["/home/me/.local/bin/copilot", "copilot"],
+    ["pi --session x", "pi"],
+    ["cd /repo && gemini -y", "gemini"],
+    ["/home/me/go/bin/crush", "crush"],
+    ["my-claude-wrapper", "claude"],
+    ["claude-copilot", "claude"],
+    ["/repo/pipelines/tests/fake-agents/gemini", "gemini"],
+    ["/opt/codex-tools/run", "codex"],
+    ["aider", "claude"],
+  ])("%s is %s", (command, kind) => {
+    expect(getConnectorForCommand(command).kind).toBe(kind);
   });
 });
 

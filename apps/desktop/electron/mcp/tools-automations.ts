@@ -45,7 +45,7 @@ const EDITABLE_PROPS = {
   prompt: { type: "string", description: "What the agent is asked to do on each run." },
   agentKind: {
     type: "string",
-    enum: ["claude", "codex", "pi", "opencode"],
+    enum: ["claude", "codex", "pi", "opencode", "gemini", "copilot"],
     description: "Which agent runs it.",
   },
   workspace: {

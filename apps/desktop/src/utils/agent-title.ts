@@ -4,6 +4,12 @@ const GENERIC_AGENT_TITLES = new Set([
   "opencode",
   "codex",
   "pi",
+  "gemini",
+  "gemini cli",
+  "copilot",
+  "github copilot",
+  "copilot cli",
+  "crush",
 ]);
 
 /**

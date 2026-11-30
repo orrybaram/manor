@@ -38,6 +38,8 @@ const CLEAR_COMMAND: Record<AutomationAgentKind, string> = {
   codex: "/new",
   pi: "/new",
   opencode: "/new",
+  gemini: "/clear",
+  copilot: "/clear",
 };
 
 /** An agent launched this recently with no Agent record yet is still starting. */

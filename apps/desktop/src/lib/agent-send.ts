@@ -11,6 +11,32 @@ export type AgentTarget =
   | { kind: "agent"; agent: AgentInfo }
   | { kind: "new" };
 
+/** The pause between stop keys: two Escs in one read are Alt+Esc. */
+const INTERRUPT_GAP_MS = 50;
+
+/**
+ * After a stop of more than one key (crush's two Escs), the pause before the
+ * prompt, as `chatSteer`'s `STEER_GAP_MS`: Esc then `f` is Alt+F. A one-key
+ * stop keeps its prompt right behind it, as it always has.
+ */
+const STEER_GAP_MS = 500;
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Each stop key its own write, `INTERRUPT_GAP_MS` apart, then the prompt. */
+async function writeInterruptThenPrompt(
+  paneId: string,
+  keys: readonly string[],
+  prompt: string,
+): Promise<void> {
+  for (const [i, key] of keys.entries()) {
+    if (i > 0) await pause(INTERRUPT_GAP_MS);
+    void window.electronAPI.pty.write(paneId, key);
+  }
+  if (keys.length > 1) await pause(STEER_GAP_MS);
+  void window.electronAPI.pty.write(paneId, `${flattenPrompt(prompt)}\r`);
+}
+
 /** The name to call an agent in a menu row or a toast. */
 export function agentLabel(agent: AgentInfo): string {
   return cleanAgentTitle(agent.name) ?? agent.agentKind;
@@ -50,11 +76,7 @@ export function sendPromptToAgent(
   // Ordering is load-bearing: interrupt to end the current turn, then submit
   // the new prompt. (`POST /sessions/send` no longer does this: it types
   // through `chatSteer`, which pastes and pauses before Enter.)
-  void window.electronAPI.pty.write(
-    paneId,
-    adapterForKind(agent.agentKind).interruptSequence(),
-  );
-  void window.electronAPI.pty.write(paneId, `${flattenPrompt(prompt)}\r`);
+  void writeInterruptThenPrompt(paneId, adapterForKind(agent.agentKind).interruptKeys(), prompt);
 
   // Land the user on the pane that is about to answer.
   navigateToAgent(agent);

@@ -227,6 +227,9 @@ describe("Session with the native helper", () => {
       "opencode",
       "codex",
       "pi",
+      "gemini",
+      "copilot",
+      "crush",
     ]);
   });
 

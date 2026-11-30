@@ -171,6 +171,12 @@ function basename(name: string): string {
   return name.split("/").pop()?.toLowerCase() ?? "";
 }
 
+/**
+ * Kinds whose hooks carry their own kind (`MANOR_HOOK_KIND` in the hook
+ * commands `electron/agent-hook-configs.ts` installs), not the pane's.
+ */
+const SELF_NAMED_HOOK_KINDS: ReadonlySet<AgentKind> = new Set<AgentKind>(["gemini", "copilot"]);
+
 // ── Title rules per Agent kind ──
 
 type TitleVerdict = "working" | "responded" | null;
@@ -450,6 +456,17 @@ function reconcileHook(
       : saved;
   const { existingAgent, nowMs } = ctx;
   const hookLabel = `${type} hook`;
+
+  // H-1 — nested run: a `gemini -p` or `copilot -p` another agent runs in
+  // the pane (Claude shelling out to it) inherits the pane's hook env. Its
+  // hooks name their own kind, and the pane's foreground is still the other
+  // agent: taking its SessionStart as a new root would end the parent's turn
+  // and point resume at the one-prompt session. Only for the kinds whose
+  // hooks always name themselves; the others report the pane's launch kind.
+  const foregroundKind = state.lastFacts?.foreground?.kind ?? null;
+  if (SELF_NAMED_HOOK_KINDS.has(event.agentKind) && foregroundKind && foregroundKind !== event.agentKind) {
+    return result(state, state, `${hookLabel} from ${event.agentKind} nested in ${foregroundKind} ignored`);
+  }
 
   // H0 — subagent hook: a root-session hook that carries an
   // `agent_id` came from a subagent. It never starts or ends the root's turn,

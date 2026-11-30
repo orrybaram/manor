@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
+import type { AgentKind } from "./terminal-host/types";
 import { LOCAL_HOST_ID, type HostId } from "./backend/types";
 import { manorDataDir } from "./paths";
 import { matchesAgentQuery } from "../src/lib/agent-query";
@@ -53,7 +54,7 @@ export interface AgentInfo {
   hostId: HostId;
   workspacePath: string | null;
   cwd: string;
-  agentKind: "claude" | "opencode" | "codex" | "pi";
+  agentKind: AgentKind;
   agentCommand: string | null;
   paneId: string | null;
   lastAgentStatus: string | null;

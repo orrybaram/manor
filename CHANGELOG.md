@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.28.1] - 2026-11-30
+
+### Fixes
+
+- Needs you: dismissing an agent's row now hides it only while the agent stays in the same status. If the agent later asks a question, it shows up again in Needs you and the Dashboard count. Renaming the agent doesn't bring it back.
+
+### Improvements
+
+- **Needs you**
+  - When a PR is blocked for more than one reason, Needs you, the PR table and the badge now show requested changes first, then review threads, then conflicts, then failing checks. A PR queued to merge still shows as queued unless it has conflicts.
+  - The Merge button still shows conflicts and failing checks when the PR also has review threads.
+  - Dismiss a row with the × button ("Dismiss for 1 hour"), which replaces the snooze clock. It still hides the row for an hour.
+
 ## [0.28.0] - 2026-11-30
 
 ### Features

@@ -131,6 +131,29 @@ describe("snooze-store", () => {
     });
   });
 
+  describe("release", () => {
+    it("ends one snooze early and persists the rest", () => {
+      state().snooze("item-1", 60000);
+      state().snooze("item-2", 60000);
+
+      state().release("item-1");
+
+      expect("item-1" in state().until).toBe(false);
+      expect("item-2" in state().until).toBe(true);
+      const stored = JSON.parse(storage.get(STORAGE_KEY) || "{}");
+      expect(Object.keys(stored)).toEqual(["item-2"]);
+    });
+
+    it("leaves the store alone for a key with no snooze", () => {
+      state().snooze("item-1", 60000);
+      const before = state().until;
+
+      state().release("other");
+
+      expect(state().until).toBe(before);
+    });
+  });
+
   describe("expiry", () => {
     it("drops a snooze when it lapses", () => {
       vi.useFakeTimers();

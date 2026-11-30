@@ -171,7 +171,7 @@ test.describe("Settings → Automations screenshots", () => {
     installLightTheme(tempHome);
     await setWidth(app, window, "desk");
 
-    // The project, through the onboarding screen as every other spec adds it.
+    // The project, through Welcome as every other spec adds it.
     await importSeededProject(app, window, tempHome);
     await expect(window.getByTestId("notifications-bell")).toBeVisible({ timeout: 30_000 });
 

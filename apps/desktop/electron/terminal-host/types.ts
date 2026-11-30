@@ -75,6 +75,16 @@ export type StreamPosition = number;
  *     relays to that stream ahead of any app's. An older daemon ignores the
  *     field and relays to whoever enabled last, which is the host server too,
  *     since a current desktop no longer enables the relay at all.
+ *
+ * Still 6 — `PaneFacts` gained an optional `programStatus` (OSC 7501 Program
+ *     status records). An older daemon never sends it, which reads as no
+ *     records; an older app ignores the field. Neither is misserved, and a
+ *     bump would restart remote daemons and end their sessions.
+ *
+ * Still 6 — the `inspectPane` request. An older daemon answers it with
+ *     `unknown request type`, which the client reads as "unsupported" and its
+ *     callers answer in part from what an older daemon does say (the
+ *     snapshot, Pane facts); an older app never sends it.
  */
 export const TERMINAL_HOST_PROTOCOL = 6;
 
@@ -225,7 +235,12 @@ export type ControlRequest =
    * reconnect with nothing to replay. Answered with `paneFacts`; `facts` is
    * null when the daemon has no such session.
    */
-  | { type: "getPaneFacts"; sessionId: string };
+  | { type: "getPaneFacts"; sessionId: string }
+  /**
+   * What runs in the session (`PaneInspection`). Answered with
+   * `paneInspection`, or `notFound`.
+   */
+  | { type: "inspectPane"; sessionId: string };
 
 /**
  * A remote daemon's answer to `replayHooks`: journal entries
@@ -308,7 +323,9 @@ export type ControlResponse =
   /** See `HookReplay`. */
   | ({ type: "hookReplay" } & HookReplay)
   /** See `getPaneFacts`. */
-  | { type: "paneFacts"; facts: PaneFacts | null };
+  | { type: "paneFacts"; facts: PaneFacts | null }
+  /** See `inspectPane`. */
+  | { type: "paneInspection"; inspection: PaneInspection };
 
 /**
  * A control message on the wire: the payload plus the id the client assigned
@@ -347,6 +364,7 @@ type ResponseMap = ExhaustiveResponseMap<{
   bootstrap: Reply<"bootstrapped">;
   replayHooks: Reply<"hookReplay">;
   getPaneFacts: Reply<"paneFacts">;
+  inspectPane: Reply<"paneInspection" | "notFound">;
 }>;
 
 /** The replies a request of type `T` can get: its own, or an `error`. */
@@ -382,6 +400,7 @@ export const REPLY_TYPES = {
   bootstrap: ["bootstrapped"],
   replayHooks: ["hookReplay"],
   getPaneFacts: ["paneFacts"],
+  inspectPane: ["paneInspection", "notFound"],
 } as const satisfies {
   [K in ControlRequest["type"]]: readonly SuccessFor<K>["type"][];
 };
@@ -467,6 +486,85 @@ export interface PaneFacts {
    * re-applies the hint only when `at` changes.
    */
   outputHint: { hint: OutputHint; at: number } | null;
+  /**
+   * The pane's Program status records (OSC 7501), root first. Absent when
+   * there are none, and from a daemon that predates them.
+   */
+  programStatus?: ProgramStatusRecord[];
+}
+
+// ── Pane inspection ──
+
+/**
+ * What runs in a pane, as the daemon on its host sees it: answered on
+ * request (`inspectPane`), never pushed, so none of it is a Status signal.
+ */
+export interface PaneInspection {
+  /** Whether the pane's own process (its shell) is still running. */
+  alive: boolean;
+  /** The pane's own process, or null before it has spawned. */
+  pid: number | null;
+  /** How the pane's own process exited; null while it runs. */
+  exitCode: number | null;
+  /**
+   * The leader of the pane's foreground process group: the shell itself at
+   * its prompt (`shell: true`), otherwise what the shell is running. Null
+   * when the lookup failed or nothing runs.
+   */
+  foreground: {
+    pid: number;
+    name: string;
+    /** Its argv as one line, or null when it could not be read. */
+    command: string | null;
+    shell: boolean;
+  } | null;
+  /**
+   * The last command the shell finished (OSC 133;D from Manor's shell rc):
+   * its exit status and when (ms since the epoch, the daemon's clock). Null
+   * until one finishes, and in a shell without Manor's rc.
+   */
+  lastCommand: { exitCode: number; at: number } | null;
+  /** Which screen buffer is active: `alternate` while vim, less, a TUI run. */
+  screen: "primary" | "alternate";
+  /** The cwd the shell last reported (OSC 7). */
+  cwd: string | null;
+  /** The pane's Program status records, root first. */
+  programStatus: ProgramStatusRecord[];
+}
+
+// ── Program status (OSC 7501) ──
+
+/** A Program status record's state (`clear` is a command, never stored). */
+export type ProgramState = "idle" | "working" | "done" | "blocked" | "error";
+
+/** What a `blocked` record waits on. */
+export type ProgramBlockedKind = "permission" | "question" | "auth";
+
+/**
+ * One Program status record, as a program last reported it over OSC 7501
+ * (`program-status.ts`). Distinct from Agent status: any program in any pane
+ * can report one, and the daemon only stores what it was told.
+ */
+export interface ProgramStatusRecord {
+  /** The record's id path; `""` is the root record. */
+  id: string;
+  state: ProgramState;
+  /** `blocked` only. */
+  kind?: ProgramBlockedKind;
+  /** 0–100, `working` / `blocked` only; absent means indeterminate. */
+  progress?: number;
+  /** The program's stable identifier, inherited from the nearest ancestor that has one. */
+  app?: string;
+  /** Decoded `title`: one line, no control characters. */
+  title?: string;
+  /** Decoded `msg`: one line, no control characters. */
+  msg?: string;
+  /**
+   * Increases with every report the daemon applies to this pane, so a
+   * replaced record is a new one (a `done` the user saw, reported again, is
+   * unseen again).
+   */
+  seq: number;
 }
 
 // ── Stream socket event types ──

@@ -256,6 +256,7 @@ export interface HostProxyContext
     | "onAgentUpdate"
     | "onUnseenRead"
     | "onNotificationsChanged"
+    | "onProgramStatus"
     | "publishKeyed"
     | "claimsFor"
     | "onLayoutMoved"
@@ -603,6 +604,7 @@ export class RemoteHostConnection extends HostConnection<RemoteHostBackend> {
             proxyCtx.onAgentUpdate?.(agent, unseen, prev),
           onUnseenRead: (ids, unseen) => proxyCtx.onUnseenRead?.(ids, unseen),
           onNotificationsChanged: () => proxyCtx.onNotificationsChanged?.(),
+          onProgramStatus: (update) => proxyCtx.onProgramStatus?.(update),
           onStatsHistory: (history) => proxyCtx.onStatsHistory?.(hostId, history),
           statsResetDue: () => proxyCtx.statsResetDue?.(hostId) ?? false,
           onStatsReset: () => proxyCtx.onStatsReset?.(hostId),

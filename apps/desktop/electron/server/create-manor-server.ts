@@ -118,6 +118,12 @@ import { createDesktopInboxPoller } from "../inbox/desktop-inbox";
 import { readRecipe } from "../backend/providers/recipes";
 import type { HostProxy, HostPtyEvent } from "../backend/host-proxy";
 import type { PendingCommand } from "../layout/pending-commands";
+import {
+  ProgramStatusAlerts,
+  ProgramStatusStore,
+  type PaneProgramStatus,
+  type ProgramStatusAlert,
+} from "../program-status/store";
 
 /**
  * How long the one-time layout.json key migration waits for a
@@ -165,6 +171,13 @@ export interface ManorServerOptions<D extends BridgeServerDeps> {
    * automation whose run started the agent, when one of this server's did.
    */
   onAgentStatus?: ServerAgentStatusSink;
+  /**
+   * A plain pane's Program status newly needs the user (blocked, failed or
+   * finished), already rate-limited per pane; `where` names the pane's
+   * project and workspace when known. The desktop hears its adopted hosts'
+   * too, through their proxies. The sink applies the notification prefs.
+   */
+  onProgramStatusAlert?: (alert: ProgramStatusAlert, about: { where: string | null }) => void;
   /**
    * A run of one of this server's automations was recorded — started,
    * skipped or failed. Its notification is already in the log; this is for
@@ -324,6 +337,8 @@ export function createManorServer<D extends BridgeServerDeps>(
             // A host's own log (its automations' runs) is part of this
             // desktop's: told again whenever it changes.
             onNotificationsChanged: (): void => notifier.sendNotificationsUpdate(),
+            // A remote pane's Program status: the desktop notifies, as for its own.
+            onProgramStatus: (update: PaneProgramStatus): void => programStatusAlerts.observe(update),
             // An adopted host's own stats, summed into this desktop's totals.
             // Before adoption its agents are the desktop's, counted here.
             onStatsHistory: (hostId: string, history: unknown): void => {
@@ -763,6 +778,34 @@ export function createManorServer<D extends BridgeServerDeps>(
   }));
   const agentStatusDriver = agentPipeline.driver;
 
+  // Every pane's Program status (OSC 7501), from its Pane facts. A plain pane
+  // shows it as is; on an agent pane the Status reconciler weighs it into the
+  // Agent status, and notifies through the agent, so it alerts nothing here.
+  const programStatusAlerts = new ProgramStatusAlerts({
+    hasAgent: (paneId) =>
+      agentStatusDriver.getPaneState(paneId)?.kind != null ||
+      agentManager.getAgentByPaneId(paneId)?.status === "active" ||
+      (routing?.paneStatuses().some((s) => s.paneId === paneId && s.kind !== null) ?? false),
+    alert: (alert) => opts.onProgramStatusAlert?.(alert, { where: programPaneWhere(alert.paneId) }),
+  });
+  const programStatus = new ProgramStatusStore({
+    publish: (update) => {
+      bus.publish("programStatus", "changed", update);
+      programStatusAlerts.observe(update);
+    },
+  });
+
+  /** "project · workspace" for a pane, from this server's layout or a host's. */
+  function programPaneWhere(paneId: string): string | null {
+    const context = layoutPaneContext(
+      { workspaceOf: (id) => layoutStore.workspaceOf(id) ?? routing?.workspaceOfPane(id) ?? null },
+      projectManager,
+      paneId,
+    );
+    if (!context) return null;
+    return [context.projectName, path.basename(context.workspacePath)].filter(Boolean).join(" · ");
+  }
+
   // The desktop's half of adoption: what it holds for a host,
   // handed to that host's server, and moved projects after it.
   const hostAdoption = remoteHosts
@@ -882,7 +925,20 @@ export function createManorServer<D extends BridgeServerDeps>(
     // An adopted host's server does its own.
     if (routing?.proxy(hostId)) return;
     try {
-      await resyncPaneFacts(backendRegistry.get(hostId).pty, agentStatusDriver, sessionIds);
+      const pty = backendRegistry.get(hostId).pty;
+      await resyncPaneFacts(
+        {
+          listSessions: () => pty.listSessions(),
+          // The Program status rides the same facts.
+          getPaneFacts: async (sessionId) => {
+            const facts = await pty.getPaneFacts(sessionId);
+            if (facts) programStatus.update(sessionId, facts.programStatus ?? []);
+            return facts;
+          },
+        },
+        agentStatusDriver,
+        sessionIds,
+      );
     } catch (err) {
       console.debug(`[agent-status] resync of ${hostId} failed:`, err);
     }
@@ -996,6 +1052,11 @@ export function createManorServer<D extends BridgeServerDeps>(
     if (event.type === "exit") {
       chatMirror.closePane(event.sessionId);
       launches.onExit(event.sessionId, event.exitCode);
+      programStatus.forget(event.sessionId);
+      programStatusAlerts.forget(event.sessionId);
+    }
+    if (event.type === "paneFacts") {
+      programStatus.update(event.sessionId, event.facts.programStatus ?? []);
     }
     // Every daemon's stream events arrive here and only here, so this is
     // where the bridge is fed — the only consumer that
@@ -1031,6 +1092,7 @@ export function createManorServer<D extends BridgeServerDeps>(
       agentHookServer: agentPipeline.ingestion,
       agentManager,
       agentStatus: agentStatusDriver,
+      programStatus,
       chatMirror,
       notificationStore,
       notificationLog,

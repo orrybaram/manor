@@ -940,6 +940,7 @@ export function createRouter(
           return list;
         }
       case "agents.getPaneStatuses":
+      case "programStatus.getAll":
         return answers.flatMap(({ entry, value }) =>
           (Array.isArray(value) ? value : []).filter((update: unknown) => {
             const paneId = isPlainObject(update) ? update.paneId : null;
@@ -1349,7 +1350,11 @@ export function createRouter(
       if (typeof info.hostId === "string" && !answersFor(entry, info.hostId)) return null;
       return info === first ? args : [info, ...rest];
     }
-    if (event.ns === "agents" && event.event === "status" && isPlainObject(first)) {
+    if (
+      ((event.ns === "agents" && event.event === "status") ||
+        (event.ns === "programStatus" && event.event === "changed")) &&
+      isPlainObject(first)
+    ) {
       const paneId = first.paneId;
       if (typeof paneId === "string" && !answersFor(entry, hostOfPane(paneId, entry))) {
         return null;

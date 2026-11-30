@@ -69,6 +69,7 @@ import type { RemoteProjects } from "../projects/types";
 import type { BroadcastBus } from "../renderer-broadcast";
 import { processAttachments, type PtyAttachments, type Viewer } from "../pty-attachments";
 import type { PaneAgentStatusUpdate, PtyFailure, WinsizeOwnerEvent } from "../../src/electron.d";
+import type { PaneProgramStatus } from "../../src/lib/program-status";
 import type { LayoutEntry, LayoutOrigin } from "../../src/lib/layout/protocol";
 import { layoutPaneIds } from "../../src/lib/layout/workspace-layout";
 import { crossHostMoveRefusal, parseWorkspaceKey, type WorkspaceKey } from "../../src/lib/workspace-key";
@@ -836,6 +837,11 @@ export class HostRouting implements BridgeForward {
   /** Every adopted host's panes' last Agent statuses. */
   paneStatuses(): PaneAgentStatusUpdate[] {
     return this.proxies().flatMap((proxy) => proxy.paneStatuses());
+  }
+
+  /** Every adopted host's panes' Program statuses. */
+  programStatuses(): PaneProgramStatus[] {
+    return this.proxies().flatMap((proxy) => proxy.programStatuses());
   }
 
   /** Every adopted host's layout, keyed `<hostId>:<path>`. */

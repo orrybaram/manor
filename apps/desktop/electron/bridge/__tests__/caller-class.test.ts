@@ -473,6 +473,10 @@ describe("the bridge's LOCAL_ONLY", () => {
         "hostProfiles.restartPods",
         // Starts a box from a profile on this machine.
         "projects.openInNewHost",
+        // Reads this machine's home: its CLIs, Ghostty config and repos.
+        "firstRun.facts",
+        // Reads a project's checkout and gh's sign-in on this machine.
+        "firstRun.setupBrief",
       ].sort(),
     );
   });

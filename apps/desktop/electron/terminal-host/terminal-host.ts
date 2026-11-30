@@ -8,7 +8,7 @@
 import type net from "node:net";
 import { Session } from "./session";
 import { SESSIONS_DIR } from "./scrollback";
-import type { SessionInfo, TerminalSnapshot, PaneFacts } from "./types";
+import type { SessionInfo, TerminalSnapshot, PaneFacts, PaneInspection } from "./types";
 
 export class TerminalHost {
   private sessions = new Map<string, Session>();
@@ -120,6 +120,11 @@ export class TerminalHost {
   /** A session's current Pane facts; null when there is no such session. */
   getPaneFacts(sessionId: string): PaneFacts | null {
     return this.sessions.get(sessionId)?.getPaneFacts() ?? null;
+  }
+
+  /** What runs in a session; null when there is no such session. */
+  async inspectPane(sessionId: string): Promise<PaneInspection | null> {
+    return (await this.sessions.get(sessionId)?.inspect()) ?? null;
   }
 
   /** List all sessions (excludes prewarmed sessions) */

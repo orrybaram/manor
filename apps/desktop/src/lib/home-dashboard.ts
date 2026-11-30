@@ -16,7 +16,15 @@ import {
 } from "./pr-readiness";
 import type { PrInfo } from "./pr-info";
 import { projectForWorkspaceKey } from "./hosts";
-import { workspaceKey } from "./workspace-key";
+import { parseWorkspaceKey, workspaceKey } from "./workspace-key";
+import { hasPaneId } from "./layout/pane-tree";
+import type { WorkspaceLayout } from "./layout/workspace-layout";
+import {
+  programAttention,
+  worstProgramRecord,
+  type ProgramAttention,
+  type ProgramStatusRecord,
+} from "./program-status";
 
 // ── Needs you ──
 
@@ -40,6 +48,17 @@ export type NeedsYouItem =
       workspace?: WorkspaceInfo;
     }
   | {
+      /** A plain pane whose program reported it needs the user (Program status). */
+      kind: "program";
+      tier: "input" | "error" | "finished";
+      paneId: string;
+      /** The pane's worst record. */
+      record: ProgramStatusRecord;
+      attention: ProgramAttention;
+      project: ProjectInfo;
+      workspace?: WorkspaceInfo;
+    }
+  | {
       kind: "pr";
       tier: "blocked" | "ready";
       pr: PrInfo;
@@ -56,6 +75,10 @@ export interface NeedsYouInput {
   agents: readonly AgentInfo[];
   paneAgentStatus: Readonly<Record<string, PaneAgentStatus>>;
   unseenRespondedAgentIds: ReadonlySet<string>;
+  /** Each pane's Program status records, as published (absent: none). */
+  programStatus?: Readonly<Record<string, readonly ProgramStatusRecord[]>>;
+  /** Every workspace's layout, to find the workspace a pane is in. */
+  workspaceLayouts?: Readonly<Record<string, WorkspaceLayout>>;
 }
 
 /**
@@ -110,16 +133,71 @@ export function blockedReason(pr: PrInfo): string {
  * re-renders and ranking changes.
  */
 export function itemKey(item: NeedsYouItem): string {
-  return item.kind === "agent" ? `agent:${item.agent.id}` : `pr:${item.pr.url}`;
+  switch (item.kind) {
+    case "agent":
+      return `agent:${item.agent.id}`;
+    case "program":
+      // Per record, so a snoozed report does not hide the pane's next one.
+      return `program:${item.paneId}:${item.record.seq}`;
+    case "pr":
+      return `pr:${item.pr.url}`;
+  }
+}
+
+const PROGRAM_TIER: Record<ProgramAttention, "input" | "error" | "finished"> = {
+  permission: "input",
+  question: "input",
+  auth: "input",
+  error: "error",
+  done: "finished",
+};
+
+/** The workspace key of the layout holding `paneId`, or null. */
+function workspaceOfPane(
+  layouts: Readonly<Record<string, WorkspaceLayout>>,
+  paneId: string,
+): string | null {
+  for (const [key, layout] of Object.entries(layouts)) {
+    for (const panel of Object.values(layout.panels)) {
+      if (panel.tabs.some((tab) => hasPaneId(tab.rootNode, paneId))) return key;
+    }
+  }
+  return null;
 }
 
 /**
- * Every agent pane and PR that needs the user, ranked across the five tiers
- * in order: agent `requires_input`, agent `error`, PR `blocked`, PR `ready`,
- * agent `responded` (unseen). Within the agent tiers, oldest
- * `AgentInfo.updatedAt` first. Within a PR tier, `projects` order, then
- * workspace order. PRs are deduped by `pr.url`. Home agents (no `projectId`)
- * are skipped.
+ * Plain panes whose Program status needs the user: blocked (input tier),
+ * failed (error tier), or finished and not yet seen (finished tier). Agent
+ * panes are left to their Agent status, and a pane outside every project is
+ * skipped, like a home agent.
+ */
+function programItems(input: NeedsYouInput): NeedsYouItem[] {
+  const out: NeedsYouItem[] = [];
+  const layouts = input.workspaceLayouts ?? {};
+  for (const [paneId, records] of Object.entries(input.programStatus ?? {})) {
+    if (input.paneAgentStatus[paneId]?.kind != null) continue;
+    const record = worstProgramRecord(records);
+    const attention = programAttention(record);
+    if (!record || !attention) continue;
+    const key = workspaceOfPane(layouts, paneId);
+    if (!key) continue;
+    const project = projectForWorkspaceKey(input.projects, key);
+    if (!project) continue;
+    const { path } = parseWorkspaceKey(key);
+    const workspace = project.workspaces.find((w) => w.path === path);
+    out.push({ kind: "program", tier: PROGRAM_TIER[attention], paneId, record, attention, project, workspace });
+  }
+  return out;
+}
+
+/**
+ * Every agent pane, plain pane and PR that needs the user, ranked across the
+ * five tiers in order: agent `requires_input` / program blocked, agent
+ * `error` / program error, PR `blocked`, PR `ready`, agent `responded`
+ * (unseen) / program done. Within the agent tiers, agents first, oldest
+ * `AgentInfo.updatedAt` first, then plain panes. Within a PR tier, `projects`
+ * order, then workspace order. PRs are deduped by `pr.url`. Home agents (no
+ * `projectId`) are skipped.
  */
 export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
   const agentItems: NeedsYouItem[] = [];
@@ -172,14 +250,15 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
     }
   }
 
-  return [...agentItems, ...prItems].sort((a, b) => {
+  return [...agentItems, ...programItems(input), ...prItems].sort((a, b) => {
     const rankDiff = TIER_RANK[a.tier] - TIER_RANK[b.tier];
     if (rankDiff !== 0) return rankDiff;
     if (a.kind === "agent" && b.kind === "agent") {
       return Date.parse(a.agent.updatedAt) - Date.parse(b.agent.updatedAt);
     }
-    // Two PR items in the same tier keep insertion order (projects order,
-    // then workspace order) — `Array.prototype.sort` is stable.
+    // Agents come before plain panes in a tier, and two PR or two program
+    // items keep insertion order (projects order, then workspace order) —
+    // `Array.prototype.sort` is stable.
     return 0;
   });
 }

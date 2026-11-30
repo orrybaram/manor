@@ -25,6 +25,8 @@ export type PaletteOrigin = "shortcut" | "search";
 
 export interface CommandPaletteProps {
   open: boolean;
+  /** "Run Manor setup…"; absent where it can't run (the web app, first run's Welcome). */
+  onRunSetup?: () => void;
   /** Defaults to "shortcut". */
   origin?: PaletteOrigin;
   onClose: () => void;

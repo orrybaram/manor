@@ -199,6 +199,8 @@ export function createAgentStatusDriver(deps: AgentStatusDriverDeps): AgentStatu
         return `hook ${signal.event.type} session=${signal.event.sessionId}`;
       case "paneFacts":
         return "paneFacts";
+      case "programStatus":
+        return "programStatus";
       case "output":
         return "output";
       case "tick":

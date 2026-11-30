@@ -310,6 +310,16 @@ export class E2EDaemon {
       case "getPaneFacts":
         send(socket, { type: "paneFacts", facts: this.host.getPaneFacts(req.sessionId) });
         break;
+      case "inspectPane": {
+        const inspection = await this.host.inspectPane(req.sessionId);
+        send(
+          socket,
+          inspection
+            ? { type: "paneInspection", inspection }
+            : { type: "notFound", sessionId: req.sessionId },
+        );
+        break;
+      }
       case "replayHooks":
         send(socket, {
           type: "hookReplay",

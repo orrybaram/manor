@@ -10,6 +10,7 @@
 // edge erases at runtime, so the MCP process stays Electron-free while
 // sharing the one wire shape.
 import type { AgentSummary } from "../routes/agents";
+import type { PaneInspection } from "../terminal-host/types";
 import type { ToolDef, ToolModule } from "./types";
 import { text } from "./types";
 
@@ -37,9 +38,30 @@ interface ReadResult {
     kind: "session" | "pane";
   };
   source: "live" | "scrollback";
+  /** Absent from a Manor that predates them. */
+  format?: "text" | "ansi";
+  trimmed?: boolean;
+  unwrapped?: boolean;
   text: string;
   lineCount: number;
   truncated: boolean;
+}
+
+/** The wire shape `POST /sessions/process` returns. */
+interface ProcessResult extends Omit<PaneInspection, "alive" | "pid" | "foreground"> {
+  ok: boolean;
+  target: ReadResult["target"];
+  /** Null fields come from a daemon that predates pane inspection (`partial`). */
+  alive: boolean | null;
+  pid: number | null;
+  foreground: {
+    pid: number | null;
+    name: string;
+    command: string | null;
+    shell: boolean;
+  } | null;
+  partial: string[];
+  note?: string;
 }
 
 // ── Tool definitions ──
@@ -153,8 +175,10 @@ const tools: ToolDef[] = [
   },
   {
     name: "read_session",
+    aliases: ["capture"],
+    positional: "target",
     description:
-      "Read any terminal pane's rendered output — an agent session's conversation/transcript, or a plain terminal's scrollback. Targets accept an agent handle from list_agents OR a raw paneId from list_panes, so panes that were never started as agent sessions are readable too. Plain text by default; pass raw:true for the ANSI stream. Read-only — does not touch the pane. Works for live panes (rendered buffer, up to 10k lines of scrollback) and ended ones (persisted scrollback). Returns the last 200 lines by default — raise tailLines to read further back.",
+      "Read any terminal pane's rendered output — an agent session's conversation/transcript, or a plain terminal's scrollback. Targets accept an agent handle from list_agents OR a raw paneId from list_panes, so panes that were never started as agent sessions are readable too. Plain text by default, with lines the terminal soft-wrapped already joined; pass format:'ansi' for the ANSI stream, trim to drop trailing spaces and the blank lines at the end. Read-only — does not touch the pane. Works for live panes (rendered buffer, up to 10k lines of scrollback) and ended ones (persisted scrollback). Returns the last 200 lines by default — raise tailLines to read further back.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -176,7 +200,39 @@ const tools: ToolDef[] = [
         raw: {
           type: "boolean",
           description:
-            "Return the raw ANSI stream instead of plain (stripped) text.",
+            "Return the raw ANSI stream instead of plain (stripped) text. The same as format:'ansi'.",
+        },
+        format: {
+          type: "string",
+          enum: ["text", "ansi"],
+          description: "'text' (the default) strips escape sequences; 'ansi' keeps them.",
+        },
+        trim: {
+          type: "boolean",
+          description:
+            "Drop trailing spaces on each line (a TUI's padding) and blank lines at the end (rows painted below the last line), before tailLines counts. Text only.",
+        },
+        unwrap: {
+          type: "boolean",
+          description:
+            "Accepted for scripts written against rex capture --unwrap; changes nothing. Text output already joins lines the terminal soft-wrapped at the pane's width.",
+        },
+      },
+      required: ["target"],
+    },
+  },
+  {
+    name: "pane_process",
+    positional: "target",
+    description:
+      "Show what runs in a terminal pane: the foreground process (name, pid, command line), whether the pane's shell is alive, the last command's exit status and when it finished, whether the alternate screen is up (vim, less, a TUI), the cwd, and any Program status the program reported. Read-only. Targets work as in read_session.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        target: {
+          type: "string",
+          description:
+            "Which pane to inspect. Accepts an agent id (from list_agents), a raw paneId (from list_panes), '#<issue>', or a workspace branch.",
         },
       },
       required: ["target"],
@@ -209,6 +265,57 @@ function inWorkspace(agent: AgentSummary, workspace: string): boolean {
   if (!ws) return false;
   const want = workspace.replace(/\/+$/, "");
   return ws.replace(/\/+$/, "") === want || lastSegment(ws) === want;
+}
+
+/** `ms` ago, roughly: `12s ago`, `4m ago`, `3h ago`. */
+function ago(at: number, now: number): string {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+/** A `pane_process` answer as `key: value` lines. */
+export function formatProcess(res: ProcessResult, now = Date.now()): string {
+  const unknown = "unknown";
+  const fg = res.foreground;
+  const foreground = fg
+    ? `${fg.name}${fg.pid !== null ? ` (pid ${fg.pid})` : ""}${fg.shell ? " — the pane's shell, at its prompt" : ""}`
+    : res.partial.length > 0
+      ? "the pane's shell (no other process)"
+      : "none";
+  const state =
+    res.alive === null
+      ? unknown
+      : res.alive
+        ? "alive"
+        : `exited${res.exitCode !== null ? ` (${res.exitCode})` : ""}`;
+  const lines = [
+    res.target.kind === "pane" || res.target.id === res.target.paneId
+      ? `pane=${res.target.paneId}`
+      : `${res.target.kind}=${res.target.id} pane=${res.target.paneId}`,
+    `process: ${state}${res.pid !== null ? `, pid ${res.pid}` : ""}`,
+    `foreground: ${foreground}`,
+  ];
+  if (fg?.command && !fg.shell) lines.push(`command: ${fg.command}`);
+  lines.push(
+    `last exit: ${
+      res.lastCommand
+        ? `${res.lastCommand.exitCode} (${ago(res.lastCommand.at, now)})`
+        : res.partial.includes("lastCommand")
+          ? unknown
+          : "none yet"
+    }`,
+    `screen: ${res.screen}`,
+    `cwd: ${res.cwd ?? unknown}`,
+  );
+  for (const r of res.programStatus) {
+    const what = [r.app, r.kind, r.msg ?? r.title].filter(Boolean).join(" · ");
+    lines.push(`program status${r.id ? ` [${r.id}]` : ""}: ${r.state}${what ? ` — ${what}` : ""}`);
+  }
+  if (res.note) lines.push("", res.note);
+  return lines.join("\n");
 }
 
 // ── Tool handlers ──
@@ -283,10 +390,22 @@ const handlers: ToolModule["handlers"] = {
       tailLines: args.tailLines,
       maxBytes: args.maxBytes,
       raw: args.raw,
+      format: args.format,
+      trim: args.trim,
+      unwrap: args.unwrap,
     })) as ReadResult;
 
-    const header = `${res.target.kind}=${res.target.id} source=${res.source} lines=${res.lineCount}${res.truncated ? " (truncated)" : ""}`;
+    // Said only when asked for and not done: format ansi, or an older Manor.
+    const unwrapNote = args.unwrap === true && res.unwrapped !== true ? " unwrapped=no" : "";
+    const header = `${res.target.kind}=${res.target.id} source=${res.source} lines=${res.lineCount}${res.truncated ? " (truncated)" : ""}${unwrapNote}`;
     return text(`${header}\n\n${res.text}`);
+  },
+
+  async pane_process(args, http) {
+    const res = (await http.post("/sessions/process", {
+      target: args.target,
+    })) as ProcessResult;
+    return text(formatProcess(res));
   },
 };
 

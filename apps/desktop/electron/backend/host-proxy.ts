@@ -65,6 +65,7 @@ import type { ProjectInfo } from "../projects/types";
 import type { BroadcastBus } from "../renderer-broadcast";
 import type { EventArgs } from "../bridge/events";
 import type { PaneAgentStatusUpdate } from "../../src/electron";
+import type { PaneProgramStatus } from "../../src/lib/program-status";
 import type { LayoutBroadcast, LayoutEntry, LayoutOrigin } from "../../src/lib/layout/protocol";
 import type { LayoutClaim } from "../../src/lib/layout/visible-tabs";
 import type { WorkspaceLayout } from "../../src/lib/layout/workspace-layout";
@@ -105,8 +106,16 @@ export interface HostProxyOptions {
   label: () => string;
   /** Where the offline cache lives (`hostCacheFile(hostId)`). */
   cacheFile: string;
-  /** Republish the host's `agents.updated` and `agents.status` into the bus (off by default). */
+  /**
+   * Republish the host's `agents.updated`, `agents.status` and
+   * `programStatus.changed` into the bus (off by default).
+   */
   republishAgents?: boolean;
+  /**
+   * A pane's Program status as the host published it, live or from a read
+   * that found it changed (for the desktop's notifications).
+   */
+  onProgramStatus?: (update: PaneProgramStatus) => void;
   /**
    * A live `agents.updated` from the host, in the desktop's form, with the
    * agent as the proxy held it before (undefined for a new one). Not called
@@ -226,6 +235,8 @@ export class HostProxy {
   private notificationList: NotificationRecord[] = [];
   /** Each pane's last published Agent status; live, so never cached on disk. */
   private paneStatusList = new Map<string, PaneAgentStatusUpdate>();
+  /** Each pane's last published Program status with records; live, not cached. */
+  private programStatusList = new Map<string, PaneProgramStatus>();
   private workspaces: Record<string, LayoutEntry> = {};
   private lastActive: string | null = null;
 
@@ -292,6 +303,11 @@ export class HostProxy {
         if (this.opts.republishAgents) {
           this.opts.bus.publish("agents", "status", update as unknown as PaneAgentStatusUpdate);
         }
+      }),
+      // Each pane's Program status is the host's server's, like its Agent status.
+      client.subscribe("programStatus", "changed", undefined, (update) => {
+        if (this.disposed || !isProgramStatus(update)) return;
+        this.applyProgramStatus(update);
       }),
       // The host's log, whole on every change.
       client.subscribe("notifications", "changed", undefined, (list) => {
@@ -375,6 +391,11 @@ export class HostProxy {
   /** The host's panes' last Agent statuses. */
   paneStatuses(): PaneAgentStatusUpdate[] {
     return [...this.paneStatusList.values()];
+  }
+
+  /** The host's panes' Program statuses that have records. */
+  programStatuses(): PaneProgramStatus[] {
+    return [...this.programStatusList.values()];
   }
 
   /** The host's layout, keyed `<hostId>:<path>`, with the desktop's claims. */
@@ -595,6 +616,38 @@ export class HostProxy {
     this.publishAgentDiff(agentsBefore, unseenRead);
     void this.readNotifications(current);
     void this.readStats(current);
+    void this.readProgramStatuses(current);
+  }
+
+  /**
+   * The host's Program statuses, after a snapshot: those that changed while
+   * the desktop was not hearing are published, and those that went are
+   * cleared. A host server too old to have them answers nothing.
+   */
+  private async readProgramStatuses(current: () => boolean): Promise<void> {
+    let list: unknown;
+    try {
+      list = await this.client.invoke("programStatus", "getAll", []);
+    } catch {
+      return;
+    }
+    if (!current() || !Array.isArray(list)) return;
+    const read = new Map<string, PaneProgramStatus>();
+    for (const update of list) if (isProgramStatus(update)) read.set(update.paneId, update);
+    for (const paneId of this.programStatusList.keys()) {
+      if (!read.has(paneId)) this.applyProgramStatus({ paneId, records: [] });
+    }
+    for (const update of read.values()) {
+      const held = this.programStatusList.get(update.paneId);
+      if (JSON.stringify(held) !== JSON.stringify(update)) this.applyProgramStatus(update);
+    }
+  }
+
+  private applyProgramStatus(update: PaneProgramStatus): void {
+    if (update.records.length > 0) this.programStatusList.set(update.paneId, update);
+    else this.programStatusList.delete(update.paneId);
+    if (this.opts.republishAgents) this.opts.bus.publish("programStatus", "changed", update);
+    this.opts.onProgramStatus?.(update);
   }
 
   /**
@@ -950,4 +1003,14 @@ function coalesced(run: () => Promise<void>): () => void {
     });
   };
   return go;
+}
+
+/** Whether a host's payload is a `PaneProgramStatus`. */
+function isProgramStatus(value: unknown): value is PaneProgramStatus {
+  return (
+    isPlainObject(value) &&
+    typeof value.paneId === "string" &&
+    Array.isArray(value.records) &&
+    value.records.every((r: unknown) => isPlainObject(r) && typeof r.state === "string")
+  );
 }

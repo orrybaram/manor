@@ -837,6 +837,27 @@ test.describe("web app", () => {
     }
   });
 
+  test("with zero projects the web app keeps the Add a project card, not Welcome", async ({
+    window,
+  }) => {
+    // The desktop opens on Welcome; a browser paired with it does not.
+    await expect(window.getByTestId("welcome")).toBeVisible({ timeout: 30_000 });
+    const device = await pairBrowser(window, { label: "zero-projects browser" });
+    await closeSettings(window);
+
+    const client = await openWebApp(device.link);
+    try {
+      await expect(client.page.getByTestId("onboarding")).toBeVisible({ timeout: 30_000 });
+      await expect(client.page.getByTestId("onboarding-web-note")).toBeVisible();
+      await expect(client.page.getByTestId("welcome")).toHaveCount(0);
+      const dir = process.env.MANOR_E2E_SHOTS ?? test.info().outputPath();
+      fs.mkdirSync(dir, { recursive: true });
+      await client.page.screenshot({ path: path.join(dir, "web-onboarding.png") });
+    } finally {
+      await client.close();
+    }
+  });
+
   /**
    * A browser has no filesystem path for a clipboard image, so the
    * bytes are uploaded over the bridge in chunks and the desk writes them to

@@ -157,7 +157,7 @@ export function agentCommandFor(
   for (const command of candidates) {
     if (command && getConnectorForCommand(command).kind === kind) {
       // A fresh Session: never the old one's `--resume`.
-      return connector.withoutSessionArgs(command);
+      return connector.getFreshCommand(command);
     }
   }
   return connector.defaultCommand;

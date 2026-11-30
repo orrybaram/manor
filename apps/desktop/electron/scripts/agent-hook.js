@@ -284,11 +284,15 @@ async function main(opts) {
   }
 
   const paneId = env.MANOR_PANE_ID;
+  // A CLI whose events aren't Claude Code's (Gemini CLI, Copilot CLI) runs
+  // this with the kind and the Manor event its own event stands for
+  // (electron/agent-hook-configs.ts), rather than the pane's kind.
   const eventType =
-    typeof payload.hook_event_name === "string"
+    env.MANOR_HOOK_EVENT ||
+    (typeof payload.hook_event_name === "string"
       ? payload.hook_event_name
-      : null;
-  const kind = env.MANOR_AGENT_KIND || "claude";
+      : null);
+  const kind = env.MANOR_HOOK_KIND || env.MANOR_AGENT_KIND || "claude";
 
   try {
     if (!paneId) {
@@ -312,12 +316,16 @@ async function main(opts) {
 
     if (!eventType) return;
 
+    // Copilot CLI's camelCase payloads spell these `sessionId` and `transcriptPath`.
     const sessionId =
-      typeof payload.session_id === "string" ? payload.session_id : null;
+      typeof payload.session_id === "string"
+        ? payload.session_id
+        : typeof payload.sessionId === "string"
+          ? payload.sessionId
+          : null;
+    const rawTranscript = payload.transcript_path || payload.transcriptPath;
     const transcriptPath =
-      typeof payload.transcript_path === "string" && payload.transcript_path
-        ? payload.transcript_path
-        : null;
+      typeof rawTranscript === "string" && rawTranscript ? rawTranscript : null;
     const toolUseId =
       typeof payload.tool_use_id === "string" ? payload.tool_use_id : null;
     const agentId =
@@ -326,7 +334,9 @@ async function main(opts) {
     // For Notification events, extract the kind discriminator so the server can
     // decide whether to flip status (only permission-style notifications should).
     const notificationKind =
-      eventType === "Notification" ? extractNotificationKind(payload) : null;
+      eventType === "Notification"
+        ? env.MANOR_HOOK_NOTIFICATION || extractNotificationKind(payload)
+        : null;
     const filePath = extractWrittenFile(payload);
 
     const url = buildUrl(target.port, {

@@ -3,11 +3,19 @@ import type { HostId } from "./hosts";
 import { ownerOf } from "./workspace-directory";
 import { parseWorkspaceKey } from "./workspace-key";
 import { useProjectStore } from "../store/project-store";
-import { getAgentCommand } from "../agent-defaults";
+import { getAgentCommand, getAgentKindForCommand } from "../agent-defaults";
+import { droppedPromptWarning } from "./agent-command";
+import { toast } from "../toast";
 
 /** A blank prompt is no prompt, matching `POST /agents`. */
 function promptOrUndefined(prompt: string | undefined): string | undefined {
   return prompt?.trim() ? prompt : undefined;
+}
+
+/** Say so when `base`'s agent can't take the prompt it is launched with (crush). */
+function warnIfPromptDropped(base: string, prompt: string | undefined): void {
+  const warning = prompt ? droppedPromptWarning(getAgentKindForCommand(base)) : null;
+  if (warning) toast.info(warning, { duration: 6000 });
 }
 
 /**
@@ -49,6 +57,7 @@ export function launchAgentInWorkspace(
   }
 
   const base = getAgentCommand(key, options.agentCommand);
+  warnIfPromptDropped(base, promptOrUndefined(options.prompt));
   // Queued on the new tab's own pane, not the workspace, on the server:
   // whichever renderer mounts that pane first types it.
   // The prompt travels beside the bare command, not inside it: the server
@@ -85,6 +94,7 @@ export function startAgentInBackground(
   hostId?: HostId | null,
 ): void {
   const key = layoutKeyFor(workspacePath, hostId);
+  warnIfPromptDropped(getAgentCommand(key), promptOrUndefined(prompt));
   useAppStore.getState().addTerminalTabIn(key, getAgentCommand(key), {
     kind: "agent-startup",
     prompt: promptOrUndefined(prompt),

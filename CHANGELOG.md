@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Features
+
+- Manor now knows Gemini CLI, Copilot CLI and Crush as agents. It launches them, recognises them running in a pane and resumes their sessions (`gemini --resume`, `copilot --resume`, `crush --session`). Gemini CLI and Copilot CLI report their status through hooks Manor installs, so they show in Agents. Crush has no hooks, so its status comes from its process and output alone. Crush can't start with a prompt, so a launch with one opens it without the prompt and says so.
+- A terminal daemon that was already running recognises the new agents only after it next restarts.
+
 ## [0.27.5] - 2026-11-21
 
 ### Features

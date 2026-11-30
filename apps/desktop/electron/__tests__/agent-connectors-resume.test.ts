@@ -5,15 +5,21 @@ import {
   CodexConnector,
   PiConnector,
   OpencodeConnector,
+  GeminiConnector,
+  CopilotConnector,
+  CrushConnector,
+  getAllConnectors,
   getConnector,
   getConnectorForCommand,
 } from "../agent-connectors";
+import { droppedPromptWarning } from "../../src/lib/agent-command";
 
 // ── ClaudeConnector ────────────────────────────────────────────────────────────
 
 describe("ClaudeConnector.getResumeCommand", () => {
   const connector = new ClaudeConnector();
   const sessionId = "abc-123";
+  const RESUMED = "claude --resume abc-123";
 
   it("appends --resume <sessionId> to the base command", () => {
     const result = connector.getResumeCommand("claude", sessionId);
@@ -31,24 +37,20 @@ describe("ClaudeConnector.getResumeCommand", () => {
     expect(connector.getResumeCommand("claude", "")).toBeNull();
   });
 
-  it("does not double-append when --resume is already present", () => {
-    const base = "claude --resume abc-123";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces --resume in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("claude --resume old-1", sessionId)).toBe(RESUMED);
   });
 
-  it("does not double-append when -r is already present", () => {
-    const base = "claude -r abc-123";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces -r in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("claude -r old-1", sessionId)).toBe(RESUMED);
   });
 
-  it("does not double-append when --continue is already present", () => {
-    const base = "claude --continue";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces --continue in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("claude --continue", sessionId)).toBe(RESUMED);
   });
 
-  it("does not double-append when -c is already present", () => {
-    const base = "claude -c";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces -c in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("claude -c", sessionId)).toBe(RESUMED);
   });
 
   it("does not false-positive on a path containing resume", () => {
@@ -64,25 +66,24 @@ describe("ClaudeConnector.getResumeCommand", () => {
 describe("CodexConnector.getResumeCommand", () => {
   const connector = new CodexConnector();
   const sessionId = "sess-456";
+  const RESUMED = "codex resume sess-456";
 
   it("builds <binary> resume <sessionId> from the base command", () => {
     const result = connector.getResumeCommand("codex", sessionId);
     expect(result).toBe("codex resume sess-456");
   });
 
-  it("uses the binary from a base command that includes --yolo", () => {
-    // Codex intentionally drops top-level flags; only the binary is kept
+  it("keeps top-level flags like --yolo before the resume subcommand", () => {
     const result = connector.getResumeCommand("codex --yolo", sessionId);
-    expect(result).toBe("codex resume sess-456");
+    expect(result).toBe("codex --yolo resume sess-456");
   });
 
   it("returns null for empty sessionId", () => {
     expect(connector.getResumeCommand("codex", "")).toBeNull();
   });
 
-  it("does not double-append when the resume subcommand is already present", () => {
-    const base = "codex resume sess-456";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces the resume subcommand in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("codex resume old-1", sessionId)).toBe(RESUMED);
   });
 
   it("uses only the binary from a base command with a custom path", () => {
@@ -96,6 +97,7 @@ describe("CodexConnector.getResumeCommand", () => {
 describe("PiConnector.getResumeCommand", () => {
   const connector = new PiConnector();
   const sessionId = "pi-789";
+  const RESUMED = "pi --session pi-789";
 
   it("appends --session <sessionId> to the base command", () => {
     const result = connector.getResumeCommand("pi", sessionId);
@@ -113,9 +115,8 @@ describe("PiConnector.getResumeCommand", () => {
     expect(connector.getResumeCommand("pi", "")).toBeNull();
   });
 
-  it("does not double-append when --session is already present", () => {
-    const base = "pi --session pi-789";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces --session in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("pi --session old-1", sessionId)).toBe(RESUMED);
   });
 });
 
@@ -124,6 +125,7 @@ describe("PiConnector.getResumeCommand", () => {
 describe("OpencodeConnector.getResumeCommand", () => {
   const connector = new OpencodeConnector();
   const sessionId = "oc-abc";
+  const RESUMED = "opencode --session oc-abc";
 
   it("appends --session <sessionId> to the base command", () => {
     const result = connector.getResumeCommand("opencode", sessionId);
@@ -141,24 +143,20 @@ describe("OpencodeConnector.getResumeCommand", () => {
     expect(connector.getResumeCommand("opencode", "")).toBeNull();
   });
 
-  it("does not double-append when --session is already present", () => {
-    const base = "opencode --session oc-abc";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces --session in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("opencode --session old-1", sessionId)).toBe(RESUMED);
   });
 
-  it("does not double-append when -s is already present", () => {
-    const base = "opencode -s oc-abc";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces -s in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("opencode -s old-1", sessionId)).toBe(RESUMED);
   });
 
-  it("does not double-append when --continue is already present", () => {
-    const base = "opencode --continue";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces --continue in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("opencode --continue", sessionId)).toBe(RESUMED);
   });
 
-  it("does not double-append when -c is already present", () => {
-    const base = "opencode -c";
-    expect(connector.getResumeCommand(base, sessionId)).toBe(base);
+  it("replaces -c in the command with the chosen session", () => {
+    expect(connector.getResumeCommand("opencode -c", sessionId)).toBe(RESUMED);
   });
 });
 
@@ -202,6 +200,78 @@ describe("getConnector registry", () => {
   });
 });
 
+// ── Gemini CLI, Copilot CLI, Crush ──────────────────────────────────────────
+
+describe("connectors for gemini, copilot and crush", () => {
+  it.each([
+    ["gemini", GeminiConnector, "Gemini CLI"],
+    ["copilot", CopilotConnector, "Copilot CLI"],
+    ["crush", CrushConnector, "Crush"],
+  ] as const)("registers %s, launched by its own name", (kind, Connector, label) => {
+    const connector = getConnector(kind);
+    expect(connector).toBeInstanceOf(Connector);
+    expect(connector.label).toBe(label);
+    expect(connector.defaultCommand).toBe(kind);
+    expect(getConnectorForCommand(kind)).toBe(connector);
+  });
+
+  it("registers no MCP server, and crush no hooks", () => {
+    for (const kind of ["gemini", "copilot", "crush"] as const) {
+      expect(getConnector(kind).registerMcp("/x/mcp.js")).toEqual([]);
+    }
+    expect(getConnector("crush").registerHooks("/x/hook.sh")).toEqual([]);
+  });
+
+  it.each([
+    ["gemini", "gemini --yolo -i 'fix it'", "gemini --yolo --resume s1"],
+    ["copilot", "copilot --continue --allow-all-tools", "copilot --allow-all-tools --resume s1"],
+    ["crush", "crush -C -y", "crush -y --session s1"],
+  ] as const)("%s resumes by id, keeping the session's flags", (kind, base, resumed) => {
+    const connector = getConnector(kind);
+    expect(connector.getResumeCommand(base, "s1")).toBe(resumed);
+    expect(connector.getResumeCommand(base, "")).toBeNull();
+    expect(connector.getForkCommand(base, "s1", "/t")).toBeNull();
+  });
+
+  it.each([
+    ["gemini", "gemini --resume latest -m flash", "gemini -m flash"],
+    ["copilot", "copilot -r old --model gpt-5", "copilot --model gpt-5"],
+    ["crush", "crush --session old --cwd ../repo", "crush --cwd ../repo"],
+  ] as const)("%s starts fresh without its session picker", (kind, base, fresh) => {
+    expect(getConnector(kind).getFreshCommand(base)).toBe(fresh);
+  });
+
+  it("takes a first prompt after -i for gemini and copilot, and none for crush", () => {
+    expect(getConnector("gemini").promptArg).toBe("-i");
+    expect(getConnector("copilot").promptArg).toBe("-i");
+    expect(getConnector("crush").promptArg).toBe("none");
+    expect(getConnector("claude").promptArg).toBe("positional");
+  });
+
+  it("warns about a dropped prompt for exactly the kinds that take none", () => {
+    for (const connector of getAllConnectors()) {
+      expect(droppedPromptWarning(connector.kind) !== null).toBe(connector.promptArg === "none");
+    }
+  });
+});
+
+describe("getConnectorForCommand", () => {
+  it.each([
+    ["copilot --yolo", "copilot"],
+    ["/home/me/.local/bin/copilot", "copilot"],
+    ["pi --session x", "pi"],
+    ["cd /repo && gemini -y", "gemini"],
+    ["/home/me/go/bin/crush", "crush"],
+    ["my-claude-wrapper", "claude"],
+    ["claude-copilot", "claude"],
+    ["/repo/pipelines/tests/fake-agents/gemini", "gemini"],
+    ["/opt/codex-tools/run", "codex"],
+    ["aider", "claude"],
+  ])("%s is %s", (command, kind) => {
+    expect(getConnectorForCommand(command).kind).toBe(kind);
+  });
+});
+
 // ── Fork ───────────────────────────────────────────────────────────────────────
 
 describe("getForkCommand", () => {
@@ -242,18 +312,18 @@ describe("getForkCommand", () => {
   });
 });
 
-describe("withoutSessionArgs", () => {
+describe("getFreshCommand", () => {
   it("drops whatever picks a session, keeping the rest", () => {
-    expect(new ClaudeConnector().withoutSessionArgs("claude -c --model opus")).toBe("claude --model opus");
-    expect(new ClaudeConnector().withoutSessionArgs("claude --resume abc --dangerously-skip-permissions")).toBe(
+    expect(new ClaudeConnector().getFreshCommand("claude -c --model opus")).toBe("claude --model opus");
+    expect(new ClaudeConnector().getFreshCommand("claude --resume abc --dangerously-skip-permissions")).toBe(
       "claude --dangerously-skip-permissions",
     );
-    expect(new ClaudeConnector().withoutSessionArgs("claude -r --verbose")).toBe("claude --verbose");
-    expect(new OpencodeConnector().withoutSessionArgs("opencode -s ses_1 --model x")).toBe("opencode --model x");
-    expect(new OpencodeConnector().withoutSessionArgs("opencode --session=ses_1 -c")).toBe("opencode");
-    expect(new PiConnector().withoutSessionArgs("pi --session /a.jsonl --thinking high")).toBe("pi --thinking high");
-    expect(new CodexConnector().withoutSessionArgs("codex --yolo resume --last")).toBe("codex --yolo");
-    expect(new CodexConnector().withoutSessionArgs("codex --yolo")).toBe("codex --yolo");
+    expect(new ClaudeConnector().getFreshCommand("claude -r --verbose")).toBe("claude --verbose");
+    expect(new OpencodeConnector().getFreshCommand("opencode -s ses_1 --model x")).toBe("opencode --model x");
+    expect(new OpencodeConnector().getFreshCommand("opencode --session=ses_1 -c")).toBe("opencode");
+    expect(new PiConnector().getFreshCommand("pi --session /a.jsonl --thinking high")).toBe("pi --thinking high");
+    expect(new CodexConnector().getFreshCommand("codex --yolo resume --last")).toBe("codex --yolo");
+    expect(new CodexConnector().getFreshCommand("codex --yolo")).toBe("codex --yolo");
   });
 });
 

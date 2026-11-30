@@ -93,7 +93,15 @@ export interface WelcomeProps {
 function allUnknown(reason: string): SetupFacts {
   const unknown = { status: "unknown" as const, reason };
   return {
-    agents: { claude: unknown, codex: unknown, opencode: unknown, pi: unknown },
+    agents: {
+      claude: unknown,
+      codex: unknown,
+      opencode: unknown,
+      pi: unknown,
+      gemini: unknown,
+      copilot: unknown,
+      crush: unknown,
+    },
     gh: unknown,
     ghostty: unknown,
     repos: unknown,

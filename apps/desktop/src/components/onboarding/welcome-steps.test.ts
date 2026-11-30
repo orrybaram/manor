@@ -227,6 +227,9 @@ describe("rerun", () => {
       codex: none,
       opencode: none,
       pi: none,
+      gemini: none,
+      copilot: none,
+      crush: none,
     },
     gh: { status: "ok", installed: true, path: "/bin/gh", version: "2", signedIn: true },
     ghostty: { status: "ok", configPath: null, themeName: null } as SetupFacts["ghostty"],
@@ -252,7 +255,15 @@ describe("rerun", () => {
     expect(rerunDone({ facts: facts(), defaultAgentCommand: null, hasProject: true }).has("agent")).toBe(false);
     const unknown = { status: "unknown" as const, reason: "timed out" };
     const done = rerunDone({
-      facts: facts({ agents: { claude: unknown, codex: unknown, opencode: unknown, pi: unknown }, gh: unknown }),
+      facts: facts({ agents: {
+          claude: unknown,
+          codex: unknown,
+          opencode: unknown,
+          pi: unknown,
+          gemini: unknown,
+          copilot: unknown,
+          crush: unknown,
+        }, gh: unknown }),
       defaultAgentCommand: "claude",
       hasProject: true,
     });

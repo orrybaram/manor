@@ -27,6 +27,8 @@ export interface ToolDef {
   inputSchema: Record<string, unknown>;
   /** CLI only: the property a bare argument fills, as `manor open-file a.ts`. */
   positional?: string;
+  /** CLI only: other subcommand names for it, as `manor capture` for read-session. */
+  aliases?: string[];
 }
 
 export interface ToolModule {

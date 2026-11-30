@@ -27,6 +27,7 @@ import { ShellManager } from "../shell";
 import { manorBinDir } from "../paths";
 import { ScrollbackWriter } from "./scrollback";
 import { AGENT_NAMES, PaneFactsExtractor } from "./pane-facts";
+import { paneForeground, parseCommandEnd, type ProcessTable } from "./pane-process";
 import {
   PROGRAM_STATUS_OSC,
   PROGRAM_STATUS_REPLY,
@@ -46,6 +47,7 @@ import type {
   StreamEvent,
   PtySpawnPayload,
   PaneFacts,
+  PaneInspection,
 } from "./types";
 
 /**
@@ -251,6 +253,8 @@ export class Session {
   private paneFacts: PaneFactsExtractor;
   // Program status records (OSC 7501), published as part of the Pane facts.
   private programStatus = new ProgramStatusRecords();
+  // The last command the shell finished (OSC 133;D), for `inspect`.
+  private lastCommand: PaneInspection["lastCommand"] = null;
 
   // Writes queued until the shell is ready for input (see `writeAfterReady`)
   private pendingWrites: string[] = [];
@@ -341,11 +345,14 @@ export class Session {
       return true;
     });
     // OSC 133 A: a new shell prompt began, so whatever ran before it is done
-    // working or waiting. Manor's shell rc emits it (`shell.ts`).
+    // working or waiting. D;<status>: a command finished with that status.
+    // Manor's shell rc emits both (`shell.ts`).
     this.headless.parser.registerOscHandler(133, (payload) => {
       if (payload === "A" || payload.startsWith("A;")) {
         this.programStatusChanged(this.programStatus.endOfProgram());
       }
+      const exitCode = parseCommandEnd(payload);
+      if (exitCode !== null) this.lastCommand = { exitCode, at: Date.now() };
       return true;
     });
     // RIS (`ESC c`) removes every Program status record. Returns false so
@@ -990,6 +997,23 @@ export class Session {
         resolve();
       });
     });
+  }
+
+  /** What runs in this pane (`PaneInspection`). */
+  async inspect(table?: ProcessTable): Promise<PaneInspection> {
+    await this.flushHeadless();
+    const foreground =
+      this._alive && this.pid !== null ? await paneForeground(this.pid, table) : null;
+    return {
+      alive: this._alive,
+      pid: this.pid,
+      exitCode: this._alive ? null : this.exitCode,
+      foreground,
+      lastCommand: this.lastCommand,
+      screen: this.headless.buffer.active.type === "alternate" ? "alternate" : "primary",
+      cwd: this.cwd,
+      programStatus: this.programStatus.records(),
+    };
   }
 
   /** Get a snapshot of the terminal state for warm restore */

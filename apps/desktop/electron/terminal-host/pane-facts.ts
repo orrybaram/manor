@@ -76,6 +76,20 @@ export function transcriptText(str: string): string {
   );
 }
 
+/**
+ * `text` without trailing spaces on any line, and without the blank lines
+ * after the last one with anything on it — the padding a terminal holds that
+ * a reader doesn't want: a line a TUI padded to the width, the rows a program
+ * painted with a background colour below its last line. Line ends come out
+ * as `\n`.
+ */
+export function trimText(text: string): string {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/[ \t]+$/, ""));
+  let end = lines.length;
+  while (end > 0 && lines[end - 1] === "") end--;
+  return lines.slice(0, end).join("\n");
+}
+
 /** Check if a line starts with box-drawing characters (skip these) */
 function isBoxDrawingLine(line: string): boolean {
   const trimmed = line.trimStart();

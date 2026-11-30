@@ -62,6 +62,13 @@ const commands = new Map<string, ToolDef>(
     .map((tool) => [toCommandName(tool.name), tool] as [string, ToolDef]),
 );
 
+/** A tool's other subcommand names (`ToolDef.aliases`) → that tool. */
+const aliases = new Map<string, ToolDef>(
+  modules
+    .flatMap((m) => m.tools)
+    .flatMap((tool) => (tool.aliases ?? []).map((alias) => [alias, tool] as [string, ToolDef])),
+);
+
 /** The generated subcommand table, exposed for tests and for `--help`. */
 export function commandTable(): ReadonlyMap<string, ToolDef> {
   return commands;
@@ -116,8 +123,9 @@ function renderGlobalHelp(): string {
     lines.push("", `${moduleLabels[i]}:`);
     for (const tool of mod.tools) {
       const command = toCommandName(tool.name);
+      const also = tool.aliases?.length ? `(also: ${tool.aliases.join(", ")}) ` : "";
       lines.push(
-        `  ${pad(command, width)}  ${firstSentence(tool.description)}`,
+        `  ${pad(command, width)}  ${also}${firstSentence(tool.description)}`,
       );
     }
   });
@@ -476,7 +484,7 @@ export async function runCli(
     }
   }
 
-  const tool = commands.get(command);
+  const tool = commands.get(command) ?? aliases.get(command);
   if (!tool && namesFile(command)) {
     return runCli(["open-file", command, ...rest], http, io);
   }

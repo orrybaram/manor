@@ -325,7 +325,11 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
       : null;
   const branchMissingMessage =
     branchOnHost?.state === "missing" ? branchOnHost.message : null;
-  const waitingForBranches = branchOnHost?.state === "pending";
+  // A blank create takes the generated name, which must skip local
+  // branches: it waits for them to load.
+  const waitingForBranches =
+    branchOnHost?.state === "pending" ||
+    (mode === "new" && !name.trim() && !branchName.trim() && localList === undefined);
 
   /**
    * Move to another member or project, reseeding what belongs to it. Pass

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.28.2] - 2026-11-30
+
+### Features
+
+- **New Workspace**
+  - Every field in the New Workspace dialog is now optional. If you leave the name blank, the workspace gets a house-themed adjective-noun name that isn't already taken by a workspace, directory or local branch.
+  - If you give a workspace only a prompt, its agent names it. You can edit this brief in Settings › Prompts, under "Let the agent name a workspace".
+
+### Fixes
+
+- New Workspace: The project chip shows again when you open the dialog from a project's or folder's right-click menu.
+
 ## [0.28.1] - 2026-11-30
 
 ### Fixes

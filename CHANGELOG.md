@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.28.3] - 2026-12-01
+
+### Fixes
+
+- New Workspace: When you give a prompt, the name field keeps showing the generated name as its placeholder. The agent still renames the workspace in the background.
+
 ## [0.28.2] - 2026-11-30
 
 ### Features

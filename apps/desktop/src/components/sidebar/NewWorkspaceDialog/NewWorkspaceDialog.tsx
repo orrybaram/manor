@@ -660,10 +660,7 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
                   placeholder={
                     mode === "existing"
                       ? existingBranch || "Workspace name"
-                      : branchName.trim() ||
-                        (agentPrompt.trim() || images.attachments.length > 0
-                          ? "The agent will name it"
-                          : generatedName)
+                      : branchName.trim() || generatedName
                   }
                   data-testid="new-workspace-name-input"
                 />

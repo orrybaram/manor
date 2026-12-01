@@ -111,9 +111,9 @@ test("a prompt alone starts the agent with a naming brief, and a branch rename r
   await useTheme(window, "Catppuccin Mocha");
   await openDialog(window);
   await window.getByTestId("new-workspace-agent-prompt").fill("Fix the login redirect");
-  await expect(nameInput(window)).toHaveAttribute("placeholder", "The agent will name it");
   const placeholder = await branchInput(window).getAttribute("placeholder");
   expect(placeholder).toMatch(WORD_NAME);
+  await expect(nameInput(window)).toHaveAttribute("placeholder", placeholder!);
   await shot(window, "prompt-only-dark");
   await create(window);
 

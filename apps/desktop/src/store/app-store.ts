@@ -1813,6 +1813,8 @@ function scheduleViewportSave(): void {
   if (viewportTimer) return;
   viewportTimer = setTimeout(() => {
     viewportTimer = null;
+    // A test file can end, taking its `window`, before this fires.
+    if (typeof window === "undefined") return;
     const state = useAppStore.getState();
     const { viewports } = state;
     // The active surface as a key, so a relaunch reopens the

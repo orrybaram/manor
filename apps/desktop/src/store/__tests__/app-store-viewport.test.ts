@@ -162,6 +162,17 @@ describe("selection hints", () => {
 });
 
 describe("persistence, per renderer", () => {
+  it("drops a pending save when the window is gone", () => {
+    // A jsdom test file can end, taking `window` with it, inside the debounce.
+    useAppStore.setState({ activeWorkspacePath: "/test/other" });
+    vi.stubGlobal("window", undefined);
+    try {
+      expect(() => vi.runOnlyPendingTimers()).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("writes the whole viewport file after a change, debounced", async () => {
     useAppStore.getState().selectTab("tab-2");
     await settled();

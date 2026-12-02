@@ -90,6 +90,24 @@ const status = (status: PaneAgentStatus["status"]): PaneAgentStatus => ({
 });
 
 describe("needsYouItems", () => {
+  it("takes a blocked copy of a PR over a still-waiting one in an earlier workspace", () => {
+    const at = (id: string, over: Partial<PrInfo>) =>
+      baseProject({
+        id,
+        path: `/repo/${id}`,
+        workspaces: [
+          { path: `/ws/${id}`, branch: id, isMain: false, name: null, pr: basePr({ url: "u", ...over }) },
+        ],
+      });
+    const items = needsYouItems({
+      projects: [at("a", { isDraft: true }), at("b", { hasConflicts: true })],
+      agents: [],
+      paneAgentStatus: {},
+      unseenRespondedAgentIds: new Set(),
+    });
+    expect(items.map((i) => i.project.id)).toEqual(["b"]);
+  });
+
   it("adds the user's own blocked and ready PRs that no workspace has", () => {
     const own = (n: number, over: Partial<MyOpenPr>): MyOpenPr => ({
       ...basePr({ number: n, url: `https://github.com/o/r/pull/${n}` }),

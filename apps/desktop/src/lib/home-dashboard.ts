@@ -239,13 +239,16 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
   }
 
   const prItems: NeedsYouItem[] = [];
+  const seenPrUrls = new Set<string>();
   const addPr = (
     pr: PrInfo,
     project: ProjectInfo,
     from: { workspace: WorkspaceInfo } | { mine: MyOpenPr },
   ) => {
+    if (seenPrUrls.has(pr.url)) return;
     const verdict = prVerdict(pr);
     if (verdict.readiness !== "blocked" && verdict.readiness !== "ready") return;
+    seenPrUrls.add(pr.url);
     prItems.push({
       kind: "pr",
       tier: verdict.readiness,
@@ -259,13 +262,10 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
       blocker: verdict.blocker,
     });
   };
-  const seenPrUrls = new Set<string>();
   for (const project of input.projects) {
     for (const workspace of project.workspaces) {
       const pr = workspace.pr;
       if (!pr || pr.state !== "open") continue;
-      if (seenPrUrls.has(pr.url)) continue;
-      seenPrUrls.add(pr.url);
       addPr(pr, project, { workspace });
     }
   }

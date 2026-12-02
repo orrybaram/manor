@@ -119,9 +119,10 @@ export async function createWorktree(
   const git = gitOf(ctx, project);
 
   // A branch that exists keeps its exact name: a cleaned-up one ("a--b" to
-  // "a-b") would not be found. A leading "-" would read to git as an option.
+  // "a-b") would not be found. A leading "-" would read to git as an option,
+  // and no branch has whitespace, so those are cleaned up as before.
   const branchName =
-    useExistingBranch && branch && !branch.startsWith("-")
+    useExistingBranch && branch && !/^-|\s/.test(branch)
       ? branch
       : sanitizeBranchName(branch || name);
   const worktreePath = await ctx.paths.worktreePathFor(project, name);

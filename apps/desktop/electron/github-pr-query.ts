@@ -43,6 +43,9 @@ export interface RawPr {
   autoMergeRequest: unknown;
   /** Sits in the repository's merge queue. */
   isInMergeQueue?: boolean;
+  /** Only the `myOpenPrsQueryArgs` query asks for these two. */
+  headRefName?: string;
+  isCrossRepository?: boolean;
   statusCheckRollup: RawStatusCheck[];
   reviewRequests?: { nodes?: RawReviewRequest[] } | null;
   latestReviews?: { nodes?: RawLatestReview[] } | null;
@@ -125,6 +128,21 @@ export function prsQueryArgs(branches: string[]): string[] {
     ...branches.flatMap((branch, i) => ["-f", `h${i}=${branch}`]),
     "-f",
     `query=${query}`,
+  ];
+}
+
+/**
+ * `gh api graphql` arguments asking for the open PRs the signed-in user
+ * opened in the checkout's repo. A search, because `pullRequests` cannot
+ * filter by author; `gh` fills the placeholders in inside the query string.
+ */
+export function myOpenPrsQueryArgs(): string[] {
+  return [
+    "-F",
+    "q=is:pr is:open author:@me repo:{owner}/{repo}",
+    "-f",
+    "query=query($q: String!) { search(query: $q, type: ISSUE, first: 100) { nodes { " +
+      `... on PullRequest { headRefName isCrossRepository ${PR_FIELDS} } } } }`,
   ];
 }
 

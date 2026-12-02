@@ -163,6 +163,16 @@
   color: var(--accent);
 }
 
+/* One of the user's own PRs whose branch no workspace has. */
+.noWorkspace {
+  flex: none;
+  padding: 0 5px;
+  border: 1px dashed var(--control-border);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
 .proj {
   display: inline-flex;
   /* Gives way faster than the title, down to a stub. */

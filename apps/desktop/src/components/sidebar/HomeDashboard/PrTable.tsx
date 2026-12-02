@@ -1,4 +1,5 @@
 import type { PrTableRow as PrTableRowData } from "../../../lib/home-dashboard-studio";
+import { openExternal } from "../../../lib/open-external";
 import { AnimatedCount } from "../../ui/AnimatedCount/AnimatedCount";
 import { PrTableRow } from "./PrTableRow";
 import { useDashboardAnimate } from "./useDashboardAnimate";
@@ -57,7 +58,10 @@ export function PrTable(props: PrTableProps) {
                   <PrTableRow
                     key={row.pr.url}
                     row={row}
-                    onOpen={() => openWorkspace(row.project, row.workspace)}
+                    onOpen={() => {
+                      if (row.workspace) openWorkspace(row.project, row.workspace);
+                      else openExternal(row.pr.url);
+                    }}
                   />
                 ))}
               </tbody>

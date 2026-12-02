@@ -132,6 +132,14 @@ export interface PrInfo {
   updatedAt?: string;
 }
 
+/** An open PR the signed-in GitHub user opened, whether or not a workspace has its branch. */
+export interface MyOpenPr extends PrInfo {
+  /** The PR's head branch. */
+  branch: string;
+  /** The branch lives in a fork, so the project's own repo does not have it. */
+  isFork: boolean;
+}
+
 /** How `gh pr merge` lands a PR: `--squash`, `--merge` or `--rebase`. */
 export type PrMergeMethod = "squash" | "merge" | "rebase";
 

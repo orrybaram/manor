@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useProjectStore } from "../../../store/project-store";
 import { useAppStore } from "../../../store/app-store";
 import { useAgentStore } from "../../../store/agent-store";
+import { useMyPrsStore } from "../../../store/my-prs-store";
 import { useActiveSnoozes } from "../../../store/snooze-store";
 import { useProgramStatusStore } from "../../../store/program-status-store";
 import { useCleanPaneTitles } from "../../../hooks/useAgentDisplay";
@@ -52,6 +53,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
   const programStatus = useProgramStatusStore((s) => s.byPane);
   const workspaceLayouts = useAppStore((s) => s.workspaceLayouts);
   const snoozed = useActiveSnoozes();
+  const myPrs = useMyPrsStore((s) => s.byProject);
   const now = useNow();
   const animate = useDashboardAnimate();
 
@@ -82,7 +84,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
       now,
     ],
   );
-  const prRows = useMemo(() => prTable(projects, now), [projects, now]);
+  const prRows = useMemo(() => prTable(projects, now, myPrs), [projects, now, myPrs]);
   const prStats = useMemo(() => openPrStats(prRows), [prRows]);
 
   return (

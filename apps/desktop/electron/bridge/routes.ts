@@ -244,6 +244,7 @@ export const ROUTES: Record<string, RouteRule | "merge" | "split" | "home"> = {
   "sessions.transcript": byGhRepo(0),
 
   "github.getPrsForBranches": byGhRepo(0),
+  "github.getMyOpenPrs": byGhRepo(0),
   "github.listRepos": "home",
   "github.checkStatus": byHost(0),
   "github.getViewerName": "home",

@@ -12,7 +12,8 @@ import type {
 } from "../store/project-store";
 import { prVerdict, type PrBlocker, type PrStage } from "./pr-readiness";
 import { displayProgramText, type ProgramAttention } from "./program-status";
-import type { PrInfo } from "./pr-info";
+import type { MyOpenPr, PrInfo } from "./pr-info";
+import { prsWithoutWorkspace, type MyOpenPrsByProject } from "./my-open-prs";
 import {
   itemKey,
   needsYouItems,
@@ -63,7 +64,10 @@ export type MergeSignal = "clean" | "conflicts" | "queued" | "unknown";
 export interface PrTableRow {
   pr: PrInfo;
   project: ProjectInfo;
-  workspace: WorkspaceInfo;
+  /** Null for one of the user's own PRs that no workspace has. */
+  workspace: WorkspaceInfo | null;
+  /** The PR as the user's own, when `workspace` is null. */
+  mine: MyOpenPr | null;
   stage: PrStage;
   /** Lines added and removed; null when GitHub didn't report them. */
   size: { additions: number; deletions: number } | null;
@@ -144,8 +148,38 @@ function mergeSignal(pr: PrInfo): MergeSignal {
 export function prTable(
   projects: readonly ProjectInfo[],
   now: number,
+  myPrs: MyOpenPrsByProject = {},
 ): PrTableRow[] {
   const rows: PrTableRow[] = [];
+  const add = (
+    pr: PrInfo,
+    project: ProjectInfo,
+    workspace: WorkspaceInfo | null,
+    mine: MyOpenPr | null,
+  ) => {
+    const verdict = prVerdict(pr);
+    // An open PR always has a stage; this narrows away the merged/closed arm.
+    if (verdict.stage == null) return;
+    const ageMs = ageSince(pr.updatedAt, now);
+    rows.push({
+      pr,
+      project,
+      workspace,
+      mine,
+      stage: verdict.stage,
+      size:
+        pr.additions != null || pr.deletions != null
+          ? { additions: pr.additions ?? 0, deletions: pr.deletions ?? 0 }
+          : null,
+      ci: ciSignal(pr),
+      review: reviewSignal(pr),
+      threads: pr.unresolvedThreads ?? 0,
+      merge: mergeSignal(pr),
+      ageMs,
+      stale: ageMs != null && ageMs >= DAY_MS,
+    });
+  };
+
   const seen = new Set<string>();
   for (const project of projects) {
     for (const workspace of project.workspaces) {
@@ -153,27 +187,11 @@ export function prTable(
       if (!pr || pr.state !== "open") continue;
       if (seen.has(pr.url)) continue;
       seen.add(pr.url);
-      const verdict = prVerdict(pr);
-      // An open PR always has a stage; this narrows away the merged/closed arm.
-      if (verdict.stage == null) continue;
-      const ageMs = ageSince(pr.updatedAt, now);
-      rows.push({
-        pr,
-        project,
-        workspace,
-        stage: verdict.stage,
-        size:
-          pr.additions != null || pr.deletions != null
-            ? { additions: pr.additions ?? 0, deletions: pr.deletions ?? 0 }
-            : null,
-        ci: ciSignal(pr),
-        review: reviewSignal(pr),
-        threads: pr.unresolvedThreads ?? 0,
-        merge: mergeSignal(pr),
-        ageMs,
-        stale: ageMs != null && ageMs >= DAY_MS,
-      });
+      add(pr, project, workspace, null);
     }
+  }
+  for (const { project, pr } of prsWithoutWorkspace(projects, myPrs)) {
+    add(pr, project, null, pr);
   }
   const group = (row: PrTableRow) =>
     (row.pr.isDraft ? TABLE_STAGE_ORDER.length : 0) +

@@ -148,7 +148,7 @@ export function PrTableRow(props: PrTableRowProps) {
   return (
     <PrPopover
       pr={pr}
-      workspacePath={workspace.path}
+      workspacePath={workspace?.path}
       hostId={project.hostId}
       onOpen={() => openExternal(pr.url)}
       side="bottom"
@@ -166,11 +166,12 @@ export function PrTableRow(props: PrTableRowProps) {
             type="button"
             className={styles.prTitle}
             title={pr.title}
-            aria-label={`#${pr.number} ${pr.title}, ${PR_STAGE[row.stage].label}${pr.isDraft ? ", draft" : ""}. Open workspace`}
+            aria-label={`#${pr.number} ${pr.title}, ${PR_STAGE[row.stage].label}${pr.isDraft ? ", draft" : ""}. ${workspace ? "Open workspace" : "No workspace. Open on GitHub"}`}
           >
             <span className={styles.num}>#{pr.number}</span> {pr.title}
           </button>
           {pr.isDraft && <span className={styles.draftTag}>draft</span>}
+          {!workspace && <span className={styles.noWorkspace}>no workspace</span>}
           <span className={styles.proj} style={projectColorStyle(project.color)}>
             {project.name}
           </span>

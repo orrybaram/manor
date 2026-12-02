@@ -35,6 +35,8 @@ export interface CommandPaletteProps {
     projectId?: string;
     name?: string;
     branch?: string;
+    /** A branch to check out as it is, instead of making `branch`. */
+    existingBranch?: string;
     agentPrompt?: string;
     linkedIssue?: import("../../store/project-store").LinkedIssue;
   }) => void;

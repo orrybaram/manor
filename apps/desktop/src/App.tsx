@@ -254,6 +254,7 @@ function App() {
   const [initialFolderId, setInitialFolderId] = useState<string | null>(null);
   const [initialName, setInitialName] = useState("");
   const [initialBranch, setInitialBranch] = useState("");
+  const [initialExistingBranch, setInitialExistingBranch] = useState("");
   const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
   const [_pendingLinkedIssue, setPendingLinkedIssue] = useState<import("./store/project-store").LinkedIssue | null>(null);
   const pendingLinkedIssueRef = useRef<import("./store/project-store").LinkedIssue | null>(null);
@@ -264,6 +265,7 @@ function App() {
     setInitialFolderId(null);
     setInitialName("");
     setInitialBranch("");
+    setInitialExistingBranch("");
     setAgentPrompt(null);
     setPendingLinkedIssue(null);
     pendingLinkedIssueRef.current = null;
@@ -550,12 +552,14 @@ function App() {
       projectId?: string;
       name?: string;
       branch?: string;
+      existingBranch?: string;
       agentPrompt?: string;
       linkedIssue?: import("./store/project-store").LinkedIssue;
     }) => {
       if (opts?.projectId) setPreselectedProjectId(opts.projectId);
       if (opts?.name) setInitialName(opts.name);
       if (opts?.branch) setInitialBranch(opts.branch);
+      if (opts?.existingBranch) setInitialExistingBranch(opts.existingBranch);
       if (opts?.agentPrompt) setAgentPrompt(opts.agentPrompt);
       if (opts?.linkedIssue) {
         setPendingLinkedIssue(opts.linkedIssue);
@@ -1231,6 +1235,7 @@ function App() {
               initialFolderId={initialFolderId}
               initialName={initialName}
               initialBranch={initialBranch}
+              initialExistingBranch={initialExistingBranch}
               initialAgentPrompt={agentPrompt ?? undefined}
               onSubmit={async (projectId, name, branch, baseBranch, useExistingBranch, folderId, prompt) => {
                 // From the Tasks view, stay there: the workspace is made behind it.

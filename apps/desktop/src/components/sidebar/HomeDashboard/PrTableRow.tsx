@@ -139,7 +139,8 @@ type PrTableRowProps = {
 /**
  * One open PR. Clicking anywhere on the row (or activating its title)
  * opens the workspace; hovering it shows the same PR popover as the
- * sidebar badge.
+ * sidebar badge. Without a workspace, the click starts one on the PR's
+ * branch, or opens GitHub for a fork.
  */
 export function PrTableRow(props: PrTableRowProps) {
   const { row, onOpen } = props;
@@ -148,7 +149,8 @@ export function PrTableRow(props: PrTableRowProps) {
   return (
     <PrPopover
       pr={pr}
-      workspacePath={workspace.path}
+      workspacePath={workspace?.path}
+      projectId={project.id}
       hostId={project.hostId}
       onOpen={() => openExternal(pr.url)}
       side="bottom"
@@ -166,11 +168,12 @@ export function PrTableRow(props: PrTableRowProps) {
             type="button"
             className={styles.prTitle}
             title={pr.title}
-            aria-label={`#${pr.number} ${pr.title}, ${PR_STAGE[row.stage].label}${pr.isDraft ? ", draft" : ""}. Open workspace`}
+            aria-label={`#${pr.number} ${pr.title}, ${PR_STAGE[row.stage].label}${pr.isDraft ? ", draft" : ""}. ${workspace ? "Open workspace" : row.mine?.isFork ? "No workspace. Open on GitHub" : "No workspace. Create one"}`}
           >
             <span className={styles.num}>#{pr.number}</span> {pr.title}
           </button>
           {pr.isDraft && <span className={styles.draftTag}>draft</span>}
+          {!workspace && <span className={styles.noWorkspace}>no workspace</span>}
           <span className={styles.proj} style={projectColorStyle(project.color)}>
             {project.name}
           </span>

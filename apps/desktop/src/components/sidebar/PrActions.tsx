@@ -64,17 +64,26 @@ const BRIEF_SUBJECT: Record<Brief, string> = {
  */
 export function PrActions(props: {
   pr: PrInfo;
-  workspacePath: string;
+  /** Absent for a PR no workspace has: it can be merged, with nothing to brief or delete. */
+  workspacePath?: string;
   hostId?: string;
+  /** Finds the project when there is no workspace to find it by. */
+  projectId?: string;
   /** Called before an action takes the user elsewhere, e.g. to close a popover. */
   onLeave?: () => void;
   /** Called when a merge from here lands, so the card can say Merged at once. */
   onMerged?: () => void;
 }) {
-  const { pr, workspacePath, hostId, onLeave, onMerged } = props;
+  const { pr, workspacePath, hostId, projectId, onLeave, onMerged } = props;
   const phone = useLayoutMode() === "phone";
-  const project = useProjectStore((s) => ownerOf(s.projects, layoutKeyFor(workspacePath, hostId)));
-  const ws = project?.workspaces.find((w) => w.path === workspacePath);
+  const project = useProjectStore((s) =>
+    workspacePath
+      ? ownerOf(s.projects, layoutKeyFor(workspacePath, hostId))
+      : s.projects.find((p) => p.id === projectId),
+  );
+  const ws = workspacePath
+    ? project?.workspaces.find((w) => w.path === workspacePath)
+    : undefined;
   const deleteAfter = usePreferencesStore((s) => s.preferences.deleteWorkspaceAfterMerge);
   const setPreference = usePreferencesStore((s) => s.set);
 
@@ -119,7 +128,7 @@ export function PrActions(props: {
 
   const brief = useCallback(
     async (task: Brief) => {
-      if (!repo) return;
+      if (!repo || !workspacePath) return;
       setBriefing(task);
       const what = BRIEF_SUBJECT[task];
       try {
@@ -199,7 +208,7 @@ export function PrActions(props: {
   }, [repo, project, offer, phase, pr.number, pr.url, chosen, deleteAfter, canDelete, ws, onLeave, onMerged]);
 
   if (!repo || !isOpen) return null;
-  const showAgents = conflicts || failing > 0 || threads > 0;
+  const showAgents = !!workspacePath && (conflicts || failing > 0 || threads > 0);
   if (!showAgents && !offer && !pr.queuedToMerge) return null;
 
   const label =

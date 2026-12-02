@@ -112,6 +112,7 @@ import {
   githubGetAllIssues,
   githubGetIssueDetail,
   githubGetMyIssues,
+  githubGetMyOpenPrs,
   githubGetPrsForBranches,
   githubGetViewerName,
   githubListRepos,
@@ -655,6 +656,7 @@ const METHODS = flatten({
   // The feedback upload is the desktop's flow and stays off the table.
   github: {
     getPrsForBranches: method(githubGetPrsForBranches),
+    getMyOpenPrs: method(githubGetMyOpenPrs),
     listRepos: method(githubListRepos),
     getViewerName: method(githubGetViewerName),
     checkStatus: method(githubCheckStatus),

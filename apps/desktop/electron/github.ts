@@ -17,6 +17,7 @@ import type {
   PrCheckStatus,
   PrAgentTask,
   PrComment,
+  MyOpenPr,
   PrInfo,
   PrMergeMethod,
   PrMergeOptions,
@@ -29,6 +30,7 @@ import {
   graphqlTarget,
   normalizeRawPr,
   prReviewers,
+  myOpenPrsQueryArgs,
   prsQueryArgs,
   type RawPr,
   type RawStatusCheck,
@@ -279,6 +281,9 @@ export class GitHubManager {
    */
   private lastSeenPrs = new Map<string, { pr: PrInfo | null; at: number }>();
 
+  /** `getMyOpenPrs` lookups still running, by the checkout's remotes. */
+  private myPrLookupsInFlight = new Map<string, Promise<MyOpenPr[]>>();
+
   /** `getPrsForBranches` lookups still running, by repo and branches. */
   private prLookupsInFlight = new Map<string, Promise<Map<string, PrInfo | null>>>();
 
@@ -429,6 +434,45 @@ export class GitHubManager {
       return { prs: result, reached: false, error: err };
     }
     return { prs: result, reached: true };
+  }
+
+  /**
+   * The open PRs the signed-in user opened in `repo`. Throws when `gh` fails,
+   * so the caller can keep what it last knew. Checkouts of one repo asking at
+   * the same time share one lookup.
+   */
+  async getMyOpenPrs(repo: GhRepo): Promise<MyOpenPr[]> {
+    const key = await remotesKey(repo);
+    let pending = this.myPrLookupsInFlight.get(key);
+    if (!pending) {
+      pending = this.lookUpMyOpenPrs(repo).finally(() => {
+        this.myPrLookupsInFlight.delete(key);
+      });
+      this.myPrLookupsInFlight.set(key, pending);
+    }
+    return pending;
+  }
+
+  private async lookUpMyOpenPrs(repo: GhRepo): Promise<MyOpenPr[]> {
+    const { cwd, repoArgs } = await this.ghTarget(repo);
+    const target = graphqlTarget(repoArgs);
+    const { stdout } = await execFileAsync(
+      "gh",
+      ["api", "graphql", ...target.args, ...myOpenPrsQueryArgs()],
+      { cwd, encoding: "utf-8", timeout: 15000, env: target.env, maxBuffer: 16 * 1024 * 1024 },
+    );
+    const nodes: unknown = JSON.parse(stdout)?.data?.search?.nodes;
+    if (!Array.isArray(nodes)) throw new Error("GitHub's answer had no pull request list");
+    // The search index can trail a merge; the PR's own state does not.
+    const open = nodes
+      .filter((node) => node?.state === "OPEN")
+      .map((node) => normalizeRawPr(node as Record<string, unknown>));
+    const conversations = await this.conversationsFor(open);
+    return open.map((pr) => ({
+      ...this.toPrInfo(pr, conversations.get(pr.url) ?? {}),
+      branch: pr.headRefName ?? "",
+      isFork: pr.isCrossRepository === true,
+    }));
   }
 
   private toPrInfo(pr: RawPr, conversation: PrConversationState): PrInfo {
@@ -1020,6 +1064,29 @@ const RECENT_COMMENT_LIMIT = 12;
 /** What `getPrsForBranches` caches by: one checkout on one host. */
 function repoCacheKey({ path, hostId }: GhRepo): string {
   return `${normalizeHostId(hostId)}\0${path}`;
+}
+
+/**
+ * The checkout's remotes, which decide the repo `gh` works on: two checkouts
+ * with the same ones ask about the same repo. Falls back to the checkout.
+ */
+async function remotesKey(repo: GhRepo): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["config", "--get-regexp", "^remote\\..*\\.(url|gh-resolved)$"],
+      { cwd: repo.path, encoding: "utf-8", timeout: 5000 },
+    );
+    // One repo over SSH or HTTPS is one key.
+    const remotes = stdout
+      .replace(/ (?:\w+:\/\/)?(?:[^@\s/]+@)?([^:/\s]+)[:/]/g, " $1/")
+      .replace(/(?:\.git)?\/?$/gm, "")
+      .trim();
+    if (remotes) return `${normalizeHostId(repo.hostId)}\0${remotes}`;
+  } catch {
+    // Not readable: the checkout stands for itself.
+  }
+  return repoCacheKey(repo);
 }
 
 /** `GitHubManager.lastSeenPrs`' key: one branch of one checkout. */

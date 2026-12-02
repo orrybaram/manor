@@ -7,7 +7,7 @@ import {
 } from "../home-dashboard-studio";
 import type { AgentInfo, PaneAgentStatus } from "../../electron.d";
 import type { ProjectInfo, WorkspaceInfo } from "../../store/project-store";
-import type { PrComment, PrInfo } from "../pr-info";
+import type { MyOpenPr, PrComment, PrInfo } from "../pr-info";
 
 const HOUR = 60 * 60 * 1000;
 const NOW = Date.parse("2024-01-02T12:00:00.000Z");
@@ -91,6 +91,54 @@ const checks = (passing: number, failing: number, pending: number) => ({
   failing,
   pending,
   total: passing + failing + pending,
+});
+
+describe("prTable with the user's own PRs", () => {
+  const mine = (n: number, over: Partial<MyOpenPr> = {}): MyOpenPr => ({
+    ...basePr({ number: n, url: prUrl(n) }),
+    branch: `b${n}`,
+    isFork: false,
+    ...over,
+  });
+  const a = baseProject({
+    workspaces: [baseWorkspace({ pr: basePr({ number: 1, url: prUrl(1) }) })],
+  });
+  const b = baseProject({ id: "p2" });
+
+  it("adds the ones no workspace has, each once", () => {
+    const rows = prTable([a, b], NOW, { p1: [mine(1), mine(2)], p2: [mine(1), mine(2), mine(3)] });
+    expect(rows.map((r) => [r.pr.url, r.project.id, r.workspace != null])).toEqual([
+      [prUrl(1), "p1", true],
+      [prUrl(2), "p1", false],
+      [prUrl(3), "p2", false],
+    ]);
+    expect(openPrStats(rows).total).toBe(3);
+  });
+
+  it("lets a workspace in a later project win the row", () => {
+    const rows = prTable([b, a], NOW, { p2: [mine(1)] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].workspace).not.toBeNull();
+  });
+
+  it("gives a branch's next PR to the workspace that still shows the merged one", () => {
+    const workspace = baseWorkspace({
+      branch: "feature",
+      pr: basePr({ url: prUrl(1), state: "merged" }),
+    });
+    const project = baseProject({ workspaces: [workspace] });
+    const [row] = prTable([project], NOW, { p1: [mine(2, { branch: "feature" })] });
+    expect([row.workspace, row.mine]).toEqual([workspace, null]);
+    const [fork] = prTable([project], NOW, { p1: [mine(2, { branch: "feature", isFork: true })] });
+    expect(fork.workspace).toBeNull();
+  });
+
+  it("drops a lingering PR its workspace knows has merged", () => {
+    const merged = baseProject({
+      workspaces: [baseWorkspace({ pr: basePr({ url: prUrl(1), state: "merged" }) })],
+    });
+    expect(prTable([merged], NOW, { p1: [mine(1)] })).toEqual([]);
+  });
 });
 
 describe("prTable / openPrStats", () => {

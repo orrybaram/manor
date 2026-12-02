@@ -163,6 +163,29 @@
   color: var(--accent);
 }
 
+/* One of the user's own PRs whose branch no workspace has. */
+.noWorkspace {
+  flex: none;
+  padding: 0 5px;
+  border: 1px dashed var(--control-border);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* A narrow pane: the dashed box alone, so the title keeps its room. */
+@container home (max-width: 720px) {
+  .noWorkspace {
+    align-self: center;
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    overflow: hidden;
+    text-indent: 100%;
+    white-space: nowrap;
+  }
+}
+
 .proj {
   display: inline-flex;
   /* Gives way faster than the title, down to a stub. */

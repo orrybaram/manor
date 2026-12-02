@@ -41,6 +41,7 @@ import type {
 } from "../../linear";
 import type {
   PrAgentTask,
+  MyOpenPr,
   PrInfo,
   PrMergeMethod,
   PrMergeOptions,
@@ -81,6 +82,15 @@ export function githubGetPrsForBranches(
   assertGhRepo(r, "repo");
   assertStringArray(b, "branches");
   return ctx.deps.githubManager.getPrsForBranches(r, b);
+}
+
+/** The open PRs the signed-in user opened in `repo`. */
+export function githubGetMyOpenPrs(
+  ctx: HandlerCtx<GithubDeps>,
+  repo: GhRepo,
+): Promise<MyOpenPr[]> {
+  assertRepo(repo);
+  return ctx.deps.githubManager.getMyOpenPrs(repo);
 }
 
 /** The user's clonable repos, newest push first. */
@@ -452,6 +462,7 @@ export async function linearAssociateProject(
 // the feedback flow.
 export const github = {
   getPrsForBranches: method(githubGetPrsForBranches, { route: byGhRepo(0) }),
+  getMyOpenPrs: method(githubGetMyOpenPrs, { route: byGhRepo(0) }),
   // The clone dialog's repo list: what `gh` can see, no writes.
   listRepos: method(githubListRepos, { route: LOCAL_ROUTE }),
   checkStatus: method(githubCheckStatus, { route: byHost(0) }),

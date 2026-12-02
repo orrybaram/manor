@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useProjectStore } from "../store/project-store";
 import { useAppStore } from "../store/app-store";
 import { useAgentStore } from "../store/agent-store";
+import { useMyPrsStore } from "../store/my-prs-store";
 import { useActiveSnoozes } from "../store/snooze-store";
 import { useProgramStatusStore } from "../store/program-status-store";
 import { itemKey, needsYouItems, type NeedsYouInput } from "../lib/home-dashboard";
@@ -42,6 +43,7 @@ export function useNeedsYouCount(): number {
   );
   const programStatus = useProgramStatusStore((s) => s.byPane);
   const workspaceLayouts = useAppStore((s) => s.workspaceLayouts);
+  const myPrs = useMyPrsStore((s) => s.byProject);
   const snoozed = useActiveSnoozes();
 
   return useMemo(
@@ -54,9 +56,10 @@ export function useNeedsYouCount(): number {
           unseenRespondedAgentIds,
           programStatus,
           workspaceLayouts,
+          myPrs,
         },
         snoozed,
       ),
-    [projects, agents, paneAgentStatus, unseenRespondedAgentIds, programStatus, workspaceLayouts, snoozed],
+    [projects, agents, paneAgentStatus, unseenRespondedAgentIds, programStatus, workspaceLayouts, myPrs, snoozed],
   );
 }

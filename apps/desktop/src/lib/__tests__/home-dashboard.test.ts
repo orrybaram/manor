@@ -9,7 +9,7 @@ import {
 import type { AgentInfo, PaneAgentStatus } from "../../electron.d";
 import type { ProjectInfo, WorkspaceInfo } from "../../store/project-store";
 import type { TopLevelEntry } from "../../utils/sidebar-items";
-import type { PrInfo } from "../pr-info";
+import type { MyOpenPr, PrInfo } from "../pr-info";
 
 const basePr = (overrides: Partial<PrInfo> = {}): PrInfo => ({
   number: 1,
@@ -90,6 +90,48 @@ const status = (status: PaneAgentStatus["status"]): PaneAgentStatus => ({
 });
 
 describe("needsYouItems", () => {
+  it("takes a blocked copy of a PR over a still-waiting one in an earlier workspace", () => {
+    const at = (id: string, over: Partial<PrInfo>) =>
+      baseProject({
+        id,
+        path: `/repo/${id}`,
+        workspaces: [
+          { path: `/ws/${id}`, branch: id, isMain: false, name: null, pr: basePr({ url: "u", ...over }) },
+        ],
+      });
+    const items = needsYouItems({
+      projects: [at("a", { isDraft: true }), at("b", { hasConflicts: true })],
+      agents: [],
+      paneAgentStatus: {},
+      unseenRespondedAgentIds: new Set(),
+    });
+    expect(items.map((i) => i.project.id)).toEqual(["b"]);
+  });
+
+  it("adds the user's own blocked and ready PRs that no workspace has", () => {
+    const own = (n: number, over: Partial<MyOpenPr>): MyOpenPr => ({
+      ...basePr({ number: n, url: `https://github.com/o/r/pull/${n}` }),
+      branch: `b${n}`,
+      isFork: false,
+      ...over,
+    });
+    const items = needsYouItems({
+      projects: [baseProject()],
+      agents: [],
+      paneAgentStatus: {},
+      unseenRespondedAgentIds: new Set(),
+      myPrs: {
+        [baseProject().id]: [
+          own(21, { hasConflicts: true }),
+          own(22, { isDraft: true }),
+        ],
+      },
+    });
+    expect(items.map((i) => i.kind === "pr" && [i.pr.number, i.tier, i.workspace, i.mine?.branch])).toEqual([
+      [21, "blocked", undefined, "b21"],
+    ]);
+  });
+
   it("orders the five tiers: input, error, blocked, ready, finished", () => {
     const ws1 = baseWorkspace({
       path: "/repo/p1/blocked",

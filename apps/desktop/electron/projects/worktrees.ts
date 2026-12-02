@@ -118,7 +118,13 @@ export async function createWorktree(
   if (!project) return null;
   const git = gitOf(ctx, project);
 
-  const branchName = sanitizeBranchName(branch || name);
+  // A branch that exists keeps its exact name: a cleaned-up one ("a--b" to
+  // "a-b") would not be found. A leading "-" would read to git as an option,
+  // and no branch has whitespace, so those are cleaned up as before.
+  const branchName =
+    useExistingBranch && branch && !/^-|\s/.test(branch)
+      ? branch
+      : sanitizeBranchName(branch || name);
   const worktreePath = await ctx.paths.worktreePathFor(project, name);
 
   // Prune stale worktree entries (e.g. leftover from a previous failed creation)

@@ -326,6 +326,52 @@ describe("GitHubManager", () => {
     });
   });
 
+  describe("getMyOpenPrs", () => {
+    const answer = (...nodes: Array<Record<string, unknown>>) =>
+      JSON.stringify({ data: { search: { nodes } } });
+
+    it("searches the checkout's repo for the signed-in user's open PRs", async () => {
+      setupExecFileCalls([
+        success("remote.origin.url git@github.com:o/r.git\n"),
+        success(
+          answer(
+            pr(1, { headRefName: "feat/a", isCrossRepository: false }),
+            pr(2, { headRefName: "b", isCrossRepository: true }),
+            pr(3, { headRefName: "c", state: "MERGED" }),
+          ),
+        ),
+        success(conversation({}, {})),
+      ]);
+
+      const prs = await manager.getMyOpenPrs(REPO);
+
+      expect(prs.map((p) => [p.number, p.branch, p.isFork])).toEqual([
+        [1, "feat/a", false],
+        [2, "b", true],
+      ]);
+      expect(mockState.calls[1]).toContain("q=is:pr is:open author:@me repo:{owner}/{repo}");
+      expect(mockState.cwds[1]).toBe("/repo");
+    });
+
+    it("throws when gh fails, so the caller keeps its list", async () => {
+      setupExecFileCalls([failure("no remotes"), failure("rate limited")]);
+      await expect(manager.getMyOpenPrs(REPO)).rejects.toThrow("rate limited");
+    });
+
+    it("asks once for two checkouts of one repo", async () => {
+      setupExecFileCalls([
+        success("remote.origin.url git@github.com:o/r.git\n"),
+        success("remote.origin.url https://github.com/o/r\n"),
+        success(answer()),
+      ]);
+      await Promise.all([
+        manager.getMyOpenPrs(REPO),
+        manager.getMyOpenPrs({ path: "/other", hostId: "local" }),
+      ]);
+      expect(mockState.calls).toHaveLength(3);
+    });
+  });
+
   describe("getPrsForBranches", () => {
     it("asks for every branch in one gh call, and every conversation in one more", async () => {
       setupExecFileCalls([

@@ -15,6 +15,7 @@ import type {
 import type { ProjectInfo, WorkspaceInfo } from "../../../store/project-store";
 import { navigateToAgent } from "../../../utils/agent-navigation";
 import { navigateToPane } from "../../../utils/pane-navigation";
+import type { NewWorkspaceHandler } from "../../../lib/start-issue-work";
 import { startAgentInBackground } from "../../../lib/agent-prompt-launch";
 import { fetchPrs } from "../../../hooks/usePrWatcher";
 import { toast } from "../../../toast";
@@ -26,6 +27,7 @@ import { Tooltip } from "../../ui/Tooltip/Tooltip";
 import { PrPopover } from "../PrPopover";
 import { savedPromptOverrides } from "../../../lib/prompts/saved-overrides";
 import { fixPrPrompt, isFixable, type FixableContext } from "./fix-pr-prompt";
+import { startPrWork } from "./start-pr-work";
 import { formatAge } from "./format";
 import { needsYouKindLabel, needsYouTitle, cardColor } from "./needs-you-labels";
 import styles from "./NeedsYouList.module.css";
@@ -56,6 +58,7 @@ type NeedsYouRowProps = {
   /** Selects the workspace; false when it has since gone away. */
   onOpenWorkspace: (project: ProjectInfo, workspace: WorkspaceInfo) => boolean;
   onSnooze: (key: string) => void;
+  onNewWorkspace?: NewWorkspaceHandler;
 };
 
 /**
@@ -64,12 +67,13 @@ type NeedsYouRowProps = {
  * dismisses the row for an hour (a snooze).
  */
 export function NeedsYouRow(props: NeedsYouRowProps) {
-  const { card, onOpenWorkspace, onSnooze } = props;
+  const { card, onOpenWorkspace, onSnooze, onNewWorkspace } = props;
 
   const title = needsYouTitle(card);
   const kindLabel = needsYouKindLabel(card);
   const KindIcon = KIND_ICON[card.context.kind];
   const workspace = card.workspace;
+  const mine = card.kind === "pr" ? card.mine : undefined;
   const dismiss = () => onSnooze(card.key);
 
   return (
@@ -91,6 +95,15 @@ export function NeedsYouRow(props: NeedsYouRowProps) {
             className={`${styles.title} ${styles.titleButton}`}
             title={`Open workspace: ${title}`}
             onClick={() => onOpenWorkspace(card.project, workspace)}
+          >
+            {title}
+          </button>
+        ) : mine ? (
+          <button
+            type="button"
+            className={`${styles.title} ${styles.titleButton}`}
+            title={`${mine.isFork ? "Open on GitHub" : "Create a workspace"}: ${title}`}
+            onClick={() => startPrWork({ project: card.project, pr: mine, onNewWorkspace })}
           >
             {title}
           </button>
@@ -123,7 +136,7 @@ export function NeedsYouRow(props: NeedsYouRowProps) {
       <RowContext card={card} />
       <span className={styles.age}>{card.ageMs != null ? formatAge(card.ageMs) : ""}</span>
       <div className={styles.actions}>
-        {primaryAction(card, dismiss)}
+        {primaryAction(card, dismiss, onNewWorkspace)}
         <Tooltip label="Dismiss for 1 hour" side="top">
           <Button
             variant="ghost"
@@ -145,7 +158,11 @@ export function NeedsYouRow(props: NeedsYouRowProps) {
  * back if it still needs the user once the snooze lapses) — except Merge,
  * which only opens the PR popover; a merged PR leaves Needs you by itself.
  */
-function primaryAction(card: NeedsYouCardData, dismiss: () => void): ReactNode {
+function primaryAction(
+  card: NeedsYouCardData,
+  dismiss: () => void,
+  onNewWorkspace?: NewWorkspaceHandler,
+): ReactNode {
   if (card.kind === "agent") {
     // `navigateToAgent` marks a finished agent seen, which clears the row.
     return (
@@ -185,6 +202,7 @@ function primaryAction(card: NeedsYouCardData, dismiss: () => void): ReactNode {
       context={card.context}
       toastId={`fix-pr-${card.key}`}
       onStarted={dismiss}
+      onNewWorkspace={onNewWorkspace}
     />
   );
 }
@@ -197,7 +215,8 @@ function MergeButton(props: { card: PrCard }) {
   return (
     <PrPopover
       pr={pr}
-      workspacePath={workspace.path}
+      workspacePath={workspace?.path}
+      projectId={project.id}
       hostId={project.hostId}
       onOpen={() => setOpen(true)}
       open={open}
@@ -226,19 +245,26 @@ type FixWithAgentButtonProps = {
   context: FixableContext;
   toastId: string;
   onStarted: () => void;
+  onNewWorkspace?: NewWorkspaceHandler;
 };
 
 /**
- * Starts an agent on what's blocking the PR. Waits on GitHub for checks and
+ * Starts an agent on what's blocking the PR; with no workspace, opens the New
+ * Workspace dialog with the branch and the brief filled in. Waits on GitHub for checks and
  * threads: their brief carries the failed logs and the threads' text, so it
  * can take a while, and a brief that can't be fetched starts nothing.
  */
 function FixWithAgentButton(props: FixWithAgentButtonProps) {
-  const { card, context, toastId, onStarted } = props;
-  const { pr, project, workspace } = card;
+  const { card, context, toastId, onStarted, onNewWorkspace } = props;
+  const { pr, project, workspace, mine } = card;
   const [preparing, setPreparing] = useState(false);
 
   const start = async () => {
+    // A fork's fix happens on GitHub: there is no branch here to work on.
+    if (mine?.isFork) {
+      startPrWork({ project, pr: mine });
+      return;
+    }
     setPreparing(true);
     try {
       const prompt = await fixPrPrompt(
@@ -247,6 +273,12 @@ function FixWithAgentButton(props: FixWithAgentButtonProps) {
         (task) => window.electronAPI.github.getPrAgentPrompt(ghRepoOf(project), pr.number, task),
         savedPromptOverrides(),
       );
+      if (!workspace) {
+        // The user may still cancel the dialog, so the row stays.
+        if (mine) startPrWork({ project, pr: mine, onNewWorkspace, agentPrompt: prompt });
+        setPreparing(false);
+        return;
+      }
       // Stay on the Dashboard: the agent works in the background, and
       // the toast says so.
       startAgentInBackground(workspace.path, prompt, project.hostId);
@@ -267,7 +299,7 @@ function FixWithAgentButton(props: FixWithAgentButtonProps) {
       size="sm"
       className={styles.action}
       disabled={preparing} onClick={() => void start()}>
-      {preparing ? "Reading PR…" : "Fix with agent"}
+      {preparing ? "Reading PR…" : mine?.isFork ? "Open on GitHub" : "Fix with agent"}
     </Button>
   );
 }

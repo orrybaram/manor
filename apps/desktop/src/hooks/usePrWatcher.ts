@@ -11,6 +11,7 @@ import { branchesEqual } from "../utils/branch-name";
 import { deliverPrNotifications } from "../utils/pr-notifications";
 import { usePreferencesStore } from "../store/preferences-store";
 import { sharedRefresh } from "../lib/shared-refresh";
+import { useMyPrsStore } from "../store/my-prs-store";
 import { useMountEffect } from "./useMountEffect";
 
 /**
@@ -68,6 +69,31 @@ export function refreshPrsOnFocus(): boolean {
 }
 
 async function fetchAllPrs() {
+  await fetchWorkspacePrs();
+  await fetchMyOpenPrs();
+}
+
+/**
+ * The user's own open PRs in every project, for the dashboard. They notify
+ * nobody. A project whose lookup fails (offline, `gh` missing, a host server
+ * too old to have it) keeps the list it had. All at once, so projects of one
+ * repo share a lookup.
+ */
+async function fetchMyOpenPrs() {
+  const { projects } = useProjectStore.getState();
+  await Promise.all(
+    projects.map(async (project) => {
+      try {
+        const prs = await window.electronAPI.github.getMyOpenPrs(ghRepoOf(project));
+        useMyPrsStore.getState().setPrs(project.id, prs);
+      } catch {
+        // Keep the last known list.
+      }
+    }),
+  );
+}
+
+async function fetchWorkspacePrs() {
   const { projects, updateWorkspacePr } = useProjectStore.getState();
   for (const project of projects) {
     // The main checkout back on the default branch keeps no stale badge from

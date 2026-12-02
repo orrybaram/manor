@@ -14,7 +14,8 @@ import {
   prVerdict,
   type PrBlocker,
 } from "./pr-readiness";
-import type { PrInfo } from "./pr-info";
+import type { MyOpenPr, PrInfo } from "./pr-info";
+import { prsWithoutWorkspace, type MyOpenPrsByProject } from "./my-open-prs";
 import { projectForWorkspaceKey } from "./hosts";
 import { parseWorkspaceKey, workspaceKey } from "./workspace-key";
 import { hasPaneId } from "./layout/pane-tree";
@@ -63,7 +64,9 @@ export type NeedsYouItem =
       tier: "blocked" | "ready";
       pr: PrInfo;
       project: ProjectInfo;
-      workspace: WorkspaceInfo;
+      /** Absent for one of the user's own PRs that no workspace has; `mine` is set then. */
+      workspace?: WorkspaceInfo;
+      mine?: MyOpenPr;
       /** "conflicts" / "checks failing" / "changes requested" / "N unresolved threads" / "ready to merge". */
       reason: string;
       /** What blocks a `blocked` PR; null when it's `ready`. */
@@ -79,6 +82,8 @@ export interface NeedsYouInput {
   programStatus?: Readonly<Record<string, readonly ProgramStatusRecord[]>>;
   /** Every workspace's layout, to find the workspace a pane is in. */
   workspaceLayouts?: Readonly<Record<string, WorkspaceLayout>>;
+  /** The user's own open PRs by project id, for those no workspace has. */
+  myPrs?: MyOpenPrsByProject;
 }
 
 /**
@@ -205,7 +210,8 @@ function programItems(input: NeedsYouInput): NeedsYouItem[] {
  * `error` / program error, PR `blocked`, PR `ready`, agent `responded`
  * (unseen) / program done. Within the agent tiers, agents first, oldest
  * `AgentInfo.updatedAt` first, then plain panes. Within a PR tier, `projects`
- * order, then workspace order. PRs are deduped by `pr.url`. Home agents (no
+ * order, then workspace order, then the user's own PRs that no workspace has.
+ * PRs are deduped by `pr.url`. Home agents (no
  * `projectId`) are skipped.
  */
 export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
@@ -234,29 +240,37 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
 
   const prItems: NeedsYouItem[] = [];
   const seenPrUrls = new Set<string>();
+  const addPr = (
+    pr: PrInfo,
+    project: ProjectInfo,
+    from: { workspace: WorkspaceInfo } | { mine: MyOpenPr },
+  ) => {
+    if (seenPrUrls.has(pr.url)) return;
+    const verdict = prVerdict(pr);
+    if (verdict.readiness !== "blocked" && verdict.readiness !== "ready") return;
+    seenPrUrls.add(pr.url);
+    prItems.push({
+      kind: "pr",
+      tier: verdict.readiness,
+      pr,
+      project,
+      ...from,
+      reason:
+        verdict.readiness === "blocked"
+          ? blockerLabel(verdict.blocker)
+          : "ready to merge",
+      blocker: verdict.blocker,
+    });
+  };
   for (const project of input.projects) {
     for (const workspace of project.workspaces) {
       const pr = workspace.pr;
       if (!pr || pr.state !== "open") continue;
-      if (seenPrUrls.has(pr.url)) continue;
-      const verdict = prVerdict(pr);
-      if (verdict.readiness !== "blocked" && verdict.readiness !== "ready") {
-        continue;
-      }
-      seenPrUrls.add(pr.url);
-      prItems.push({
-        kind: "pr",
-        tier: verdict.readiness,
-        pr,
-        project,
-        workspace,
-        reason:
-          verdict.readiness === "blocked"
-            ? blockerLabel(verdict.blocker)
-            : "ready to merge",
-        blocker: verdict.blocker,
-      });
+      addPr(pr, project, { workspace });
     }
+  }
+  for (const { project, pr, workspace } of prsWithoutWorkspace(input.projects, input.myPrs ?? {})) {
+    addPr(pr, project, workspace ? { workspace } : { mine: pr });
   }
 
   return [...agentItems, ...programItems(input), ...prItems].sort((a, b) => {

@@ -121,6 +121,18 @@ describe("prTable with the user's own PRs", () => {
     expect(rows[0].workspace).not.toBeNull();
   });
 
+  it("gives a branch's next PR to the workspace that still shows the merged one", () => {
+    const workspace = baseWorkspace({
+      branch: "feature",
+      pr: basePr({ url: prUrl(1), state: "merged" }),
+    });
+    const project = baseProject({ workspaces: [workspace] });
+    const [row] = prTable([project], NOW, { p1: [mine(2, { branch: "feature" })] });
+    expect([row.workspace, row.mine]).toEqual([workspace, null]);
+    const [fork] = prTable([project], NOW, { p1: [mine(2, { branch: "feature", isFork: true })] });
+    expect(fork.workspace).toBeNull();
+  });
+
   it("drops a lingering PR its workspace knows has merged", () => {
     const merged = baseProject({
       workspaces: [baseWorkspace({ pr: basePr({ url: prUrl(1), state: "merged" }) })],

@@ -1077,7 +1077,12 @@ async function remotesKey(repo: GhRepo): Promise<string> {
       ["config", "--get-regexp", "^remote\\..*\\.(url|gh-resolved)$"],
       { cwd: repo.path, encoding: "utf-8", timeout: 5000 },
     );
-    if (stdout.trim()) return `${normalizeHostId(repo.hostId)}\0${stdout}`;
+    // One repo over SSH or HTTPS is one key.
+    const remotes = stdout
+      .replace(/ (?:\w+:\/\/)?(?:[^@\s/]+@)?([^:/\s]+)[:/]/g, " $1/")
+      .replace(/(?:\.git)?\/?$/gm, "")
+      .trim();
+    if (remotes) return `${normalizeHostId(repo.hostId)}\0${remotes}`;
   } catch {
     // Not readable: the checkout stands for itself.
   }

@@ -190,8 +190,8 @@ export function prTable(
       add(pr, project, workspace, null);
     }
   }
-  for (const { project, pr } of prsWithoutWorkspace(projects, myPrs)) {
-    add(pr, project, null, pr);
+  for (const { project, pr, workspace } of prsWithoutWorkspace(projects, myPrs)) {
+    add(pr, project, workspace ?? null, workspace ? null : pr);
   }
   const group = (row: PrTableRow) =>
     (row.pr.isDraft ? TABLE_STAGE_ORDER.length : 0) +

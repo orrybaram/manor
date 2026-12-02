@@ -269,8 +269,8 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
       addPr(pr, project, { workspace });
     }
   }
-  for (const { project, pr } of prsWithoutWorkspace(input.projects, input.myPrs ?? {})) {
-    addPr(pr, project, { mine: pr });
+  for (const { project, pr, workspace } of prsWithoutWorkspace(input.projects, input.myPrs ?? {})) {
+    addPr(pr, project, workspace ? { workspace } : { mine: pr });
   }
 
   return [...agentItems, ...programItems(input), ...prItems].sort((a, b) => {

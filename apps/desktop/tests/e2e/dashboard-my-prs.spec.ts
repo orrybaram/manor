@@ -157,4 +157,11 @@ test("my PRs without a workspace are listed, opened, fixed and merged", async ({
   await expect(table.getByText("no workspace", { exact: true })).toHaveCount(1, { timeout: 30_000 });
   await expect(table.getByRole("button", { name: /#402.*Open workspace/ })).toHaveCount(1);
   await shot(window, "6-after-create");
+
+  // A workspace's PR still opens its workspace.
+  await table.getByRole("button", { name: /#401/ }).click();
+  await expect(table).toBeHidden();
+  await expect(
+    window.locator('[data-testid="workspace-item"][data-workspace-path$="/in-workspace"]'),
+  ).toHaveAttribute("aria-current", "true");
 });

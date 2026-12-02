@@ -146,6 +146,7 @@ describe("which routed calls wake a sleeping host", () => {
       "projects.canQuickMerge",
       "chat.getHistory",
       "github.getPrsForBranches",
+      "github.getMyOpenPrs",
       "github.checkStatus",
       "pty.write",
       "pty.resize",

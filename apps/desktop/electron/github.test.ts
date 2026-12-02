@@ -359,8 +359,11 @@ describe("GitHubManager", () => {
     });
 
     it("asks once for two checkouts of one repo", async () => {
-      const remotes = success("remote.origin.url git@github.com:o/r.git\n");
-      setupExecFileCalls([remotes, remotes, success(answer())]);
+      setupExecFileCalls([
+        success("remote.origin.url git@github.com:o/r.git\n"),
+        success("remote.origin.url https://github.com/o/r\n"),
+        success(answer()),
+      ]);
       await Promise.all([
         manager.getMyOpenPrs(REPO),
         manager.getMyOpenPrs({ path: "/other", hostId: "local" }),

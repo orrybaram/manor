@@ -85,6 +85,8 @@ type NewWorkspaceDialogProps = {
   preselectedProjectId?: string | null;
   initialName?: string;
   initialBranch?: string;
+  /** Opens the dialog set to check this branch out, e.g. a PR's. */
+  initialExistingBranch?: string;
   /** Folder preselected when the dialog opens from a folder's own menu. */
   initialFolderId?: string | null;
   /** Prefills the agent prompt, e.g. when the dialog is opened from a task. */
@@ -107,6 +109,7 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
     preselectedProjectId,
     initialName = "",
     initialBranch = "",
+    initialExistingBranch = "",
     initialFolderId = null,
     initialAgentPrompt = "",
     preferredMemberId = null,
@@ -439,7 +442,7 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
   // Not memoised: it schedules a suggestion from this render's state.
   const handleOpenAutoFocus = (e: Event) => {
     e.preventDefault();
-    setMode("new");
+    setMode(initialExistingBranch ? "existing" : "new");
     setName(initialName);
     setBranchName(initialBranch || sanitizeBranchName(initialName));
     setBranchManuallyEdited(!!initialBranch);
@@ -450,7 +453,7 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
     );
     setBaseBranch(proj?.defaultBranch ?? "main");
     setBaseBranchEdited(false);
-    setExistingBranch("");
+    setExistingBranch(initialExistingBranch);
     setSelectedProjectId(defaultProjectId);
     setFolderId(initialFolderId);
     setFolderTouched(false);

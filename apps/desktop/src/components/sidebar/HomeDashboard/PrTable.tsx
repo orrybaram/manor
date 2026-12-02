@@ -1,6 +1,7 @@
 import type { PrTableRow as PrTableRowData } from "../../../lib/home-dashboard-studio";
-import { openExternal } from "../../../lib/open-external";
+import type { NewWorkspaceHandler } from "../../../lib/start-issue-work";
 import { AnimatedCount } from "../../ui/AnimatedCount/AnimatedCount";
+import { startPrWork } from "./start-pr-work";
 import { PrTableRow } from "./PrTableRow";
 import { useDashboardAnimate } from "./useDashboardAnimate";
 import { useSelectWorkspace } from "./useSelectWorkspace";
@@ -9,6 +10,8 @@ import styles from "./PrTable.module.css";
 type PrTableProps = {
   /** Every open PR, in `prTable` order. */
   rows: readonly PrTableRowData[];
+  /** Opens the New Workspace dialog, for a PR no workspace has. */
+  onNewWorkspace?: NewWorkspaceHandler;
 };
 
 /**
@@ -17,7 +20,7 @@ type PrTableProps = {
  * glance. The table scrolls sideways inside its own box on a narrow pane.
  */
 export function PrTable(props: PrTableProps) {
-  const { rows } = props;
+  const { rows, onNewWorkspace } = props;
   const openWorkspace = useSelectWorkspace();
   const animateBody = useDashboardAnimate();
   const animateRows = useDashboardAnimate<HTMLTableSectionElement>();
@@ -60,7 +63,9 @@ export function PrTable(props: PrTableProps) {
                     row={row}
                     onOpen={() => {
                       if (row.workspace) openWorkspace(row.project, row.workspace);
-                      else openExternal(row.pr.url);
+                      else if (row.mine) {
+                        startPrWork({ project: row.project, pr: row.mine, onNewWorkspace });
+                      }
                     }}
                   />
                 ))}

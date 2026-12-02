@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { NeedsYouCard } from "../../../lib/home-dashboard-studio";
+import type { NewWorkspaceHandler } from "../../../lib/start-issue-work";
 import { useSnoozeStore } from "../../../store/snooze-store";
 import { AnimatedCount } from "../../ui/AnimatedCount/AnimatedCount";
 import { Button } from "../../ui/Button/Button";
@@ -15,6 +16,8 @@ const VISIBLE_COUNT = 5;
 type NeedsYouListProps = {
   /** Visible items, snoozed ones already dropped, in `needsYouItems` tier order. */
   cards: readonly NeedsYouCard[];
+  /** Opens the New Workspace dialog, for a PR no workspace has. */
+  onNewWorkspace?: NewWorkspaceHandler;
 };
 
 /**
@@ -22,7 +25,7 @@ type NeedsYouListProps = {
  * needs the user, with one primary action and a snooze.
  */
 export function NeedsYouList(props: NeedsYouListProps) {
-  const { cards } = props;
+  const { cards, onNewWorkspace } = props;
 
   const snooze = useSnoozeStore((s) => s.snooze);
   const selectWorkspace = useSelectWorkspace();
@@ -49,6 +52,7 @@ export function NeedsYouList(props: NeedsYouListProps) {
                 <NeedsYouRow
                   key={card.key}
                   card={card}
+                  onNewWorkspace={onNewWorkspace}
                   onOpenWorkspace={selectWorkspace}
                   onSnooze={(key) => snooze(key)}
                 />

@@ -50,6 +50,8 @@ type PrPopoverProps = {
   workspacePath?: string;
   /** The workspace's host. */
   hostId?: string;
+  /** The project, so a PR with no workspace can still be merged. */
+  projectId?: string;
   /**
    * A custom trigger in place of the PR badge (Home's PR table rows).
    * Hovering or focusing inside it opens the popover; clicks belong
@@ -96,7 +98,7 @@ const MAX_COMMENTS_SHOWN = 6;
  * already does that.
  */
 export function PrPopover(props: PrPopoverProps) {
-  const { pr, onOpen, workspacePath, hostId, children, side = "right" } = props;
+  const { pr, onOpen, workspacePath, hostId, projectId, children, side = "right" } = props;
   const AnchorTag = props.anchorTag ?? "div";
 
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -308,6 +310,7 @@ export function PrPopover(props: PrPopoverProps) {
             pr={pr}
             workspacePath={workspacePath}
             hostId={hostId}
+            projectId={projectId}
             onSendToAgentStart={handleSendToAgentStart}
             // Controlled: close once the merged moment has played, rather
             // than leaving it to the trigger's row disappearing.
@@ -327,6 +330,7 @@ export function PrDetails(props: {
   pr: PrInfo;
   workspacePath?: string;
   hostId?: string;
+  projectId?: string;
   /**
    * Called just before an action takes the user elsewhere ("Send to agent",
    * the footer's agent briefs, a merge that deletes the workspace), e.g. to
@@ -336,7 +340,7 @@ export function PrDetails(props: {
   /** Called when a merge from the footer lands. */
   onMerged?: () => void;
 }) {
-  const { pr, workspacePath, hostId, onSendToAgentStart, onMerged } = props;
+  const { pr, workspacePath, hostId, projectId, onSendToAgentStart, onMerged } = props;
 
   // Set the moment a merge from the footer lands: the header says so before
   // the next poll does.
@@ -413,11 +417,12 @@ export function PrDetails(props: {
         <ChecksSection pr={pr} />
       </div>
 
-      {workspacePath && (
+      {(workspacePath || projectId) && (
         <PrActions
           pr={pr}
           workspacePath={workspacePath}
           hostId={hostId}
+          projectId={projectId}
           onLeave={onSendToAgentStart}
           onMerged={() => {
             setMergedHere(true);

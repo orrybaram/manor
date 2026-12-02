@@ -69,6 +69,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
           workspaceLayouts,
           paneTitle,
           snoozed,
+          myPrs,
         },
         now,
       ),
@@ -81,6 +82,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
       workspaceLayouts,
       paneTitle,
       snoozed,
+      myPrs,
       now,
     ],
   );
@@ -92,8 +94,8 @@ export function HomeDashboard(props: HomeDashboardProps) {
       <div className={styles.page}>
         <div ref={animate} className={styles.main}>
           <HostAlert projects={projects} now={now} />
-          <NeedsYouList cards={cards} />
-          <PrTable rows={prRows} />
+          <NeedsYouList cards={cards} onNewWorkspace={onNewWorkspace} />
+          <PrTable rows={prRows} onNewWorkspace={onNewWorkspace} />
         </div>
         <DashboardRail
           className={styles.rail}

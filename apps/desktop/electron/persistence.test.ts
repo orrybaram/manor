@@ -902,6 +902,15 @@ describe("ProjectManager", () => {
       expect(firstCall[3]).toBeUndefined();
     });
 
+    it("useExistingBranch: true — keeps the branch's exact name", async () => {
+      const project = await manager.addProject("Proj", "/tmp/proj");
+      await manager.createWorktree(project.id, "my-workspace", {
+        branch: "fix--login@2",
+        useExistingBranch: true,
+      });
+      expect(vi.mocked(gitMock.worktreeAdd).mock.calls[0][2]).toBe("fix--login@2");
+    });
+
     it("useExistingBranch: true — falls back to remote tracking branch when local is missing", async () => {
       const project = await manager.addProject("Proj", "/tmp/proj");
       vi.mocked(gitMock.worktreeAdd).mockRejectedValueOnce(

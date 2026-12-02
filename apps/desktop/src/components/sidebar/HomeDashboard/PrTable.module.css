@@ -173,6 +173,19 @@
   color: var(--text-dim);
 }
 
+/* A narrow pane: the dashed box alone, so the title keeps its room. */
+@container home (max-width: 720px) {
+  .noWorkspace {
+    align-self: center;
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    overflow: hidden;
+    text-indent: 100%;
+    white-space: nowrap;
+  }
+}
+
 .proj {
   display: inline-flex;
   /* Gives way faster than the title, down to a stub. */

@@ -114,6 +114,12 @@ test("my PRs without a workspace are listed, opened, fixed and merged", async ({
   await shot(window, "2-dashboard-light");
   await useTheme(window, "Catppuccin Mocha");
 
+  // A narrow pane keeps the tag readable.
+  const size = window.viewportSize() ?? { width: 1200, height: 800 };
+  await window.setViewportSize({ width: 390, height: 844 });
+  await shot(window, "7-narrow");
+  await window.setViewportSize(size);
+
   // Fix with agent: the dialog, branch and prompt filled in; cancelling makes nothing.
   const dialog = window.getByTestId("new-workspace-dialog");
   await needs.getByRole("button", { name: "Fix with agent" }).click();

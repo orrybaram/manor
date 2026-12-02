@@ -35,11 +35,15 @@ export interface FakePr {
   autoMergeRequest: unknown;
   statusCheckRollup: FakeCheck[];
   mergeable?: string;
+  /** The branch is in a fork. */
+  isCrossRepository?: boolean;
 }
 
 export interface FakeGhFixtures {
   /** Newest PR of each branch; a branch not listed has none. */
   prs: Record<string, FakePr>;
+  /** Branches whose PR is the signed-in user's own, as `author:@me` finds them. */
+  mine?: string[];
   /** `pullRequest` conversation nodes by PR number; missing means quiet. */
   conversations?: Record<number, unknown>;
   /**
@@ -155,6 +159,13 @@ function answer() {
       fields[args[i + 1].slice(0, at)] = args[i + 1].slice(at + 1);
     }
   }
+  // The user's own open PRs, for the dashboard.
+  if ((fields.q || "").includes("author:@me")) {
+    const nodes = fix.mine
+      .filter((branch) => fix.prs[branch].state === "OPEN")
+      .map((branch) => ({ headRefName: branch, isCrossRepository: false, ...fix.prs[branch] }));
+    return JSON.stringify({ data: { search: { nodes } } });
+  }
   if ("h0" in fields) {
     const repository = {};
     for (let i = 0; "h" + i in fields; i++) {
@@ -206,6 +217,7 @@ export function fakeGhFixturesJson(fixtures: FakeGhFixtures): string {
     prs: Object.fromEntries(
       Object.entries(fixtures.prs).map(([branch, pr]) => [branch, toGraphqlPr(pr)]),
     ),
+    mine: fixtures.mine ?? [],
     conversations: fixtures.conversations ?? {},
     quiet: QUIET_CONVERSATION,
     repo: fixtures.repo ?? DEFAULT_REPO,

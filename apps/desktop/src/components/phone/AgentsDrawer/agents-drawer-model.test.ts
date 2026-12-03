@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { AgentInfo, AgentStatus, PaneAgentStatus } from "../../../electron.d";
 import type { ProjectInfo } from "../../../store/project-store";
 import { usePreferencesStore } from "../../../store/preferences-store";
@@ -208,9 +208,11 @@ describe("buildAgentsDrawerModel", () => {
 
 describe("the Needs you filter", () => {
   it("doesn't reach the drawer: a hidden kind's agents still show", () => {
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, needsYouHiddenKinds: ["input"] },
-    }));
+    const before = usePreferencesStore.getState().preferences;
+    onTestFinished(() => usePreferencesStore.setState({ preferences: before }));
+    usePreferencesStore.setState({
+      preferences: { ...before, needsYouHiddenKinds: ["input"] },
+    });
     expect(ids(build([agent("a")], { a: "requires_input" }).needsYou)).toEqual(["a"]);
   });
 });

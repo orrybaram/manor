@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { PromptOverrides } from "../src/lib/prompts/catalog";
+import type { NeedsYouKind } from "../src/lib/needs-you-filter";
 import type { TrustedProgram } from "../src/lib/program-resume";
 import { manorDataDir } from "./paths";
 
@@ -108,6 +109,8 @@ export interface AppPreferences {
    * default command, such as `claude` or `codex --yolo`); null until picked.
    */
   defaultAgentCommand: string | null;
+  /** The kinds of item the Needs you filter leaves out of the list and the sidebar count. */
+  needsYouHiddenKinds: NeedsYouKind[];
 }
 
 const DEFAULTS: AppPreferences = {
@@ -156,6 +159,7 @@ const DEFAULTS: AppPreferences = {
   promptOverrides: {},
   resumeTrustedPrograms: [],
   defaultAgentCommand: null,
+  needsYouHiddenKinds: [],
 };
 
 /**

@@ -11,11 +11,13 @@ import type { ProjectInfo, WorkspaceInfo } from "../store/project-store";
 import type { TopLevelEntry } from "../utils/sidebar-items";
 import {
   blockerLabel,
+  prBlockers,
   prVerdict,
   type PrBlocker,
 } from "./pr-readiness";
 import type { MyOpenPr, PrInfo } from "./pr-info";
 import type { PrBrief } from "./pr-brief";
+import type { NeedsYouKind } from "./needs-you-filter";
 import { prsWithoutWorkspace, type MyOpenPrsByProject } from "./my-open-prs";
 import { projectForWorkspaceKey } from "./hosts";
 import { parseWorkspaceKey, workspaceKey } from "./workspace-key";
@@ -92,6 +94,8 @@ export interface NeedsYouInput {
   myPrs?: MyOpenPrsByProject;
   /** The PR brief each pane's agent has in hand. */
   prBriefs?: Readonly<Record<string, PrBrief>>;
+  /** Kinds the user filtered out (absent: none). */
+  hiddenKinds?: ReadonlySet<NeedsYouKind>;
 }
 
 /**
@@ -166,6 +170,11 @@ export function itemKey(item: NeedsYouItem): string {
   }
 }
 
+/** The filter kind `item` belongs to. */
+export function needsYouKind(item: NeedsYouItem): NeedsYouKind {
+  return item.kind === "pr" ? (item.blocker?.kind ?? "ready") : item.tier;
+}
+
 const PROGRAM_TIER: Record<ProgramAttention, "input" | "error" | "finished"> = {
   permission: "input",
   question: "input",
@@ -221,6 +230,7 @@ function programItems(input: NeedsYouInput): NeedsYouItem[] {
  * order, then workspace order, then the user's own PRs that no workspace has.
  * A blocked PR whose blocker an agent was briefed on, and is still at, is left
  * out; it comes back when that agent's turn ends without clearing it.
+ * Items of a kind in `hiddenKinds` are left out.
  * PRs are deduped by `pr.url`. Home agents (no
  * `projectId`) are skipped.
  */
@@ -266,7 +276,11 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
     const verdict = prVerdict(pr);
     if (verdict.readiness !== "blocked" && verdict.readiness !== "ready") return;
     seenPrUrls.add(pr.url);
-    const blocker = verdict.blocker;
+    // A filtered-out problem gives way to the PR's next one. With none left
+    // the PR is left out: it is still blocked, so never "ready".
+    const blocker =
+      verdict.blocker && (prBlockers(pr).find((b) => !input.hiddenKinds?.has(b.kind)) ?? null);
+    if (verdict.blocker && !blocker) return;
     if (blocker && briefs.some((b) => b.prUrl === pr.url && b.blocker === blocker.kind)) return;
     const busyAgent =
       blocker && "workspace" in from
@@ -278,10 +292,7 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
       pr,
       project,
       ...from,
-      reason:
-        verdict.readiness === "blocked"
-          ? blockerLabel(verdict.blocker)
-          : "ready to merge",
+      reason: blocker ? blockerLabel(blocker) : "ready to merge",
       blocker,
       ...(busyAgent && { busyAgent }),
     });
@@ -297,7 +308,10 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
     addPr(pr, project, workspace ? { workspace } : { mine: pr });
   }
 
-  return [...agentItems, ...programItems(input), ...prItems].sort((a, b) => {
+  const items = [...agentItems, ...programItems(input), ...prItems].filter(
+    (item) => !input.hiddenKinds?.has(needsYouKind(item)),
+  );
+  return items.sort((a, b) => {
     const rankDiff = TIER_RANK[a.tier] - TIER_RANK[b.tier];
     if (rankDiff !== 0) return rankDiff;
     if (a.kind === "agent" && b.kind === "agent") {

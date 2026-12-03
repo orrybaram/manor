@@ -13,10 +13,12 @@ import type {
 import { prVerdict, type PrBlocker, type PrStage } from "./pr-readiness";
 import { displayProgramText, type ProgramAttention } from "./program-status";
 import type { MyOpenPr, PrInfo } from "./pr-info";
+import type { NeedsYouKind } from "./needs-you-filter";
 import { prsWithoutWorkspace, type MyOpenPrsByProject } from "./my-open-prs";
 import {
   itemKey,
   needsYouItems,
+  needsYouKind,
   type NeedsYouInput,
   type NeedsYouItem,
 } from "./home-dashboard";
@@ -363,4 +365,36 @@ export function needsYouCards(
     });
   }
   return cards;
+}
+
+export interface NeedsYouFilterCounts {
+  /** Items the filter keeps off the list. */
+  hidden: number;
+  /**
+   * Items per kind. A shown kind counts its rows; a hidden kind counts the
+   * items that would be listed under it with no filter.
+   */
+  byKind: Partial<Record<NeedsYouKind, number>>;
+}
+
+/** What the Needs you filter's menu and its "N hidden" line say, snoozed items aside. */
+export function needsYouFilterCounts(
+  input: NeedsYouInput,
+  snoozed: ReadonlySet<string>,
+  cards: readonly NeedsYouCard[],
+): NeedsYouFilterCounts {
+  const all = needsYouItems({ ...input, hiddenKinds: undefined }).filter(
+    (item) => !snoozed.has(itemKey(item)),
+  );
+  const byKind: NeedsYouFilterCounts["byKind"] = {};
+  const add = (kind: NeedsYouKind) => {
+    byKind[kind] = (byKind[kind] ?? 0) + 1;
+  };
+  for (const card of cards) add(needsYouKind(card));
+  for (const item of all) {
+    const kind = needsYouKind(item);
+    if (input.hiddenKinds?.has(kind)) add(kind);
+  }
+  const shown = new Set(cards.map((card) => card.key));
+  return { hidden: all.filter((item) => !shown.has(itemKey(item))).length, byKind };
 }

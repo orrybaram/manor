@@ -6,9 +6,11 @@ import { useMyPrsStore } from "../../../store/my-prs-store";
 import { useActiveSnoozes } from "../../../store/snooze-store";
 import { useProgramStatusStore } from "../../../store/program-status-store";
 import { usePrBriefStore } from "../../../store/pr-brief-store";
+import { useHiddenNeedsYouKinds } from "../../../hooks/useHiddenNeedsYouKinds";
 import { useCleanPaneTitles } from "../../../hooks/useAgentDisplay";
 import {
   needsYouCards,
+  needsYouFilterCounts,
   openPrStats,
   prTable,
 } from "../../../lib/home-dashboard-studio";
@@ -55,27 +57,25 @@ export function HomeDashboard(props: HomeDashboardProps) {
   const workspaceLayouts = useAppStore((s) => s.workspaceLayouts);
   const prBriefs = usePrBriefStore((s) => s.byPane);
   const snoozed = useActiveSnoozes();
+  const hiddenKinds = useHiddenNeedsYouKinds();
   const myPrs = useMyPrsStore((s) => s.byProject);
   const now = useNow();
   const animate = useDashboardAnimate();
 
-  const cards = useMemo(
-    () =>
-      needsYouCards(
-        {
-          projects,
-          agents,
-          paneAgentStatus,
-          unseenRespondedAgentIds,
-          programStatus,
-          workspaceLayouts,
-          paneTitle,
-          snoozed,
-          myPrs,
-          prBriefs,
-        },
-        now,
-      ),
+  const input = useMemo(
+    () => ({
+      projects,
+      agents,
+      paneAgentStatus,
+      unseenRespondedAgentIds,
+      programStatus,
+      workspaceLayouts,
+      paneTitle,
+      snoozed,
+      myPrs,
+      prBriefs,
+      hiddenKinds,
+    }),
     [
       projects,
       agents,
@@ -87,8 +87,13 @@ export function HomeDashboard(props: HomeDashboardProps) {
       snoozed,
       myPrs,
       prBriefs,
-      now,
+      hiddenKinds,
     ],
+  );
+  const cards = useMemo(() => needsYouCards(input, now), [input, now]);
+  const filterCounts = useMemo(
+    () => needsYouFilterCounts(input, snoozed, cards),
+    [input, snoozed, cards],
   );
   const prRows = useMemo(() => prTable(projects, now, myPrs), [projects, now, myPrs]);
   const prStats = useMemo(() => openPrStats(prRows), [prRows]);
@@ -98,7 +103,12 @@ export function HomeDashboard(props: HomeDashboardProps) {
       <div className={styles.page}>
         <div ref={animate} className={styles.main}>
           <HostAlert projects={projects} now={now} />
-          <NeedsYouList cards={cards} onNewWorkspace={onNewWorkspace} />
+          <NeedsYouList
+            cards={cards}
+            hiddenKinds={hiddenKinds}
+            filterCounts={filterCounts}
+            onNewWorkspace={onNewWorkspace}
+          />
           <PrTable rows={prRows} onNewWorkspace={onNewWorkspace} />
         </div>
         <DashboardRail

@@ -5,6 +5,7 @@ import { type ElectronApplication, type Page } from "@playwright/test";
 import { killApp, launchApp, test as base, expect } from "./fixtures";
 import { installFakeGh, type FakePr } from "./helpers/fake-gh";
 import { useTheme } from "./helpers/theme";
+import { waitForAppDocument } from "./helpers/window";
 
 /**
  * The dashboard's Needs you rows, rendered by the real app from PRs a fake
@@ -411,4 +412,109 @@ test("Dashboard: PR table, side rail, nav count, both themes and widths", async 
   await expect(needs).toContainText("Nothing needs you right now.");
   await expect(window.getByTestId("home-row")).not.toContainText(/\d/);
   await window.screenshot({ path: path.join(SHOTS, "needs-you-empty.png"), animations: "disabled" });
+});
+
+test("Filter: hides kinds from the list and the sidebar count, and survives a restart", async ({
+  app,
+  window,
+  tempHome,
+}) => {
+  test.setTimeout(240_000);
+  const out = path.join(__dirname, "artifacts", "needs-you-filter");
+  fs.mkdirSync(out, { recursive: true });
+  const shot = (name: string) =>
+    window.screenshot({ path: path.join(out, `${name}.png`), animations: "disabled" });
+  const size = async (w: number) => {
+    await app.evaluate(({ BrowserWindow }, ww) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(ww, 900);
+    }, w);
+    await window.waitForTimeout(500);
+  };
+
+  await size(1400);
+  await window.getByTestId("home-row").click();
+  const section = window.getByRole("region", { name: "Needs you" });
+  const rows = section.getByRole("listitem");
+  const navCount = window.getByTestId("needs-you-count").first();
+  const filter = section.getByRole("button", { name: /^Filter Needs you/ });
+  await expect(rows).toHaveCount(CASES.length, { timeout: 60_000 });
+  await expect(navCount).toHaveText(String(CASES.length));
+  await window.waitForTimeout(1_000); // The dashboard fades in.
+  await shot("1-nothing-hidden");
+
+  // By keyboard: open, arrow to a kind, untick it.
+  await filter.focus();
+  await window.keyboard.press("Enter");
+  await expect(window.getByRole("checkbox", { name: /^Needs input/ })).toBeFocused();
+  await window.keyboard.press("End");
+  const ready = window.getByRole("checkbox", { name: /^Ready to merge/ });
+  await expect(ready).toBeFocused();
+  await window.keyboard.press("Space");
+  await expect(ready).not.toBeChecked();
+  await expect(rows).toHaveCount(CASES.length - 1);
+  await expect(navCount).toHaveText(String(CASES.length - 1));
+  await expect(section).toContainText("1 hidden by your filter.");
+
+  await window.getByRole("checkbox", { name: /^Unresolved threads/ }).click();
+  await expect(rows).toHaveCount(CASES.length - 2);
+  await shot("2-menu-dark");
+  await useTheme(window, "Catppuccin Latte");
+  await shot("3-menu-light");
+  await window.keyboard.press("Escape");
+  await expect(filter).toBeFocused();
+  await shot("4-closed-light");
+  await size(760);
+  await filter.click();
+  await shot("5-narrow-light");
+  await useTheme(window, "Catppuccin Mocha");
+  await shot("6-narrow-dark");
+
+  for (const kind of ["Changes requested", "Conflicts", "Checks failing"]) {
+    await window.getByRole("checkbox", { name: new RegExp(`^${kind}`) }).click();
+  }
+  await window.keyboard.press("Escape");
+  await size(1400);
+  await expect(section).toContainText("Nothing else needs you right now.");
+  await expect(section).toContainText(`${CASES.length} hidden by your filter.`);
+  await expect(window.getByTestId("needs-you-count")).toHaveCount(0);
+  await window.mouse.move(5, 5);
+  await expect(window.locator("[data-radix-popper-content-wrapper]")).toHaveCount(0);
+  await shot("7-all-hidden-dark");
+
+  await section.getByRole("button", { name: "Show all" }).click();
+  await expect(rows).toHaveCount(CASES.length);
+  await expect(navCount).toHaveText(String(CASES.length));
+
+  // The choice survives a restart.
+  await filter.click();
+  await window.getByRole("checkbox", { name: /^Ready to merge/ }).click();
+  await expect(rows).toHaveCount(CASES.length - 1);
+  // Preferences are written half a second after a change: wait for it.
+  const prefsFiles = [
+    path.join(tempHome, "Library", "Application Support", "Manor", "preferences.json"),
+    path.join(tempHome, ".local", "share", "Manor", "preferences.json"),
+  ];
+  await expect
+    .poll(() => {
+      const file = prefsFiles.find((f) => fs.existsSync(f));
+      return file ? JSON.parse(fs.readFileSync(file, "utf-8")).needsYouHiddenKinds : null;
+    })
+    .toEqual(["ready"]);
+  const exited = new Promise<void>((resolve) => {
+    app.process().once("exit", () => resolve());
+  });
+  await app.evaluate(({ app: a }) => a.quit());
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 20_000))]);
+  await killApp(app);
+  const again = await launchApp(tempHome);
+  try {
+    const next = await again.firstWindow();
+    await waitForAppDocument(next);
+    await next.getByTestId("home-row").click({ timeout: 60_000 });
+    await expect(
+      next.getByRole("button", { name: "Filter Needs you, 1 kind hidden" }),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await killApp(again);
+  }
 });

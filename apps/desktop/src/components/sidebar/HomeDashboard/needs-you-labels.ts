@@ -1,6 +1,7 @@
 import type { NeedsYouCard, NeedsYouCardContext } from "../../../lib/home-dashboard-studio";
 import type { NeedsYouTier } from "../../../lib/home-dashboard";
 import { PR_BLOCKER } from "../../../lib/pr-readiness";
+import type { NeedsYouKind } from "../../../lib/needs-you-filter";
 import { displayProgramText } from "../../../lib/program-status";
 
 /**
@@ -59,3 +60,15 @@ export function needsYouTitle(card: NeedsYouCard): string {
   }
   return card.agent.name ?? card.workspace?.name ?? card.workspace?.path ?? "Agent";
 }
+
+/** Each filter kind's name in the Filter menu. */
+export const FILTER_KIND_LABEL: Record<NeedsYouKind, string> = {
+  input: "Needs input",
+  error: "Errored",
+  finished: "Finished",
+  "changes-requested": PR_BLOCKER["changes-requested"].title,
+  threads: PR_BLOCKER.threads.title,
+  conflicts: PR_BLOCKER.conflicts.title,
+  checks: PR_BLOCKER.checks.title,
+  ready: "Ready to merge",
+};

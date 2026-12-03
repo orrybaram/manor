@@ -233,12 +233,6 @@
   width: 36px;
 }
 
-.more.more {
-  margin: 6px 0 0 4px;
-  align-self: flex-start;
-  color: var(--text-dim);
-}
-
 /*
  * Narrow pane: each row stacks on its own grid — kind and age, then the
  * title, the context under it, and the actions below.

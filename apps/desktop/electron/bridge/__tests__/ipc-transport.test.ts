@@ -540,6 +540,48 @@ describe("two windows on one pane", () => {
     expect(detached).toEqual([PANE]);
   });
 
+  /**
+   * A pane remounts (its split sibling closed): it detaches, then creates
+   * again. Told in between to follow the grid it just left, it shrank its
+   * terminal to the old width, and a TUI's redraw at the new one came out
+   * as staircases.
+   */
+  it("says nothing about the winsize to a window that let the pane go", async () => {
+    const win = makeWindow(11);
+    const other = makeWindow(22);
+    windows.push(win, other);
+    for (const w of [win, other]) {
+      fire(BRIDGE_SUBSCRIBE, { ns: "pty", event: "winsizeOwner", key: PANE }, w.webContents);
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    await create(win, 58, 40);
+    await settle();
+
+    // The only viewer lets go: nobody owns the pane.
+    const before = ownerFrames(win).length;
+    await detach(win);
+    await settle();
+    expect(ownerFrames(win)).toHaveLength(before);
+
+    // It lets go while another viewer holds the pane: that one is told.
+    await create(other, 80, 24);
+    await create(win, 119, 40);
+    await settle();
+    const held = ownerFrames(win).length;
+    await detach(win);
+    await settle();
+    expect(ownerFrames(win)).toHaveLength(held);
+    const told = ownerFrames(other);
+    expect(told[told.length - 1]).toMatchObject({ args: [{ paneId: PANE, owner: true }] });
+
+    // Holding it again, it is told it owns it.
+    await create(win, 119, 40);
+    await settle();
+    const frames = ownerFrames(win);
+    expect(frames[frames.length - 1]).toMatchObject({ args: [{ cols: 119, owner: true }] });
+  });
+
   it("gives the winsize back when the owning window closes", async () => {
     const first = makeWindow(11);
     const second = makeWindow(22);

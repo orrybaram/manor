@@ -171,6 +171,17 @@
   color: var(--text-primary);
 }
 
+/* A hollow dot: an agent is busy here, perhaps on something else. */
+.busyDot {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border: 1.5px solid var(--text-dim);
+  border-radius: 50%;
+}
+
 /* Doubled to outrank the Link's `plain` colour. */
 .contextLink.contextLink {
   text-decoration: none;

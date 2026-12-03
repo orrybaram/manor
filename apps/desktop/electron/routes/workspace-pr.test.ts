@@ -84,10 +84,13 @@ const remove = vi.fn(async () => {});
 const ptyWrite = vi.fn();
 const promptOverrides = { prConflicts: "An edit the user saved. {{pr}}" };
 
+const recordBrief = vi.fn();
+
 function deps(): ServerRouteDeps {
   return {
     projectManager: { getProjects: async () => [project] },
     githubManager: github,
+    prBriefs: { record: recordBrief },
     workspaceOps: { remove },
     agentManager: { getActiveAgents: () => agents },
     layoutStore: { workspaceOf: (paneId: string) => (livePanes.has(paneId) ? FEATURE : null) },
@@ -254,6 +257,7 @@ describe("POST …/pr/fix-checks and …/pr/address-comments", () => {
     });
     expect(ptyWrite).toHaveBeenNthCalledWith(1, "pane-2", "Fix the failing checks.");
     expect(ptyWrite).toHaveBeenNthCalledWith(2, "pane-2", "\r");
+    expect(recordBrief).toHaveBeenCalledWith("pane-2", { prUrl: openPr.url, blocker: "threads" });
     expect(startAgentInWorkspace).not.toHaveBeenCalled();
   });
 
@@ -273,6 +277,7 @@ describe("POST …/pr/fix-checks and …/pr/address-comments", () => {
       hostId: "local",
     });
     expect(answer.body).toEqual({ delivery: "started", number: 12, paneId: "pane-new", tabId: "tab-1" });
+    expect(recordBrief).toHaveBeenCalledWith("pane-new", { prUrl: openPr.url, blocker: "checks" });
     expect(ptyWrite).not.toHaveBeenCalled();
   });
 

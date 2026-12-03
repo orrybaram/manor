@@ -195,14 +195,31 @@ function primaryAction(
     );
   }
   if (!isFixable(card.context)) return <MergeButton card={card} />;
-  return (
+  const { busyAgent } = card;
+  const fix = (
     <FixWithAgentButton
       card={card}
+      variant={busyAgent ? "secondary" : "primary"}
       context={card.context}
       toastId={`fix-pr-${card.key}`}
       onStarted={dismiss}
       onNewWorkspace={onNewWorkspace}
     />
+  );
+  if (!busyAgent) return fix;
+  // Looking at the agent settles nothing, so the row stays.
+  return (
+    <>
+      <Button
+        variant="primary"
+        size="sm"
+        className={styles.action}
+        onClick={() => navigateToAgent(busyAgent)}
+      >
+        Focus agent
+      </Button>
+      {fix}
+    </>
   );
 }
 
@@ -242,6 +259,7 @@ function MergeButton(props: { card: PrCard }) {
 type FixWithAgentButtonProps = {
   card: PrCard;
   context: FixableContext;
+  variant: "primary" | "secondary";
   toastId: string;
   onStarted: () => void;
   onNewWorkspace?: NewWorkspaceHandler;
@@ -254,7 +272,7 @@ type FixWithAgentButtonProps = {
  * can take a while, and a brief that can't be fetched starts nothing.
  */
 function FixWithAgentButton(props: FixWithAgentButtonProps) {
-  const { card, context, toastId, onStarted, onNewWorkspace } = props;
+  const { card, context, variant, toastId, onStarted, onNewWorkspace } = props;
   const { pr, project, workspace, mine } = card;
   const [preparing, setPreparing] = useState(false);
 
@@ -300,7 +318,7 @@ function FixWithAgentButton(props: FixWithAgentButtonProps) {
 
   return (
     <Button
-      variant="primary"
+      variant={variant}
       size="sm"
       className={styles.action}
       disabled={preparing} onClick={() => void start()}>
@@ -318,6 +336,15 @@ function RowContext(props: { card: NeedsYouCardData }) {
       {text}
     </span>
   );
+
+  if (card.kind === "pr" && card.busyAgent) {
+    return (
+      <span className={styles.context} title="An agent is busy in this workspace">
+        <span className={styles.busyDot} aria-hidden />
+        An agent is busy here
+      </span>
+    );
+  }
 
   switch (context.kind) {
     case "input":

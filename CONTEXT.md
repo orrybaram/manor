@@ -67,6 +67,13 @@ it on its tab, in Needs you and as notifications; on an agent pane it is one mor
 **Status signal**, below hooks and above the output and title heuristics.
 _Avoid_: agent status (that is the reconciler's), progress, activity, OSC status
 
+**PR brief**:
+A request Manor delivered to an **Agent** to fix one blocker (conflicts, checks, requested
+changes, threads) on one PR, kept in memory per pane by the pane's **Manor server** until
+the agent's turn ends. Needs you leaves that PR out meanwhile. A request the user typed
+is not one.
+_Avoid_: claim, lock, assignment, fix job
+
 ### Reaching the machine
 
 **Desktop app**:

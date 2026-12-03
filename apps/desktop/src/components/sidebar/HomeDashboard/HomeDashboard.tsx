@@ -5,6 +5,7 @@ import { useAgentStore } from "../../../store/agent-store";
 import { useMyPrsStore } from "../../../store/my-prs-store";
 import { useActiveSnoozes } from "../../../store/snooze-store";
 import { useProgramStatusStore } from "../../../store/program-status-store";
+import { usePrBriefStore } from "../../../store/pr-brief-store";
 import { useCleanPaneTitles } from "../../../hooks/useAgentDisplay";
 import {
   needsYouCards,
@@ -52,6 +53,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
   );
   const programStatus = useProgramStatusStore((s) => s.byPane);
   const workspaceLayouts = useAppStore((s) => s.workspaceLayouts);
+  const prBriefs = usePrBriefStore((s) => s.byPane);
   const snoozed = useActiveSnoozes();
   const myPrs = useMyPrsStore((s) => s.byProject);
   const now = useNow();
@@ -70,6 +72,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
           paneTitle,
           snoozed,
           myPrs,
+          prBriefs,
         },
         now,
       ),
@@ -83,6 +86,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
       paneTitle,
       snoozed,
       myPrs,
+      prBriefs,
       now,
     ],
   );

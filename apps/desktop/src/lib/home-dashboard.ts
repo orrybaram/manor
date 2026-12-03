@@ -15,6 +15,7 @@ import {
   type PrBlocker,
 } from "./pr-readiness";
 import type { MyOpenPr, PrInfo } from "./pr-info";
+import type { PrBrief } from "./pr-brief";
 import { prsWithoutWorkspace, type MyOpenPrsByProject } from "./my-open-prs";
 import { projectForWorkspaceKey } from "./hosts";
 import { parseWorkspaceKey, workspaceKey } from "./workspace-key";
@@ -71,6 +72,11 @@ export type NeedsYouItem =
       reason: string;
       /** What blocks a `blocked` PR; null when it's `ready`. */
       blocker: PrBlocker | null;
+      /**
+       * An agent mid-turn in a blocked PR's workspace that Manor did not brief
+       * on this blocker: it may be on it, or on something else.
+       */
+      busyAgent?: AgentInfo;
     };
 
 export interface NeedsYouInput {
@@ -84,6 +90,8 @@ export interface NeedsYouInput {
   workspaceLayouts?: Readonly<Record<string, WorkspaceLayout>>;
   /** The user's own open PRs by project id, for those no workspace has. */
   myPrs?: MyOpenPrsByProject;
+  /** The PR brief each pane's agent has in hand. */
+  prBriefs?: Readonly<Record<string, PrBrief>>;
 }
 
 /**
@@ -211,6 +219,8 @@ function programItems(input: NeedsYouInput): NeedsYouItem[] {
  * (unseen) / program done. Within the agent tiers, agents first, oldest
  * `AgentInfo.updatedAt` first, then plain panes. Within a PR tier, `projects`
  * order, then workspace order, then the user's own PRs that no workspace has.
+ * A blocked PR whose blocker an agent was briefed on, and is still at, is left
+ * out; it comes back when that agent's turn ends without clearing it.
  * PRs are deduped by `pr.url`. Home agents (no
  * `projectId`) are skipped.
  */
@@ -240,6 +250,13 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
 
   const prItems: NeedsYouItem[] = [];
   const seenPrUrls = new Set<string>();
+  const briefs = Object.values(input.prBriefs ?? {});
+  /** The first agent mid-turn in each workspace. */
+  const busyAgents = new Map<string, AgentInfo>();
+  for (const { agent } of runningAgents(input.agents, input.paneAgentStatus)) {
+    const key = resolveAgentWorkspaceKey(agent, input.projects);
+    if (key && !busyAgents.has(key)) busyAgents.set(key, agent);
+  }
   const addPr = (
     pr: PrInfo,
     project: ProjectInfo,
@@ -249,6 +266,12 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
     const verdict = prVerdict(pr);
     if (verdict.readiness !== "blocked" && verdict.readiness !== "ready") return;
     seenPrUrls.add(pr.url);
+    const blocker = verdict.blocker;
+    if (blocker && briefs.some((b) => b.prUrl === pr.url && b.blocker === blocker.kind)) return;
+    const busyAgent =
+      blocker && "workspace" in from
+        ? busyAgents.get(workspaceKey(project.hostId, from.workspace.path))
+        : undefined;
     prItems.push({
       kind: "pr",
       tier: verdict.readiness,
@@ -259,7 +282,8 @@ export function needsYouItems(input: NeedsYouInput): NeedsYouItem[] {
         verdict.readiness === "blocked"
           ? blockerLabel(verdict.blocker)
           : "ready to merge",
-      blocker: verdict.blocker,
+      blocker,
+      ...(busyAgent && { busyAgent }),
     });
   };
   for (const project of input.projects) {

@@ -32,6 +32,7 @@ import { ports } from "./handlers/ports";
 import { keybindings, preferences } from "./handlers/preferences";
 import { processes } from "./handlers/processes";
 import { programStatus } from "./handlers/program-status";
+import { prBriefs } from "./handlers/pr-briefs";
 import { projects } from "./handlers/projects";
 import { pty } from "./handlers/pty";
 import { remoteControl } from "./handlers/remote-control";
@@ -60,6 +61,7 @@ export const SERVER_METHODS = flatten({
   remoteControl,
   agents,
   programStatus,
+  prBriefs,
   sessions,
   notifications,
   agentActivity,

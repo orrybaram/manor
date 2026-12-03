@@ -216,6 +216,9 @@ export const ROUTES: Record<string, RouteRule | "merge" | "split" | "home"> = {
   "programStatus.getAll": "merge",
   "programStatus.markSeen": byPane(0),
 
+  "prBriefs.getAll": "merge",
+  "prBriefs.record": byWorkspaceKey(0),
+
   // Each server keeps its own notification log (a host server's holds its
   // automations' runs); the bell reads every one, and a write marks the log
   // of the host that keeps the record.

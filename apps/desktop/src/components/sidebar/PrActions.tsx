@@ -139,7 +139,9 @@ export function PrActions(props: {
         onLeave?.();
         // Loaded on click: the agent store it reads is not one the card needs to show.
         const { briefWorkspaceAgent } = await import("../../lib/brief-agent");
-        const delivery = await briefWorkspaceAgent(workspacePath, prompt, hostId);
+        const delivery = await briefWorkspaceAgent(workspacePath, prompt, hostId, {
+          brief: { prUrl: pr.url, blocker: task === "comments" ? "threads" : task },
+        });
         toast.success(
           delivery.kind === "sent"
             ? `Sent ${what} to ${delivery.agentName}`

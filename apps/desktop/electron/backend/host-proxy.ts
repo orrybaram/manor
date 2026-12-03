@@ -66,6 +66,7 @@ import type { BroadcastBus } from "../renderer-broadcast";
 import type { EventArgs } from "../bridge/events";
 import type { PaneAgentStatusUpdate } from "../../src/electron";
 import type { PaneProgramStatus } from "../../src/lib/program-status";
+import { isPrBrief, type PanePrBrief } from "../../src/lib/pr-brief";
 import type { LayoutBroadcast, LayoutEntry, LayoutOrigin } from "../../src/lib/layout/protocol";
 import type { LayoutClaim } from "../../src/lib/layout/visible-tabs";
 import type { WorkspaceLayout } from "../../src/lib/layout/workspace-layout";
@@ -237,6 +238,8 @@ export class HostProxy {
   private paneStatusList = new Map<string, PaneAgentStatusUpdate>();
   /** Each pane's last published Program status with records; live, not cached. */
   private programStatusList = new Map<string, PaneProgramStatus>();
+  /** The host's PR briefs in hand, by pane. */
+  private prBriefList = new Map<string, PanePrBrief>();
   private workspaces: Record<string, LayoutEntry> = {};
   private lastActive: string | null = null;
 
@@ -308,6 +311,11 @@ export class HostProxy {
       client.subscribe("programStatus", "changed", undefined, (update) => {
         if (this.disposed || !isProgramStatus(update)) return;
         this.applyProgramStatus(update);
+      }),
+      // Which PR each of the host's agents was asked to fix.
+      client.subscribe("prBriefs", "changed", undefined, (update) => {
+        if (this.disposed || !isPanePrBrief(update)) return;
+        this.applyPrBrief(update);
       }),
       // The host's log, whole on every change.
       client.subscribe("notifications", "changed", undefined, (list) => {
@@ -394,6 +402,10 @@ export class HostProxy {
   }
 
   /** The host's panes' Program statuses that have records. */
+  prBriefs(): PanePrBrief[] {
+    return [...this.prBriefList.values()];
+  }
+
   programStatuses(): PaneProgramStatus[] {
     return [...this.programStatusList.values()];
   }
@@ -617,6 +629,7 @@ export class HostProxy {
     void this.readNotifications(current);
     void this.readStats(current);
     void this.readProgramStatuses(current);
+    void this.readPrBriefs(current);
   }
 
   /**
@@ -648,6 +661,32 @@ export class HostProxy {
     else this.programStatusList.delete(update.paneId);
     if (this.opts.republishAgents) this.opts.bus.publish("programStatus", "changed", update);
     this.opts.onProgramStatus?.(update);
+  }
+
+  /** The host's PR briefs, after a snapshot; a host server too old has none. */
+  private async readPrBriefs(current: () => boolean): Promise<void> {
+    let list: unknown;
+    try {
+      list = await this.client.invoke("prBriefs", "getAll", []);
+    } catch {
+      return;
+    }
+    if (!current() || !Array.isArray(list)) return;
+    const read = new Map<string, PanePrBrief>();
+    for (const update of list) if (isPanePrBrief(update)) read.set(update.paneId, update);
+    for (const paneId of [...this.prBriefList.keys()]) {
+      if (!read.has(paneId)) this.applyPrBrief({ paneId, brief: null });
+    }
+    for (const update of read.values()) {
+      const held = this.prBriefList.get(update.paneId);
+      if (JSON.stringify(held) !== JSON.stringify(update)) this.applyPrBrief(update);
+    }
+  }
+
+  private applyPrBrief(update: PanePrBrief): void {
+    if (update.brief) this.prBriefList.set(update.paneId, update);
+    else this.prBriefList.delete(update.paneId);
+    if (this.opts.republishAgents) this.opts.bus.publish("prBriefs", "changed", update);
   }
 
   /**
@@ -1003,6 +1042,15 @@ function coalesced(run: () => Promise<void>): () => void {
     });
   };
   return go;
+}
+
+/** Whether a host's payload is a `PanePrBrief`. */
+function isPanePrBrief(value: unknown): value is PanePrBrief {
+  return (
+    isPlainObject(value) &&
+    typeof value.paneId === "string" &&
+    (value.brief === null || isPrBrief(value.brief))
+  );
 }
 
 /** Whether a host's payload is a `PaneProgramStatus`. */

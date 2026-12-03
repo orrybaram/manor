@@ -941,6 +941,7 @@ export function createRouter(
         }
       case "agents.getPaneStatuses":
       case "programStatus.getAll":
+      case "prBriefs.getAll":
         return answers.flatMap(({ entry, value }) =>
           (Array.isArray(value) ? value : []).filter((update: unknown) => {
             const paneId = isPlainObject(update) ? update.paneId : null;
@@ -1352,7 +1353,8 @@ export function createRouter(
     }
     if (
       ((event.ns === "agents" && event.event === "status") ||
-        (event.ns === "programStatus" && event.event === "changed")) &&
+        (event.ns === "programStatus" && event.event === "changed") ||
+        (event.ns === "prBriefs" && event.event === "changed")) &&
       isPlainObject(first)
     ) {
       const paneId = first.paneId;

@@ -92,10 +92,10 @@ export function startAgentInBackground(
   workspacePath: string,
   prompt: string,
   hostId?: HostId | null,
-): void {
+): { tabId: string; paneId: string } {
   const key = layoutKeyFor(workspacePath, hostId);
   warnIfPromptDropped(getAgentCommand(key), promptOrUndefined(prompt));
-  useAppStore.getState().addTerminalTabIn(key, getAgentCommand(key), {
+  return useAppStore.getState().addTerminalTabIn(key, getAgentCommand(key), {
     kind: "agent-startup",
     prompt: promptOrUndefined(prompt),
   });

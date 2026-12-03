@@ -16,7 +16,6 @@ import type { ProjectInfo, WorkspaceInfo } from "../../../store/project-store";
 import { navigateToAgent } from "../../../utils/agent-navigation";
 import { navigateToPane } from "../../../utils/pane-navigation";
 import type { NewWorkspaceHandler } from "../../../lib/start-issue-work";
-import { startAgentInBackground } from "../../../lib/agent-prompt-launch";
 import { fetchPrs } from "../../../hooks/usePrWatcher";
 import { toast } from "../../../toast";
 import { ghRepoOf } from "../../../lib/gh-repo";
@@ -196,14 +195,31 @@ function primaryAction(
     );
   }
   if (!isFixable(card.context)) return <MergeButton card={card} />;
-  return (
+  const { busyAgent } = card;
+  const fix = (
     <FixWithAgentButton
       card={card}
+      variant={busyAgent ? "secondary" : "primary"}
       context={card.context}
       toastId={`fix-pr-${card.key}`}
       onStarted={dismiss}
       onNewWorkspace={onNewWorkspace}
     />
+  );
+  if (!busyAgent) return fix;
+  // Looking at the agent settles nothing, so the row stays.
+  return (
+    <>
+      <Button
+        variant="primary"
+        size="sm"
+        className={styles.action}
+        onClick={() => navigateToAgent(busyAgent)}
+      >
+        Focus agent
+      </Button>
+      {fix}
+    </>
   );
 }
 
@@ -243,6 +259,7 @@ function MergeButton(props: { card: PrCard }) {
 type FixWithAgentButtonProps = {
   card: PrCard;
   context: FixableContext;
+  variant: "primary" | "secondary";
   toastId: string;
   onStarted: () => void;
   onNewWorkspace?: NewWorkspaceHandler;
@@ -255,7 +272,7 @@ type FixWithAgentButtonProps = {
  * can take a while, and a brief that can't be fetched starts nothing.
  */
 function FixWithAgentButton(props: FixWithAgentButtonProps) {
-  const { card, context, toastId, onStarted, onNewWorkspace } = props;
+  const { card, context, variant, toastId, onStarted, onNewWorkspace } = props;
   const { pr, project, workspace, mine } = card;
   const [preparing, setPreparing] = useState(false);
 
@@ -281,8 +298,14 @@ function FixWithAgentButton(props: FixWithAgentButtonProps) {
       }
       // Stay on the Dashboard: the agent works in the background, and
       // the toast says so.
-      startAgentInBackground(workspace.path, prompt, project.hostId);
-      toast.info(`Agent is fixing #${pr.number}`, {
+      // Loaded on click: it reads the agent store, which a row need not.
+      const { briefWorkspaceAgent } = await import("../../../lib/brief-agent");
+      const delivery = await briefWorkspaceAgent(workspace.path, prompt, project.hostId, {
+        brief: { prUrl: pr.url, blocker: context.kind },
+        background: true,
+      });
+      const who = delivery.kind === "sent" ? delivery.agentName : "Agent";
+      toast.info(`${who} is fixing #${pr.number}`, {
         id: toastId,
         detail: `Working in ${workspace.name ?? workspace.branch}. It shows up here again if it needs you.`,
       });
@@ -295,7 +318,7 @@ function FixWithAgentButton(props: FixWithAgentButtonProps) {
 
   return (
     <Button
-      variant="primary"
+      variant={variant}
       size="sm"
       className={styles.action}
       disabled={preparing} onClick={() => void start()}>
@@ -313,6 +336,15 @@ function RowContext(props: { card: NeedsYouCardData }) {
       {text}
     </span>
   );
+
+  if (card.kind === "pr" && card.busyAgent) {
+    return (
+      <span className={styles.context} title="An agent is busy in this workspace">
+        <span className={styles.busyDot} aria-hidden />
+        An agent is busy here
+      </span>
+    );
+  }
 
   switch (context.kind) {
     case "input":

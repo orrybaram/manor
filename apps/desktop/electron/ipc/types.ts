@@ -13,6 +13,7 @@
  * adds — its windows, its menu, its webview server. `HostDeps` is both.
  */
 import type { ProgramStatusStore } from "../program-status/store";
+import type { PrBriefStore } from "../pr-briefs/store";
 import type { HostServerSync } from "../backend/host-server-sync";
 import type { HostAdoption } from "../backend/host-adoption";
 import type { HostRouting } from "../server/host-routing";
@@ -136,6 +137,8 @@ export interface ServerDeps {
   chatMirror: ChatMirror;
   /** Every pane's Program status (OSC 7501), as this server publishes it. */
   programStatus: ProgramStatusStore;
+  /** Which PR each pane's agent was asked to fix. */
+  prBriefs: PrBriefStore;
   /** The durable notification log. */
   notificationStore: NotificationStore;
   /**
@@ -244,6 +247,7 @@ export type SharedDeps = Pick<
   | "agentManager"
   | "agentStatus"
   | "programStatus"
+  | "prBriefs"
   | "chatMirror"
   | "notificationStore"
   | "notificationLog"

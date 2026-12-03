@@ -124,6 +124,7 @@ import {
   type PaneProgramStatus,
   type ProgramStatusAlert,
 } from "../program-status/store";
+import { PrBriefStore } from "../pr-briefs/store";
 
 /**
  * How long the one-time layout.json key migration waits for a
@@ -751,6 +752,7 @@ export function createManorServer<D extends BridgeServerDeps>(
       // One event, every renderer — windows and browsers alike — once per
       // signal: `agents.onStatus`.
       bus.publish("agents", "status", update);
+      prBriefs.onStatus(update.paneId, update.status);
       // Server-derived `paneSessions`: the last status reaches
       // the layout file for a cold restore to show.
       layoutStore.onPaneStatus(update);
@@ -793,6 +795,12 @@ export function createManorServer<D extends BridgeServerDeps>(
       bus.publish("programStatus", "changed", update);
       programStatusAlerts.observe(update);
     },
+  });
+
+  // Which PR each pane's agent was asked to fix, until its turn ends.
+  const prBriefs = new PrBriefStore({
+    publish: (update) => bus.publish("prBriefs", "changed", update),
+    statusOf: (paneId) => agentStatusDriver.getPaneState(paneId)?.status ?? null,
   });
 
   /** "project · workspace" for a pane, from this server's layout or a host's. */
@@ -1053,6 +1061,7 @@ export function createManorServer<D extends BridgeServerDeps>(
       chatMirror.closePane(event.sessionId);
       launches.onExit(event.sessionId, event.exitCode);
       programStatus.forget(event.sessionId);
+      prBriefs.forget(event.sessionId);
       programStatusAlerts.forget(event.sessionId);
     }
     if (event.type === "paneFacts") {
@@ -1093,6 +1102,7 @@ export function createManorServer<D extends BridgeServerDeps>(
       agentManager,
       agentStatus: agentStatusDriver,
       programStatus,
+      prBriefs,
       chatMirror,
       notificationStore,
       notificationLog,

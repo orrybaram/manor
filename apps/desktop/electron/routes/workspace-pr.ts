@@ -25,6 +25,7 @@ import type {
   PrMergeOptions,
   PrMergeOutcome,
 } from "../../src/lib/pr-info";
+import type { PrBrief } from "../../src/lib/pr-brief";
 import { pickPromptTarget } from "../../src/lib/prompt-target";
 import { normalizeHostId, workspaceKey } from "../../src/lib/workspace-key";
 import { chatSend } from "../bridge/handlers/chat";
@@ -249,6 +250,8 @@ function briefPr(task: PrAgentTask): (ctx: Ctx, project: ProjectInfo) => Promise
       return;
     }
 
+    const brief: PrBrief = { prUrl: pr.url, blocker: task === "checks" ? "checks" : "threads" };
+
     // This workspace on this host, as the renderer's `briefWorkspaceAgent`
     // keys it: the same path can be on two hosts.
     const hostId = normalizeHostId(project.hostId);
@@ -264,6 +267,7 @@ function briefPr(task: PrAgentTask): (ctx: Ctx, project: ProjectInfo) => Promise
     if (target) {
       try {
         await chatSend(localCtx(deps), target.paneId, prompt);
+        deps.prBriefs.record(target.paneId, brief);
         json(200, {
           delivery: "sent",
           number: pr.number,
@@ -285,6 +289,7 @@ function briefPr(task: PrAgentTask): (ctx: Ctx, project: ProjectInfo) => Promise
       json(started.status, { error: started.error });
       return;
     }
+    deps.prBriefs.record(started.data.paneId, brief);
     json(200, {
       delivery: "started",
       number: pr.number,

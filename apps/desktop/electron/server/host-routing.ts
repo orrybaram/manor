@@ -70,6 +70,7 @@ import type { BroadcastBus } from "../renderer-broadcast";
 import { processAttachments, type PtyAttachments, type Viewer } from "../pty-attachments";
 import type { PaneAgentStatusUpdate, PtyFailure, WinsizeOwnerEvent } from "../../src/electron.d";
 import type { PaneProgramStatus } from "../../src/lib/program-status";
+import type { PanePrBrief } from "../../src/lib/pr-brief";
 import type { LayoutEntry, LayoutOrigin } from "../../src/lib/layout/protocol";
 import { layoutPaneIds } from "../../src/lib/layout/workspace-layout";
 import { crossHostMoveRefusal, parseWorkspaceKey, type WorkspaceKey } from "../../src/lib/workspace-key";
@@ -840,6 +841,10 @@ export class HostRouting implements BridgeForward {
   }
 
   /** Every adopted host's panes' Program statuses. */
+  prBriefs(): PanePrBrief[] {
+    return this.proxies().flatMap((proxy) => proxy.prBriefs());
+  }
+
   programStatuses(): PaneProgramStatus[] {
     return this.proxies().flatMap((proxy) => proxy.programStatuses());
   }

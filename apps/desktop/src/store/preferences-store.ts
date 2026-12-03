@@ -74,6 +74,7 @@ export const defaultPreferences: AppPreferences = {
   promptOverrides: {},
   resumeTrustedPrograms: [],
   defaultAgentCommand: null,
+  needsYouHiddenKinds: [],
 };
 
 export const usePreferencesStore = create<PreferencesState>((set, get) => {

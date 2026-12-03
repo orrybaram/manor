@@ -1,3 +1,4 @@
+import type { NeedsYouKind } from "./lib/needs-you-filter";
 import type { InboxKind } from "./lib/inbox";
 import type { PrComment } from "./lib/pr-info";
 import type { HostId } from "./lib/hosts";
@@ -76,6 +77,8 @@ export interface AppPreferences {
   resumeTrustedPrograms: TrustedProgram[];
   /** The agent command picked on Welcome's "Your agent" step; null until picked. */
   defaultAgentCommand: string | null;
+  /** The kinds of item the Needs you filter leaves out of the list and the sidebar count. */
+  needsYouHiddenKinds: NeedsYouKind[];
 }
 
 export type AgentLifecycleStatus =

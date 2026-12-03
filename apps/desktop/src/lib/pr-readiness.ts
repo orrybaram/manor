@@ -71,20 +71,20 @@ export function blockerLabel(blocker: PrBlocker): string {
 }
 
 /**
- * The first applicable blocker, in the order the user wants to act on them:
- * changes requested → threads → conflicts → failing checks. Null when
- * nothing blocks.
+ * Everything blocking `pr`, in the order the user wants to act on it: changes
+ * requested → threads → conflicts → failing checks. Empty when nothing blocks.
  */
-function firstBlocker(pr: PrInfo): PrBlocker | null {
+export function prBlockers(pr: PrInfo): PrBlocker[] {
+  const blockers: PrBlocker[] = [];
   if (pr.reviewDecision === "CHANGES_REQUESTED") {
-    return { kind: "changes-requested" };
+    blockers.push({ kind: "changes-requested" });
   }
   if (pr.unresolvedThreads != null && pr.unresolvedThreads > 0) {
-    return { kind: "threads", count: pr.unresolvedThreads };
+    blockers.push({ kind: "threads", count: pr.unresolvedThreads });
   }
-  if (pr.hasConflicts === true) return { kind: "conflicts" };
+  if (pr.hasConflicts === true) blockers.push({ kind: "conflicts" });
   if (pr.checks != null && pr.checks.failing > 0) {
-    return {
+    blockers.push({
       kind: "checks",
       failing: (pr.checkRuns ?? [])
         .filter((run) => run.status === "failing")
@@ -92,9 +92,9 @@ function firstBlocker(pr: PrInfo): PrBlocker | null {
       failingCount: pr.checks.failing,
       passing: pr.checks.passing,
       total: pr.checks.total,
-    };
+    });
   }
-  return null;
+  return blockers;
 }
 
 /**
@@ -110,7 +110,7 @@ export function prVerdict(pr: PrInfo): PrVerdict {
     return { readiness: "closed", stage: null, blocker: null };
   }
 
-  const blocker = firstBlocker(pr);
+  const blocker = prBlockers(pr)[0];
 
   // Auto-merge armed or sitting in the merge queue: someone has already said
   // "ship it", so that outranks a failing check (often a flaky shard the

@@ -237,8 +237,9 @@ export class HostProxy {
   /** Each pane's last published Agent status; live, so never cached on disk. */
   private paneStatusList = new Map<string, PaneAgentStatusUpdate>();
   /** Each pane's last published Program status with records; live, not cached. */
-  private prBriefList = new Map<string, PanePrBrief>();
   private programStatusList = new Map<string, PaneProgramStatus>();
+  /** The host's PR briefs in hand, by pane. */
+  private prBriefList = new Map<string, PanePrBrief>();
   private workspaces: Record<string, LayoutEntry> = {};
   private lastActive: string | null = null;
 

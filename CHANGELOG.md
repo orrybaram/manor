@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.28.4] - 2026-12-03
+
+### Features
+
+- **Dashboard**
+  - The dashboard lists every open PR you opened in a Manor project, even when its branch isn't in a workspace.
+  - You can open, fix and merge your PRs that have no workspace. They also show in Needs you, but send no desktop notifications.
+
+### Fixes
+
+- Terminal: Closing a browser pane no longer turns the text in the Claude terminal beside it into staircases.
+- Workspaces: Checking out an existing branch keeps its exact name, so `fix--login` no longer becomes `fix-login`.
+
+### Improvements
+
+- **Needs you**
+  - Needs you shows every row.
+  - A PR is left out of Needs you while an agent Manor asked is fixing it.
+
 ## [0.28.3] - 2026-12-01
 
 ### Fixes

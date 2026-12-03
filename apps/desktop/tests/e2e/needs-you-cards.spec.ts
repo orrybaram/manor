@@ -439,6 +439,7 @@ test("Filter: hides kinds from the list and the sidebar count, and survives a re
   const filter = section.getByRole("button", { name: /^Filter Needs you/ });
   await expect(rows).toHaveCount(CASES.length, { timeout: 60_000 });
   await expect(navCount).toHaveText(String(CASES.length));
+  await window.waitForTimeout(1_000); // The dashboard fades in.
   await shot("1-nothing-hidden");
 
   // By keyboard: open, arrow to a kind, untick it.

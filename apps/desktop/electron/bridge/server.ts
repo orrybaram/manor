@@ -39,7 +39,7 @@ import type {
   BroadcastSource,
   RendererBroadcast,
 } from "../renderer-broadcast";
-import { onAttachmentChange, ownerOf, releaseViewer } from "../pty-attachments";
+import { onAttachmentChange, ownerOf, releaseViewer, viewersOf } from "../pty-attachments";
 import type { EventArgs, EventNs, EventOf } from "./events";
 import { byPane, type Caller, type HandlerCtx, type HandlerTable, type RouteRule } from "./method";
 import {
@@ -591,7 +591,7 @@ export class BridgeServer<D extends BridgeServerDeps> {
   }
 
   /**
-   * A pane's winsize owner changed: tell every connection watching it whether
+   * A pane's winsize owner changed: tell every connection holding it whether
    * it is the owner now.
    *
    * The grid comes from the daemon rather than from whoever just attached,
@@ -613,10 +613,13 @@ export class BridgeServer<D extends BridgeServerDeps> {
     // connection here matches: everyone is told `owner: false`.
     const owner = ownerOf(paneId);
     // One frame per connection, not one fanned out: `owner` is each
-    // connection's own answer. Subscription is still honoured — a viewer
-    // that never asked about this pane does not hear that it isn't the owner
-    // of it.
-    for (const id of this.connections.keys()) {
+    // connection's own answer. Only to those holding the pane: one that let
+    // it go has nothing to follow. A remounting pane is subscribed between
+    // its detach and its create, and "follow the old grid" there shrinks its
+    // new terminal under output drawn at the new width. Its create's answer
+    // says who owns the winsize. Read after the await, so it is who holds it
+    // now. Subscription is still honoured.
+    for (const { connectionId: id } of viewersOf(paneId)) {
       const isOwner = owner?.connectionId === id;
       const args: EventArgs<"pty", "winsizeOwner"> = [
         { paneId, cols: grid.cols, rows: grid.rows, owner: isOwner },

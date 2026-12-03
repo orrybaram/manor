@@ -426,6 +426,11 @@ export function isHeld(paneId: string): boolean {
   return processAttachments.isHeld(paneId);
 }
 
+/** `PtyAttachments.viewersOf`, on the process's registry. */
+export function viewersOf(paneId: string): readonly Viewer[] {
+  return processAttachments.viewersOf(paneId);
+}
+
 /** `PtyAttachments.wouldOwn`, on the process's registry. */
 export function wouldOwn(paneId: string, viewer: Viewer): boolean {
   return processAttachments.wouldOwn(paneId, viewer);

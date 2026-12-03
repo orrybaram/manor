@@ -16,7 +16,6 @@ import type { ProjectInfo, WorkspaceInfo } from "../../../store/project-store";
 import { navigateToAgent } from "../../../utils/agent-navigation";
 import { navigateToPane } from "../../../utils/pane-navigation";
 import type { NewWorkspaceHandler } from "../../../lib/start-issue-work";
-import { startAgentInBackground } from "../../../lib/agent-prompt-launch";
 import { fetchPrs } from "../../../hooks/usePrWatcher";
 import { toast } from "../../../toast";
 import { ghRepoOf } from "../../../lib/gh-repo";
@@ -281,8 +280,14 @@ function FixWithAgentButton(props: FixWithAgentButtonProps) {
       }
       // Stay on the Dashboard: the agent works in the background, and
       // the toast says so.
-      startAgentInBackground(workspace.path, prompt, project.hostId);
-      toast.info(`Agent is fixing #${pr.number}`, {
+      // Loaded on click: it reads the agent store, which a row need not.
+      const { briefWorkspaceAgent } = await import("../../../lib/brief-agent");
+      const delivery = await briefWorkspaceAgent(workspace.path, prompt, project.hostId, {
+        brief: { prUrl: pr.url, blocker: context.kind },
+        background: true,
+      });
+      const who = delivery.kind === "sent" ? delivery.agentName : "Agent";
+      toast.info(`${who} is fixing #${pr.number}`, {
         id: toastId,
         detail: `Working in ${workspace.name ?? workspace.branch}. It shows up here again if it needs you.`,
       });

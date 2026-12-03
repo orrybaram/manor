@@ -212,6 +212,7 @@ import { assertOwned, type OwnershipState } from "./ownership";
 import type { HostRelay, HostRemoteControl, HostServerStatus } from "./relay";
 import type { HostWinsize } from "./winsize";
 import { hostProgramStatus } from "../bridge/handlers/program-status";
+import { hostPrBriefs } from "../bridge/handlers/pr-briefs";
 
 /**
  * Everything the host table reads: what every server composes
@@ -577,6 +578,7 @@ const METHODS = flatten({
   },
   // Each of this host's panes' Program status (OSC 7501).
   programStatus: hostProgramStatus,
+  prBriefs: hostPrBriefs,
   // This host's agent stores, read-only.
   sessions: {
     list: method(sessionsList),

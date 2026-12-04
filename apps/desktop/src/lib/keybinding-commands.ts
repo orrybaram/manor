@@ -38,6 +38,7 @@ import { findPanelWithTab } from "./layout/workspace-layout";
 import { isWebApp } from "./platform";
 import { isHostServer } from "../bridge/connection";
 import { fileBlameAvailable, toggleBlame } from "../components/workspace-panes/FilePane/file-blame";
+import { fileWrapAvailable, toggleWrap } from "../components/workspace-panes/FilePane/file-wrap";
 import { currentLayoutMode } from "../hooks/useLayoutMode";
 import { openSearchInActiveWorkspace } from "./open-in-file-pane";
 import {
@@ -216,6 +217,10 @@ export function createSharedCommandContext(
     toggleFileBlame: () => {
       const paneId = selectFocusedPaneOfActiveTab(useAppStore.getState());
       if (paneId && fileBlameAvailable(paneId)) toggleBlame();
+    },
+    toggleFileWrap: () => {
+      const paneId = selectFocusedPaneOfActiveTab(useAppStore.getState());
+      if (paneId && fileWrapAvailable(paneId)) toggleWrap();
     },
     searchInWorkspace: openSearchInActiveWorkspace,
     copyToClipboard,

@@ -47,6 +47,7 @@ import {
   type LaneMark,
 } from "./change-marks";
 import { blameGutter, setBlame } from "./blame-gutter";
+import { useWrapPref } from "../file-wrap";
 import { unfoldAt, unifiedDiff } from "./diff-view";
 import { createFindPanel } from "./search-panel";
 import { commentPosition, diffComments, flashComment, reviewComments } from "./diff-comments";
@@ -151,7 +152,7 @@ type CodeEditorProps = {
  * right edge marks where they are in the whole file. ⌥↑/⌥↓, and the pane
  * header's ↑/↓ (`jumpToEdit`), move between the changes while nothing is
  * unsaved. With blame on, a column right of the code says which commit
- * each line came from.
+ * each line came from. Long lines wrap while wrapping is on (`useWrapPref`).
  *
  * With a `diffBase` it shows the file as a diff against it instead, still
  * editable, and the change marks step aside: the diff marks every change.
@@ -258,6 +259,8 @@ export function CodeEditor({
     const diff = new Compartment();
     const marks = new Compartment();
     const blameColumn = new Compartment();
+    const wrap = new Compartment();
+    const wrapping = (on: boolean) => (on ? EditorView.lineWrapping : []);
     let blameShown = false;
     let shownBase = diffBase;
     // The last marks the diff sent, to put back when the diff view leaves.
@@ -326,6 +329,7 @@ export function CodeEditor({
           codeFolding(),
           foldGutter(),
           blameColumn.of([]),
+          wrap.of(wrapping(useWrapPref.getState().on)),
           bracketMatching(),
           highlightSelectionMatches(),
           search({ top: true, createPanel: createFindPanel }),
@@ -400,6 +404,9 @@ export function CodeEditor({
             : blameColumn.reconfigure(blameGutter(next, doc)),
       });
       blameShown = next !== null;
+    });
+    const stopWrap = useWrapPref.subscribe(({ on }) => {
+      if (!destroyed) view.dispatch({ effects: wrap.reconfigure(wrapping(on)) });
     });
     showDiffRef.current = (base) => {
       if (destroyed || base === shownBase) return;
@@ -481,6 +488,7 @@ export function CodeEditor({
       stopComments();
       stopMarks?.();
       stopBlame?.();
+      stopWrap();
       showDiffRef.current = null;
       stopJumps();
       markClickedRef.current = null;

@@ -2,10 +2,12 @@ import { useMemo, useState } from "react";
 import ArrowUp from "lucide-react/dist/esm/icons/arrow-up";
 import ArrowDown from "lucide-react/dist/esm/icons/arrow-down";
 import History from "lucide-react/dist/esm/icons/history";
+import WrapText from "lucide-react/dist/esm/icons/wrap-text";
 import { useOpenFileStore } from "../../../store/open-file-store";
 import { Tooltip } from "../../ui/Tooltip/Tooltip";
 import { AgentChip } from "./AgentChip";
 import { useFileBlameAvailable, toggleBlame, useBlamePref } from "./file-blame";
+import { toggleWrap, useWrapPref } from "./file-wrap";
 import { jumpToEdit, useFileEditNav } from "./file-edit-nav";
 import type { FilesWorkspace } from "./open-file-watches";
 import { useWorkspaceChanges } from "./workspace-changes";
@@ -112,6 +114,30 @@ export function FileBlameToggle({ paneId }: { paneId: string }) {
           <History size={12} />
         </button>
       </span>
+    </Tooltip>
+  );
+}
+
+/** The header's line-wrap toggle: wrap long lines to the pane, for every file pane. */
+export function FileWrapToggle() {
+  const on = useWrapPref((s) => s.on);
+  const label = on ? "Don't wrap lines" : "Wrap lines";
+  return (
+    <Tooltip label={label}>
+      <button
+        type="button"
+        className={`${styles.jumpBtn} ${on ? styles.blameOn : ""}`}
+        aria-label={label}
+        aria-pressed={on}
+        data-testid="file-pane-wrap-toggle"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleWrap();
+        }}
+      >
+        <WrapText size={12} />
+      </button>
     </Tooltip>
   );
 }

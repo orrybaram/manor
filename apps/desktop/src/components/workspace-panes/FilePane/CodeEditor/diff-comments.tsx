@@ -450,8 +450,40 @@ const commentChip = showTooltip.compute(["selection", commentsField], (state): T
   };
 });
 
+/**
+ * How much of the code shows beside the gutter, for the cards: a long line
+ * makes the content wider than the pane, and a card as wide as that runs
+ * off it. Kept in CSS variables on the editor as the pane and gutter change.
+ */
+const commentRoom = ViewPlugin.define((view) => {
+  const measure = () =>
+    view.requestMeasure({
+      key: commentRoom,
+      read: (v) => {
+        const gutter = v.dom.querySelector<HTMLElement>(".cm-gutters")?.offsetWidth ?? 0;
+        return { gutter, room: v.scrollDOM.clientWidth - gutter };
+      },
+      write: ({ gutter, room }, v) => {
+        v.dom.style.setProperty("--cm-comment-left", `${gutter}px`);
+        v.dom.style.setProperty("--cm-comment-room", `${Math.max(room, 0)}px`);
+      },
+    });
+  measure();
+  return {
+    update(update) {
+      if (update.geometryChanged) measure();
+    },
+  };
+});
+
 const commentTheme = EditorView.theme({
+  // Held to the code in view, and against the gutter as the code scrolls
+  // sideways, so a card beside a long line stays where it can be read.
   ".cm-reviewComment": {
+    position: "sticky",
+    left: "var(--cm-comment-left, 0px)",
+    boxSizing: "border-box",
+    maxWidth: "var(--cm-comment-room, 100%)",
     padding: "4px 12px 6px 8px",
     borderLeft: "2px solid var(--accent)",
     marginLeft: "2px",
@@ -480,5 +512,5 @@ const commentTheme = EditorView.theme({
  * `reviewComments` in the editor.
  */
 export function diffComments(): Extension {
-  return [commentWidgets, commentedLines, commentChip, commentTheme];
+  return [commentWidgets, commentedLines, commentChip, commentRoom, commentTheme];
 }

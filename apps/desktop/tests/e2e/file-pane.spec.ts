@@ -1556,3 +1556,62 @@ test("the file pane's drawer survives a move, and the keyboard drives it and its
   await expect(drawer).toHaveAttribute("data-mode", "scm");
   await window.screenshot({ path: shot(testInfo, "after-move") });
 });
+
+test("a comment keeps to a readable width beside long lines, and the header wraps lines", async ({
+  app,
+  window,
+  tempHome,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  installLightTheme(tempHome);
+  await bootWorkspaceWithTerminal(app, window, tempHome, "ws-wrap");
+  const termId = await activePaneId(window);
+  await awaitShellReady(window, tempHome, termId);
+  const ws = await seedWidget(window, tempHome);
+  const widget = path.join(ws, "src", "components", "Widget.tsx");
+  git(ws, "add -A");
+  git(ws, 'commit -qm "baseline"');
+  const long = `  // ${"a long comment that runs well past the pane's right edge ".repeat(8)}`;
+  fs.writeFileSync(widget, WIDGET.replace("Clicked", "Pressed") + long + "\n");
+
+  await openFileFromPalette(window);
+  await pane(window).locator('[data-testid="file-pane-scm-button"]').click();
+  const drawer = pane(window).locator('[data-testid="file-pane-drawer"]');
+  const row = drawer.locator('[data-testid="scm-row"][data-path="src/components/Widget.tsx"]');
+  await expect(row).toHaveAttribute("data-letter", "M", { timeout: 30_000 });
+  await row.locator("button").first().click();
+  const editor = pane(window).locator('[data-testid="file-pane-editor"]');
+  await expect(editor.locator(".cm-changedLine").first()).toBeVisible();
+
+  // The long line makes the code wider than the pane; a comment on another
+  // line stays at its measure rather than taking that width.
+  await editor.locator(".cm-changedLine", { hasText: "Pressed" }).click();
+  await window.keyboard.press("End");
+  await window.keyboard.press("Shift+Home");
+  await window.locator('[data-testid="diff-comment-chip"]').click();
+  const composer = editor.locator('[data-testid="diff-comment-composer"]');
+  await composer.locator("textarea").fill("remove this file");
+  const scroller = editor.locator(".cm-scroller");
+  const overflows = () => scroller.evaluate((el) => el.scrollWidth > el.clientWidth);
+  await expect.poll(overflows).toBe(true);
+  // Scrolled sideways (End took it there), it still sits inside the code in view.
+  expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  const box = (await composer.boundingBox())!;
+  const view = (await scroller.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(720);
+  expect(box.x).toBeGreaterThanOrEqual(view.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(view.x + view.width);
+  await window.screenshot({ path: shot(testInfo, "composer-max-width") });
+
+  // The header's toggle wraps the long line to the pane, and turns it back off.
+  const wrap = header(window).locator('[data-testid="file-pane-wrap-toggle"]');
+  await expect(wrap).toHaveAttribute("aria-pressed", "false");
+  await wrap.click();
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  await expect(editor.locator(".cm-content.cm-lineWrapping")).toHaveCount(1);
+  await expect.poll(overflows).toBe(false);
+  await window.screenshot({ path: shot(testInfo, "wrapped") });
+  await wrap.click();
+  await expect(editor.locator(".cm-lineWrapping")).toHaveCount(0);
+  await expect.poll(overflows).toBe(true);
+});

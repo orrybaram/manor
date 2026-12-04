@@ -102,6 +102,8 @@ export interface SharedCommandContext {
   togglePaneChat(paneId: string): void;
   /** Show or hide blame in file panes, if the focused pane's file can be blamed. */
   toggleFileBlame(): void;
+  /** Wrap long lines in file panes, or stop, if the focused pane shows a file. */
+  toggleFileWrap(): void;
   /** Open the Search view of the active tab's file pane, or of a new one. */
   searchInWorkspace(): void;
   copyToClipboard(text: string, label: string): void;
@@ -948,6 +950,14 @@ export const COMMANDS: readonly CommandDef[] = [
     // The phone's file pane doesn't show blame.
     web: false,
     run: (ctx) => ctx.toggleFileBlame(),
+  },
+  {
+    id: "toggle-file-wrap",
+    label: "Toggle Line Wrap",
+    category: "workspace",
+    defaultCombo: null,
+    scope: "any",
+    run: (ctx) => ctx.toggleFileWrap(),
   },
   {
     // Quick open: the active workspace's files, fuzzy-matched by name.

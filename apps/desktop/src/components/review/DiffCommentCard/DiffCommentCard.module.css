@@ -15,6 +15,9 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
+  /* Prose, not code: a line of a comment reads best at a measure, however
+     wide the longest line of code makes the editor beside it. */
+  max-width: 720px;
   /* The card is a block in the code, not a line of it: an inherited
      `white-space: pre-wrap` would turn its indentation into layout. */
   white-space: normal;

@@ -45,6 +45,7 @@ import SquareArrowOutUpRight from "lucide-react/dist/esm/icons/square-arrow-out-
 import SquareTerminal from "lucide-react/dist/esm/icons/square-terminal";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2";
 import Undo2 from "lucide-react/dist/esm/icons/undo-2";
+import WrapText from "lucide-react/dist/esm/icons/wrap-text";
 import type { CommandItem, CategoryConfig } from "./types";
 import { useConnection } from "../../bridge/connection";
 import type { SettingsPageId } from "../settings/SettingsModal/SettingsModal";
@@ -63,6 +64,7 @@ import { requestUi } from "../../utils/ui-request";
 import { isWebApp } from "../../lib/platform";
 import { availableCommands, getCommand } from "../../lib/commands";
 import { useBlamePref, useFileBlameAvailable } from "../workspace-panes/FilePane/file-blame";
+import { useFileWrapAvailable, useWrapPref } from "../workspace-panes/FilePane/file-wrap";
 import type { ActivePort } from "../../electron.d.ts";
 import { isRemoteHost } from "../../lib/hosts";
 import { HOME_PATH, isHomePath } from "../../lib/home-path";
@@ -136,6 +138,8 @@ export function useCommands({
   const focusedPaneId = useAppStore(selectFocusedPaneOfActiveTab);
   const blameAvailable = useFileBlameAvailable(focusedPaneId ?? "");
   const blameOn = useBlamePref((s) => s.on);
+  const wrapAvailable = useFileWrapAvailable(focusedPaneId ?? "");
+  const wrapOn = useWrapPref((s) => s.on);
   const panelCount = useAppStore((s) => {
     const layout = selectActiveLayout(s);
     return layout ? Object.keys(layout.panels).length : 0;
@@ -269,6 +273,17 @@ export function useCommands({
               // another panel's tab bar, which phone mode disables — the
               // palette is how a phone moves a tab.
               keywords: ["move", "tab", "panel"],
+            },
+          ]
+        : []),
+      // Only for a focused file pane.
+      ...(wrapAvailable
+        ? [
+            {
+              command: "toggle-file-wrap",
+              label: wrapOn ? "Don't Wrap Lines" : "Wrap Lines",
+              icon: <WrapText size={14} />,
+              keywords: ["wrap", "word wrap", "soft wrap", "lines", "file", "editor", "toggle"],
             },
           ]
         : []),
@@ -877,6 +892,8 @@ export function useCommands({
     panelCount,
     blameAvailable,
     blameOn,
+    wrapAvailable,
+    wrapOn,
     isHostServer,
     remoteControlOn,
   ]);

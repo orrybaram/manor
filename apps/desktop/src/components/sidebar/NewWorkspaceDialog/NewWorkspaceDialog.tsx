@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useMemo } from "react";
+import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import X from "lucide-react/dist/esm/icons/x";
 import Loader2 from "lucide-react/dist/esm/icons/loader-2";
@@ -137,6 +137,8 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
   const [agentPrompt, setAgentPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  /** Set on open: focus the name once the dialog has rendered its fields enabled. */
+  const [focusNamePending, setFocusNamePending] = useState(false);
   /**
    * "Set up on another host…": the project it was opened from, pinned so
    * the set up keeps its source while the new project joins and becomes the
@@ -473,12 +475,18 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
     setError(null);
     setIsCreating(false);
     setCloneSession(null);
-    // Defer focus to the next frame: the setState calls above re-render the
-    // dialog (e.g. switching back to "new" mode unmounts the existing-mode
-    // input). Focusing synchronously here lands on the old, about-to-unmount
-    // input and the focus is lost. rAF runs after React commits the new tree.
-    requestAnimationFrame(() => nameRef.current?.focus());
+    setFocusNamePending(true);
   };
+
+  // Focus the name after the reset above commits, not in this handler or a
+  // frame later: until then the form may still be disabled by the last
+  // create (a disabled input ignores focus, leaving it in the terminal) or
+  // show the existing-mode input that is about to unmount.
+  useEffect(() => {
+    if (!focusNamePending || isCreating) return;
+    setFocusNamePending(false);
+    nameRef.current?.focus();
+  }, [focusNamePending, isCreating]);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {

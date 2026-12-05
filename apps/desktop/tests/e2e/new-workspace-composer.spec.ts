@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
-import { expect, importSeededProject, test } from "./fixtures";
+import { createWorkspace, expect, importSeededProject, openTerminalTab, test } from "./fixtures";
 import { setAgentCommand } from "./helpers/settings";
 
 /**
@@ -431,6 +431,25 @@ test("Set up on another host… opens the set-up dialog from the host chip", asy
     await window.keyboard.press("Escape");
     await expect(dialog(window)).toBeHidden();
   }
+});
+
+test("after a create, Cmd+Shift+N from a terminal focuses the name, not the terminal", async ({
+  app,
+  window,
+  tempHome,
+}) => {
+  await importSeededProject(app, window, tempHome);
+  // The last create leaves the form disabled while the dialog closes; the
+  // next opening must still reach the name.
+  await createWorkspace(window, "first");
+  await openTerminalTab(window);
+  await window.locator('[data-testid="terminal-pane"]:visible').first().click();
+  await expect(window.locator(".xterm-helper-textarea:visible").first()).toBeFocused();
+
+  await openDialog(window);
+  await window.keyboard.type("second");
+  await expect(nameInput(window)).toHaveValue("second");
+  await shot(window, "focus-after-create");
 });
 
 test("the card fits at phone width", async ({ app, window, tempHome }) => {

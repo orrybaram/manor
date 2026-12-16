@@ -178,6 +178,29 @@ describe("composeAgentCommand", () => {
     ).toBe("claude --verbose --model claude-opus-4-6 && echo done");
   });
 
+  it("keeps custom non-builtin commands distinct from claude and lets users switch away", () => {
+    expect(parseAgentCommand("aider --watch")).toMatchObject({
+      kind: null,
+      model: null,
+      baseCommand: "aider --watch",
+    });
+    expect(agentSupportsModelFlag(null)).toBe(false);
+    expect(
+      composeAgentCommand({
+        currentCommand: "aider --watch",
+        selectedAgentCommand: "claude",
+        model: "claude-sonnet-4-6",
+      }),
+    ).toBe("claude --model claude-sonnet-4-6");
+    expect(
+      composeAgentCommand({
+        currentCommand: "aider --watch",
+        selectedAgentCommand: "aider --watch",
+        model: null,
+      }),
+    ).toBe("aider --watch");
+  });
+
   it("resolves effectiveAgentCommand consistently", () => {
     expect(effectiveAgentCommand(null)).toBe("claude");
     expect(effectiveAgentCommand("  codex --yolo  ")).toBe("codex --yolo");

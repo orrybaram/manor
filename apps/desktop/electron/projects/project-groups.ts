@@ -9,8 +9,8 @@
  * - a group has at most one member per host;
  * - a group has at least two members (the last-but-one leaving dissolves it).
  *
- * A group also holds the settings its members share: name, color, agent
- * command, Linear association, theme and custom commands. Reads resolve
+ * A group also holds the settings its members share: name, color, Linear
+ * association, theme and custom commands (`agentCommand` stays per host). Reads resolve
  * group first, then project (`resolveShared`); a project leaving takes the
  * group's values with it, so it keeps its look (`copySharedOnto`).
  */

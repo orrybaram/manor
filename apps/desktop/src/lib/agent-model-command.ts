@@ -39,7 +39,7 @@ const AGENT_KIND_TOKENS: ReadonlyArray<{ kind: string; tokens: readonly string[]
 
 const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
-export function agentKindFromCommand(command: string): string {
+export function agentKindFromCommand(command: string): string | null {
   const tokens = tokenize(commandAfterCd(command));
   let idx = 0;
   // Skip leading VAR=value env assignments (and bare `env` wrapper + flags/assignments)
@@ -77,7 +77,7 @@ export function agentKindFromCommand(command: string): string {
     }
     if (best) return best.kind;
   }
-  return "claude";
+  return null;
 }
 
 interface Token {
@@ -178,8 +178,8 @@ function formatModelArg(model: string): string {
 export interface ParsedAgentCommand {
   /** Effective command string (never empty; defaults to `DEFAULT_AGENT_COMMAND`). */
   effectiveCommand: string;
-  /** Derived agent kind (e.g. `"claude"`, `"codex"`, `"pi"`). */
-  kind: string;
+  /** Known built-in agent kind (e.g. `"claude"`, `"codex"`), or `null` for a custom CLI. */
+  kind: string | null;
   /** Model value extracted from `--model` / `-m`, or `null` when none is set. */
   model: string | null;
   /** Command with `--model` / `-m` removed, preserving all other flags and wrappers. */
@@ -190,9 +190,9 @@ export interface ParsedAgentCommand {
   tailCommand: string;
 }
 
-/** Whether `kind` accepts a `--model` flag on the command line. */
-export function agentSupportsModelFlag(kind: string): boolean {
-  return !NO_MODEL_FLAG_KINDS.has(kind);
+/** Whether `kind` is a known built-in agent whose CLI accepts `--model`. */
+export function agentSupportsModelFlag(kind: string | null): boolean {
+  return kind !== null && !NO_MODEL_FLAG_KINDS.has(kind);
 }
 
 /** The command a project-host actually runs when `agentCommand` may be null/blank. */
@@ -285,7 +285,7 @@ export function composeAgentCommand(input: ComposeAgentCommandInput): string {
   const current = parseAgentCommand(input.currentCommand);
   const selected = parseAgentCommand(input.selectedAgentCommand);
 
-  const sameKind = current.kind === selected.kind;
+  const sameKind = current.kind !== null && current.kind === selected.kind;
   const source = sameKind ? current : selected;
   const kind = selected.kind;
   const model = input.model?.trim() || null;

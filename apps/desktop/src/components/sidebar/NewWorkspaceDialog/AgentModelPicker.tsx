@@ -57,17 +57,18 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
   const supportsModel = agentSupportsModelFlag(activeKind);
   const { data: discoveredModels, isLoading: loadingModels } = useQuery({
     queryKey: ["host-models", hostId, activeKind],
-    queryFn: () => window.electronAPI.hosts.discoverModels(hostId!, activeKind),
-    enabled: open && !!hostId && supportsModel,
+    queryFn: () => window.electronAPI.hosts.discoverModels(hostId!, activeKind!),
+    enabled: open && !!hostId && activeKind !== null && supportsModel,
     staleTime: 120_000,
   });
 
   // Build agent options from installed CLIs on the target host, always keeping
   // the currently active agent/command selectable even before discovery settles
-  // or when a custom command is configured.
+  // or when a custom non-builtin command is configured.
   const { agentOptions, agentSelectValue } = useMemo(() => {
     const discovered = discoveredAgents ?? [];
-    const matched = discovered.find((a) => a.kind === activeKind);
+    const matched =
+      activeKind !== null ? discovered.find((a) => a.kind === activeKind) : undefined;
     const opts: SearchableSelectOption[] = discovered.map((a) => ({
       value: a.command,
       label: a.name,
@@ -75,7 +76,9 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
     if (!matched) {
       opts.unshift({
         value: parsedSelected.baseCommand,
-        label: AGENT_KIND_LABELS[activeKind] ?? parsedSelected.baseCommand,
+        label:
+          (activeKind !== null ? AGENT_KIND_LABELS[activeKind] : undefined) ??
+          parsedSelected.baseCommand,
       });
     }
     return {

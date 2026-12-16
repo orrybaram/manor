@@ -82,6 +82,7 @@ describe("stop keys for send_to_session", () => {
     expect(interruptKeysFor("crush")).toEqual(["\x1b", "\x1b"]);
     expect(interruptKeysFor("gemini")).toEqual(["\x1b"]);
     expect(interruptKeysFor("copilot")).toEqual(["\x1b"]);
+    expect(interruptKeysFor("agy")).toEqual(["\x1b"]);
     expect(interruptKeysFor("claude")).toEqual(["\x1b"]);
     expect(interruptKeysFor("codex")).toEqual(["\x03"]);
     expect(interruptKeysFor("custom", "\x07")).toEqual(["\x07"]);

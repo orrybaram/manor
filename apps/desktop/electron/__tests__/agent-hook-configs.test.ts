@@ -4,13 +4,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseAgentHookEvent } from "../agent-hook-events";
 import {
+  AGY_HOOK_EVENTS,
   COPILOT_HOOK_EVENTS,
   GEMINI_HOOK_EVENTS,
   copilotHooksFile,
   hookCommand,
+  withAgyHooks,
   withGeminiHooks,
 } from "../agent-hook-configs";
-import { CopilotConnector, GeminiConnector } from "../agent-connectors";
+import { AgyConnector, CopilotConnector, GeminiConnector } from "../agent-connectors";
 
 // Which CLIs are "installed": the real lookup reads this machine's PATH.
 const installed = vi.hoisted(() => new Set<string>());
@@ -47,19 +49,32 @@ describe("hook event mapping", () => {
     });
   });
 
+  it("maps Antigravity CLI's events onto Manor's", () => {
+    expect(Object.fromEntries(AGY_HOOK_EVENTS.map((e) => [e.event, e.manor]))).toEqual({
+      SessionStart: "SessionStart",
+      PreInvocation: "UserPromptSubmit",
+      PreToolUse: "PreToolUse",
+      PostToolUse: "PostToolUse",
+      Stop: "Stop",
+    });
+  });
+
   it("reports every mapped event as one Manor's hook listener takes, with the status it implies", () => {
     const status = (kind: string, manor: string) => {
       const params = new URLSearchParams({ paneId: "p", eventType: manor, kind, sessionId: "s" });
       if (manor === "Notification") params.set("notificationKind", "permission_prompt");
-      const parsed = parseAgentHookEvent(params, new Set(["gemini", "copilot"]));
+      const parsed = parseAgentHookEvent(params, new Set(["gemini", "copilot", "agy"]));
       if (!parsed.ok) throw new Error(parsed.reason);
       return parsed.event.status;
     };
     for (const e of GEMINI_HOOK_EVENTS) status("gemini", e.manor);
     for (const e of COPILOT_HOOK_EVENTS) status("copilot", e.manor);
+    for (const e of AGY_HOOK_EVENTS) status("agy", e.manor);
     expect(status("gemini", "UserPromptSubmit")).toBe("thinking");
     expect(status("gemini", "Notification")).toBe("requires_input");
     expect(status("copilot", "Stop")).toBe("responded");
+    expect(status("agy", "UserPromptSubmit")).toBe("thinking");
+    expect(status("agy", "Stop")).toBe("responded");
   });
 
   it("runs the hook script silently, with the kind and event in its env, never failing", () => {
@@ -68,6 +83,9 @@ describe("hook event mapping", () => {
     );
     expect(hookCommand("copilot", { event: "notification", manor: "Notification" }, SCRIPT)).toContain(
       "MANOR_HOOK_NOTIFICATION=permission_prompt",
+    );
+    expect(hookCommand("agy", { event: "Stop", manor: "Stop" }, "/a b/notify.sh")).toBe(
+      "MANOR_HOOK_KIND=agy MANOR_HOOK_EVENT=Stop '/a b/notify.sh' 2>/dev/null || printf '{}\\n'",
     );
   });
 });
@@ -233,6 +251,62 @@ describe("registerHooks on disk", () => {
     expect(new CopilotConnector().registerHooks(SCRIPT)).toEqual([]);
     expect(fs.existsSync(path.join(home, ".copilot", "hooks", "manor.json"))).toBe(true);
     expect(fs.existsSync(path.join(home, "cp", "hooks", "manor.json"))).toBe(true);
+  });
+
+  it("writes Antigravity hooks only when agy or ~/.gemini/antigravity-cli is present, not for ~/.gemini alone", () => {
+    // Having ~/.gemini from Gemini CLI alone must not create ~/.gemini/config/hooks.json.
+    fs.mkdirSync(path.join(home, ".gemini"));
+    expect(new AgyConnector().registerHooks(SCRIPT)).toEqual([]);
+    expect(fs.existsSync(path.join(home, ".gemini", "config", "hooks.json"))).toBe(false);
+
+    // Installing agy writes the manor entry while preserving any other named hooks.
+    installed.add("agy");
+    const hooksPath = path.join(home, ".gemini", "config", "hooks.json");
+    fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
+    fs.writeFileSync(hooksPath, JSON.stringify({ "lint-checker": { Stop: [{ type: "command", command: "./lint.sh" }] } }));
+    expect(new AgyConnector().registerHooks(SCRIPT)).toEqual([]);
+    const parsed = JSON.parse(fs.readFileSync(hooksPath, "utf-8")) as Record<string, unknown>;
+    expect(parsed["lint-checker"]).toEqual({ Stop: [{ type: "command", command: "./lint.sh" }] });
+    const manor = parsed.manor as Record<string, Array<Record<string, unknown>>>;
+    expect(Object.keys(manor).sort()).toEqual(AGY_HOOK_EVENTS.map((e) => e.event).sort());
+    // Flat handlers for SessionStart / PreInvocation / Stop; grouped matcher+hooks for PreToolUse / PostToolUse.
+    expect(manor.SessionStart[0]).toMatchObject({ type: "command", timeout: 5 });
+    expect(manor.PreToolUse[0]).toMatchObject({ matcher: "*" });
+    expect(Array.isArray(manor.PreToolUse[0].hooks)).toBe(true);
+
+    // Idempotent on second run.
+    const mtime = fs.statSync(hooksPath).mtimeMs;
+    expect(new AgyConnector().registerHooks(SCRIPT)).toEqual([]);
+    expect(fs.statSync(hooksPath).mtimeMs).toBe(mtime);
+  });
+
+  it("installs Antigravity hooks when ~/.gemini/antigravity-cli exists even if agy is not on PATH", () => {
+    fs.mkdirSync(path.join(home, ".gemini", "antigravity-cli"), { recursive: true });
+    expect(new AgyConnector().registerHooks(SCRIPT)).toEqual([]);
+    expect(fs.existsSync(path.join(home, ".gemini", "config", "hooks.json"))).toBe(true);
+  });
+
+  it.each([
+    ["malformed JSON", "{not valid json"],
+    ["null", "null"],
+    ["an array", "[1, 2]"],
+  ])("leaves Antigravity hooks.json that is %s untouched, with a warning", (_what, text) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    installed.add("agy");
+    const hooksPath = path.join(home, ".gemini", "config", "hooks.json");
+    fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
+    fs.writeFileSync(hooksPath, text);
+    const warnings = new AgyConnector().registerHooks(SCRIPT);
+    expect(warnings).toHaveLength(1);
+    expect(fs.readFileSync(hooksPath, "utf-8")).toBe(text);
+  });
+});
+
+describe("withAgyHooks", () => {
+  it("is idempotent and returns the same object reference when unchanged", () => {
+    const once = withAgyHooks({}, SCRIPT);
+    expect(withAgyHooks(once, SCRIPT)).toBe(once);
+    expect(withAgyHooks(JSON.parse(JSON.stringify(once)), SCRIPT)).toEqual(once);
   });
 });
 

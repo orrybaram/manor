@@ -19,6 +19,7 @@ const AGENT_KIND_TOKENS: Array<{ kind: string; tokens: string[] }> = [
   { kind: "gemini", tokens: ["gemini"] },
   { kind: "copilot", tokens: ["copilot"] },
   { kind: "crush", tokens: ["crush"] },
+  { kind: "agy", tokens: ["agy"] },
 ];
 
 /**

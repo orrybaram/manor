@@ -188,6 +188,7 @@ export const WELCOME_AGENTS: readonly WelcomeAgent[] = [
   { kind: "gemini", label: "Gemini CLI", name: "Gemini", command: "gemini" },
   { kind: "copilot", label: "Copilot CLI", name: "Copilot", command: "copilot" },
   { kind: "crush", label: "Crush", name: "Crush", command: "crush" },
+  { kind: "agy", label: "Antigravity", name: "Antigravity", command: "agy" },
 ];
 
 /** Each agent CLI's probe, read for the Your agent step: null facts are still loading. */

@@ -34,6 +34,8 @@ describe("agentKindForProcess", () => {
     expect(agentKindForProcess("gemini")).toBe("gemini");
     expect(agentKindForProcess("copilot")).toBe("copilot");
     expect(agentKindForProcess("/home/me/go/bin/crush")).toBe("crush");
+    expect(agentKindForProcess("agy")).toBe("agy");
+    expect(agentKindForProcess("/Users/me/.local/bin/agy")).toBe("agy");
   });
 
   it("uses the basename, case-insensitively", () => {
@@ -56,6 +58,7 @@ describe("agentKindForProcess", () => {
     // `copilot` holds `pi`, but not as a word.
     expect(kindOf("node /home/me/.local/bin/copilot")).toBe("copilot");
     expect(kindOf("node /opt/lib/node_modules/@charmland/crush/run-crush.js")).toBe("crush");
+    expect(kindOf("/home/me/.local/bin/agy --model gemini-4-neon-high")).toBe("agy");
     expect(kindOf("node /srv/api/server.js")).toBeNull();
   });
 
@@ -66,6 +69,7 @@ describe("agentKindForProcess", () => {
     expect(kindOf("node /Users/me/code/copilot-demo/server.js")).toBeNull();
     expect(kindOf("node /Users/me/code/crush-game/index.js")).toBeNull();
     expect(kindOf("node /Users/me/gemini/node_modules/.bin/vite")).toBeNull();
+    expect(kindOf("node /Users/me/code/agy-tools/index.js")).toBeNull();
     // claude and pi keep matching as words.
     expect(kindOf("node /opt/Claude/bin/run")).toBe("claude");
     expect(kindOf("node /usr/lib/node_modules/pi-coding-agent/dist/cli.js")).toBe("pi");

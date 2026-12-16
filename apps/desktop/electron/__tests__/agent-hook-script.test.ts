@@ -1176,3 +1176,169 @@ describe("agent-hook.js — a `claude -p` nested in another agent's pane", () =>
     }
   });
 });
+
+describe("agent-hook.js — Antigravity CLI (agy) events and stdout contract", () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = path.join(os.tmpdir(), `manor-hook-agy-test-${crypto.randomUUID()}`);
+    fs.mkdirSync(path.join(tmpDir, ".manor"), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, ".manor", "hook-port"), "54321");
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  async function runAgy(
+    rawInput: string,
+    env: Record<string, string | undefined>,
+  ) {
+    const { fn, calls } = makeFetch();
+    const stdout = makeStdout();
+    const stderr = makeStderr();
+    await agentHook.main({
+      argv: ["node", "agent-hook.js"],
+      stdin: makeStdin(rawInput),
+      env: { MANOR_PANE_ID: "pane-1", MANOR_HOOK_KIND: "agy", ...env },
+      homeDir: tmpDir,
+      fetch: fn,
+      stderr,
+      stdout,
+    });
+    const out = stdout.lines.join("");
+    return { calls, out, parsedOut: JSON.parse(out) as Record<string, unknown>, stderr };
+  }
+
+  it("translates SessionStart with conversationId/transcriptPath and emits injectSteps CLI hint", async () => {
+    const { calls, parsedOut } = await runAgy(
+      JSON.stringify({
+        hookEventName: "SessionStart",
+        conversationId: "conv-1",
+        transcriptPath: "/h/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl",
+      }),
+      { MANOR_HOOK_EVENT: "SessionStart" },
+    );
+    expect(calls).toHaveLength(1);
+    const params = new URL(calls[0]!.url).searchParams;
+    expect(params.get("kind")).toBe("agy");
+    expect(params.get("eventType")).toBe("SessionStart");
+    expect(params.get("sessionId")).toBe("conv-1");
+    expect(params.get("transcriptPath")).toContain("transcript.jsonl");
+    const steps = parsedOut.injectSteps as Array<{ systemMessage: { systemMessage: string } }>;
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.systemMessage.systemMessage).toContain("manor --help");
+  });
+
+  it("emits {} on SessionStart when user blanked the hint or outside a Manor pane", async () => {
+    fs.writeFileSync(path.join(tmpDir, ".manor", "session-hints.json"), JSON.stringify({ sessionHint: "   " }));
+    const blanked = await runAgy(
+      JSON.stringify({ hookEventName: "SessionStart", conversationId: "conv-1" }),
+      { MANOR_HOOK_EVENT: "SessionStart" },
+    );
+    expect(blanked.parsedOut).toEqual({});
+
+    const outside = await runAgy(
+      JSON.stringify({ hookEventName: "SessionStart", conversationId: "conv-1" }),
+      { MANOR_PANE_ID: undefined, MANOR_HOOK_EVENT: "SessionStart" },
+    );
+    expect(outside.calls).toHaveLength(0);
+    expect(outside.parsedOut).toEqual({});
+  });
+
+  it("forwards PreInvocation as UserPromptSubmit only when invocationNum is 0 or omitted", async () => {
+    const zero = await runAgy(
+      JSON.stringify({ hookEventName: "PreInvocation", conversationId: "conv-1", invocationNum: 0 }),
+      { MANOR_HOOK_EVENT: "UserPromptSubmit" },
+    );
+    expect(zero.calls).toHaveLength(1);
+    expect(new URL(zero.calls[0]!.url).searchParams.get("eventType")).toBe("UserPromptSubmit");
+    expect(zero.parsedOut).toEqual({});
+
+    const omitted = await runAgy(
+      JSON.stringify({ hookEventName: "PreInvocation", conversationId: "conv-1" }),
+      { MANOR_HOOK_EVENT: "UserPromptSubmit" },
+    );
+    expect(omitted.calls).toHaveLength(1);
+    expect(omitted.parsedOut).toEqual({});
+
+    const followup = await runAgy(
+      JSON.stringify({ hookEventName: "PreInvocation", conversationId: "conv-1", invocationNum: 2 }),
+      { MANOR_HOOK_EVENT: "UserPromptSubmit" },
+    );
+    expect(followup.calls).toHaveLength(0);
+    expect(followup.parsedOut).toEqual({});
+  });
+
+  it("extracts toolCall.id, file authorship on write_file/edit_file, and upgrades error to PostToolUseFailure", async () => {
+    const ok = await runAgy(
+      JSON.stringify({
+        hookEventName: "PostToolUse",
+        conversationId: "conv-1",
+        toolCall: { id: "toolu_01", name: "edit_file", args: { Path: "/repo/src/a.ts" } },
+      }),
+      { MANOR_HOOK_EVENT: "PostToolUse" },
+    );
+    const okParams = new URL(ok.calls[0]!.url).searchParams;
+    expect(okParams.get("eventType")).toBe("PostToolUse");
+    expect(okParams.get("toolUseId")).toBe("toolu_01");
+    expect(okParams.get("filePath")).toBe("/repo/src/a.ts");
+    expect(ok.parsedOut).toEqual({});
+
+    const failed = await runAgy(
+      JSON.stringify({
+        hookEventName: "PostToolUse",
+        conversationId: "conv-1",
+        toolCall: { id: "toolu_02", name: "run_command", args: { CommandLine: "false" } },
+        error: "exit status 1",
+      }),
+      { MANOR_HOOK_EVENT: "PostToolUse" },
+    );
+    const failParams = new URL(failed.calls[0]!.url).searchParams;
+    expect(failParams.get("eventType")).toBe("PostToolUseFailure");
+    expect(failParams.get("toolUseId")).toBe("toolu_02");
+    expect(failed.parsedOut).toEqual({});
+  });
+
+  it("maps Stop normally and upgrades terminationReason ERROR to StopFailure", async () => {
+    const normal = await runAgy(
+      JSON.stringify({ hookEventName: "Stop", conversationId: "conv-1", terminationReason: "NO_TOOL_CALL" }),
+      { MANOR_HOOK_EVENT: "Stop" },
+    );
+    expect(new URL(normal.calls[0]!.url).searchParams.get("eventType")).toBe("Stop");
+    expect(normal.parsedOut).toEqual({});
+
+    const errored = await runAgy(
+      JSON.stringify({ hookEventName: "Stop", conversationId: "conv-1", terminationReason: "ERROR" }),
+      { MANOR_HOOK_EVENT: "Stop" },
+    );
+    expect(new URL(errored.calls[0]!.url).searchParams.get("eventType")).toBe("StopFailure");
+    expect(errored.parsedOut).toEqual({});
+  });
+
+  it("always outputs {} even when stdin is empty or invalid JSON", async () => {
+    const empty = await runAgy("", { MANOR_HOOK_EVENT: "Stop" });
+    expect(empty.calls).toHaveLength(0);
+    expect(empty.parsedOut).toEqual({});
+
+    const invalid = await runAgy("{bad", { MANOR_HOOK_EVENT: "Stop" });
+    expect(invalid.calls).toHaveLength(0);
+    expect(invalid.parsedOut).toEqual({});
+  });
+
+  it("does not emit agy protojson when a Claude hook inherits MANOR_AGENT_KIND=agy without MANOR_HOOK_KIND", async () => {
+    const { fn, calls } = makeFetch();
+    const stdout = makeStdout();
+    await agentHook.main({
+      argv: ["node", "agent-hook.js"],
+      stdin: makeStdin(JSON.stringify({ hook_event_name: "SessionStart", session_id: "c-1" })),
+      env: { MANOR_PANE_ID: "pane-1", MANOR_AGENT_KIND: "agy", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" },
+      homeDir: tmpDir,
+      fetch: fn,
+      stderr: makeStderr(),
+      stdout,
+    });
+    expect(calls).toHaveLength(0);
+    expect(stdout.lines).toEqual([]);
+  });
+});

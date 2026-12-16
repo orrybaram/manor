@@ -5,7 +5,7 @@ import { DEFAULT_AGENT_COMMAND } from "./agent-command";
  * can drive. Mirrors `AgentKind` in `electron/terminal-host/types.ts` at the
  * points that matter for launch/interrupt behavior.
  */
-type HarnessKind = "claude" | "codex" | "gemini" | "copilot" | "crush";
+type HarnessKind = "claude" | "codex" | "gemini" | "copilot" | "crush" | "agy";
 
 export interface HarnessAdapter {
   kind: HarnessKind;
@@ -59,6 +59,14 @@ const copilotHarness: HarnessAdapter = {
   isIdle: isIdleStatus,
 };
 
+/** agy (Antigravity CLI) ends its turn on Esc. */
+const agyHarness: HarnessAdapter = {
+  kind: "agy",
+  launchCommand: () => "agy",
+  interruptKeys: () => ["\x1b"],
+  isIdle: isIdleStatus,
+};
+
 /** crush cancels on a second Esc; Ctrl-C opens its quit dialog. */
 const crushHarness: HarnessAdapter = {
   kind: "crush",
@@ -83,6 +91,8 @@ export function adapterForKind(kind: string): HarnessAdapter {
       return geminiHarness;
     case "copilot":
       return copilotHarness;
+    case "agy":
+      return agyHarness;
     case "crush":
       return crushHarness;
     case "codex":

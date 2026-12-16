@@ -19,6 +19,7 @@ const AGENT_KIND_LABEL: Record<AutomationAgentKind, string> = {
   opencode: "OpenCode",
   gemini: "Gemini CLI",
   copilot: "Copilot CLI",
+  agy: "Antigravity",
 };
 
 export interface RunNotification {

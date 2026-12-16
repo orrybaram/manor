@@ -12,6 +12,9 @@ const GENERIC_AGENT_TITLES = new Set([
   "github copilot",
   "copilot cli",
   "crush",
+  "agy",
+  "antigravity",
+  "antigravity cli",
 ]);
 
 /**

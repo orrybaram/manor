@@ -6,8 +6,8 @@ describe("adapterForKind interrupt keys", () => {
     expect(adapterForKind("crush").interruptKeys()).toEqual(["\x1b", "\x1b"]);
   });
 
-  it("gives gemini, copilot and claude one Esc, and the rest Ctrl-C", () => {
-    for (const kind of ["gemini", "copilot", "claude"]) {
+  it("gives gemini, copilot, agy and claude one Esc, and the rest Ctrl-C", () => {
+    for (const kind of ["gemini", "copilot", "agy", "claude"]) {
       expect(adapterForKind(kind).interruptKeys()).toEqual(["\x1b"]);
     }
     for (const kind of ["codex", "pi", "opencode", "unknown"]) {

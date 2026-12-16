@@ -24,5 +24,6 @@ describe("getAgentKindForCommand", () => {
     expect(getAgentKindForCommand("claude-copilot")).toBe("claude");
     expect(getAgentKindForCommand("gemini -y")).toBe("gemini");
     expect(getAgentKindForCommand("/home/me/go/bin/crush")).toBe("crush");
+    expect(getAgentKindForCommand("/Users/me/.local/bin/agy --model gemini-4-neon-high")).toBe("agy");
   });
 });

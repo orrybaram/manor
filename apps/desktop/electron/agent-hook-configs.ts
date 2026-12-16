@@ -1,16 +1,18 @@
 /**
  * Manor's hooks in the configs of the agent CLIs whose hook events aren't
- * Claude Code's: Gemini CLI (`hooks` in `~/.gemini/settings.json`) and Copilot
- * CLI (`~/.copilot/hooks/manor.json`). Pure: each builder takes what is on
- * disk and returns what should be, and the connectors in `./agent-connectors.ts`
- * read and write the files.
+ * Claude Code's: Gemini CLI (`hooks` in `~/.gemini/settings.json`), Copilot
+ * CLI (`~/.copilot/hooks/manor.json`), and Antigravity CLI (`~/.gemini/config/hooks.json`).
+ * Pure: each builder takes what is on disk and returns what should be, and
+ * the connectors in `./agent-connectors.ts` read and write the files.
  *
  * Each of the CLI's events that Manor reads gets one command, which runs the
  * hook script (`~/.manor/hooks/notify.sh`) with the Manor event it stands for
  * in the env. The script reads the session id and transcript path from the
- * payload on stdin (`./scripts/agent-hook.js`). The command never prints and
- * always exits 0: Gemini shows any output as a message, and Copilot denies a
- * tool when a `preToolUse` hook fails.
+ * payload on stdin (`./scripts/agent-hook.js`). Gemini and Copilot commands
+ * stay silent and exit 0 (Gemini shows any output as a message, and Copilot
+ * denies a tool when a `preToolUse` hook fails); Antigravity parses stdout as
+ * strict protojson, so its command forwards stdout from `agent-hook.js`
+ * (which always writes `{}` or `injectSteps`) and falls back to `{}` on error.
  */
 
 import { shellQuote } from "./terminal-host/ssh-config";
@@ -66,13 +68,37 @@ export const COPILOT_HOOK_EVENTS: readonly MappedEvent[] = [
 ];
 
 /**
- * The shell command a CLI runs for `mapped`: the hook script with the kind and
- * Manor event in its env, silent, exiting 0 even when Node is missing.
+ * Antigravity CLI (`agy`) events (`~/.gemini/config/hooks.json`).
+ * `SessionStart`, `PreInvocation` and `Stop` are flat handler arrays;
+ * `PreToolUse` and `PostToolUse` are grouped with `{ matcher, hooks }`.
+ * `PreInvocation` fires on every model call in a turn; `agent-hook.js` gates
+ * `UserPromptSubmit` to `invocationNum === 0` (start of turn).
  */
-export function hookCommand(kind: "gemini" | "copilot", mapped: MappedEvent, hookScriptPath: string): string {
+export const AGY_HOOK_EVENTS: readonly MappedEvent[] = [
+  { event: "SessionStart", manor: "SessionStart" },
+  { event: "PreInvocation", manor: "UserPromptSubmit" },
+  { event: "PreToolUse", manor: "PreToolUse", matcher: "*" },
+  { event: "PostToolUse", manor: "PostToolUse", matcher: "*" },
+  { event: "Stop", manor: "Stop" },
+];
+
+/**
+ * The shell command a CLI runs for `mapped`: the hook script with the kind and
+ * Manor event in its env, exiting 0 even when Node is missing. Gemini and
+ * Copilot suppress stdout; Antigravity reads strict JSON on stdout so stdout
+ * is kept and falls back to `{}` if the script cannot run.
+ */
+export function hookCommand(
+  kind: "gemini" | "copilot" | "agy",
+  mapped: MappedEvent,
+  hookScriptPath: string,
+): string {
   const env = [`MANOR_HOOK_KIND=${kind}`, `MANOR_HOOK_EVENT=${mapped.manor}`];
   // The CLIs' matchers already narrowed it to a prompt the user must answer.
   if (mapped.manor === "Notification") env.push("MANOR_HOOK_NOTIFICATION=permission_prompt");
+  if (kind === "agy") {
+    return `${env.join(" ")} ${shellQuote(hookScriptPath)} 2>/dev/null || printf '{}\\n'`;
+  }
   return `${env.join(" ")} ${shellQuote(hookScriptPath)} >/dev/null 2>&1 || true`;
 }
 
@@ -141,4 +167,28 @@ export function copilotHooksFile(hookScriptPath: string): Json {
     ];
   }
   return { version: 1, hooks };
+}
+
+/**
+ * `hooksConfig` (Antigravity's parsed `~/.gemini/config/hooks.json`) with
+ * Manor's `"manor"` hook entry in place: every other top-level named hook is
+ * kept as it was. Returns the same object reference when nothing changes, so
+ * the caller can skip the write.
+ */
+export function withAgyHooks(hooksConfig: Json, hookScriptPath: string): Json {
+  if (!isRecord(hooksConfig)) throw new Error("Antigravity hooks.json must be a JSON object");
+  const manor: Json = {};
+  for (const mapped of AGY_HOOK_EVENTS) {
+    const handler: Json = {
+      type: "command",
+      command: hookCommand("agy", mapped, hookScriptPath),
+      timeout: HOOK_TIMEOUT_MS / 1000,
+    };
+    manor[mapped.event] =
+      mapped.matcher !== undefined
+        ? [{ matcher: mapped.matcher, hooks: [handler] }]
+        : [handler];
+  }
+  const next = { ...hooksConfig, [MANOR_HOOK_NAME]: manor };
+  return JSON.stringify(next) === JSON.stringify(hooksConfig) ? hooksConfig : next;
 }

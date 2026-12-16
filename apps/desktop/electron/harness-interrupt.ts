@@ -12,6 +12,7 @@ export function interruptKeysFor(agentKind: string, custom?: string): readonly s
     case "claude":
     case "gemini":
     case "copilot":
+    case "agy":
       return ["\x1b"];
     // One Esc only arms crush's cancel; Ctrl-C opens its quit dialog.
     case "crush":

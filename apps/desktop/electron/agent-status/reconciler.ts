@@ -175,7 +175,7 @@ function basename(name: string): string {
  * Kinds whose hooks carry their own kind (`MANOR_HOOK_KIND` in the hook
  * commands `electron/agent-hook-configs.ts` installs), not the pane's.
  */
-const SELF_NAMED_HOOK_KINDS: ReadonlySet<AgentKind> = new Set<AgentKind>(["gemini", "copilot"]);
+const SELF_NAMED_HOOK_KINDS: ReadonlySet<AgentKind> = new Set<AgentKind>(["gemini", "copilot", "agy"]);
 
 // ── Title rules per Agent kind ──
 

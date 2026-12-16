@@ -111,22 +111,25 @@ pub fn mentions_word(line: &str, name: &str) -> bool {
 /// The agents whose name is a common word in a path (`~/code/gemini-chat`),
 /// with the npm package each installs as. Mirrors `STRICT_AGENT_PACKAGES` in
 /// `electron/terminal-host/pane-facts.ts`.
-const STRICT_AGENT_PACKAGES: &[(&str, &str)] = &[
-    ("gemini", "@google/gemini-cli"),
-    ("copilot", "@github/copilot"),
-    ("crush", "@charmland/crush"),
+const STRICT_AGENT_PACKAGES: &[(&str, Option<&str>)] = &[
+    ("gemini", Some("@google/gemini-cli")),
+    ("copilot", Some("@github/copilot")),
+    ("crush", Some("@charmland/crush")),
+    ("agy", None),
 ];
 
 /// Whether `line` runs the agent `name`: for a `STRICT_AGENT_PACKAGES` one, a
-/// path through its package or a word whose basename (less `.js`, `.mjs`,
-/// `.cjs`) is the name; for any other, the name as a word.
+/// path through its package (when it has one) or a word whose basename (less
+/// `.js`, `.mjs`, `.cjs`) is the name; for any other, the name as a word.
 fn mentions_agent(line: &str, name: &str) -> bool {
     let Some((_, pkg)) = STRICT_AGENT_PACKAGES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) else {
         return mentions_word(line, name);
     };
     let hay = line.to_ascii_lowercase();
-    if hay.contains(&format!("/{pkg}/")) {
-        return true;
+    if let Some(pkg) = pkg {
+        if hay.contains(&format!("/{pkg}/")) {
+            return true;
+        }
     }
     hay.split_whitespace().any(|word| {
         let base = word.rsplit('/').next().unwrap_or(word);

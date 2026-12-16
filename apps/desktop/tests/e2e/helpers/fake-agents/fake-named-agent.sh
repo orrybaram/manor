@@ -24,12 +24,26 @@
 set -u
 
 kind="$(basename "$0")"
+if [ "$kind" = "agy" ]; then
+  case "${1:-}" in
+    models)
+      printf '\r⠋ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)\n'
+      printf 'gemini-4-carbon-medium         Gemini 4 Carbon (Medium)\n'
+      printf 'claude-opus-5-5-high           Claude Opus 5.5 (High)\n'
+      exit 0
+      ;;
+    --version)
+      printf 'agy 0.1.0-fake\n'
+      exit 0
+      ;;
+  esac
+fi
 session="${FAKE_AGENT_SESSION:-}"
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[$i]}" in
-    --resume | -r | --session | -s) session="${args[$((i + 1))]:-$session}" ;;
-    --resume=* | --session=*) session="${args[$i]#*=}" ;;
+    --resume | -r | --conversation | --session | -s) session="${args[$((i + 1))]:-$session}" ;;
+    --resume=* | --conversation=* | --session=*) session="${args[$i]#*=}" ;;
   esac
 done
 [ -n "$session" ] || session="fake-${kind}-$$-$RANDOM"
@@ -62,6 +76,11 @@ installed_hook() {
         const f = JSON.parse(fs.readFileSync(path.join(dir, "hooks", "manor.json"), "utf8"));
         const e = (f.hooks && f.hooks[EVENT]) || [];
         if (e[0] && e[0].bash) console.log(e[0].bash);
+      } else if (KIND === "agy") {
+        const f = JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "hooks.json"), "utf8"));
+        const e = (f.manor && f.manor[EVENT]) || [];
+        if (e[0] && e[0].command) console.log(e[0].command);
+        else if (e[0] && Array.isArray(e[0].hooks) && e[0].hooks[0] && e[0].hooks[0].command) console.log(e[0].hooks[0].command);
       }
     } catch {}
   ' 2>/dev/null
@@ -76,7 +95,7 @@ run_installed() {
   printf '%s' "$2" | sh -c "$cmd"
 }
 
-# One lifecycle step: $1 is Manor's event, $2 gemini's, $3 copilot's.
+# One lifecycle step: $1 is Manor's event, $2 gemini's, $3 copilot's, $4 agy's.
 hook() {
   [ "${FAKE_AGENT_NO_HOOKS:-}" = "1" ] && return 0
   local cwd now
@@ -87,6 +106,18 @@ hook() {
       run_installed "$2" "{\"hook_event_name\":\"$2\",\"session_id\":\"$session\",\"cwd\":\"$cwd\",\"transcript_path\":\"\"}" && return 0 ;;
     copilot)
       run_installed "$3" "{\"sessionId\":\"$session\",\"cwd\":\"$cwd\",\"timestamp\":${now}000}" && return 0 ;;
+    agy)
+      [ -n "${4:-}" ] || return 0
+      local out
+      out=$(run_installed "$4" "{\"hookEventName\":\"$4\",\"conversationId\":\"$session\",\"cwd\":\"$cwd\",\"transcriptPath\":\"\",\"invocationNum\":0}") || { post "$1"; return 0; }
+      # Verify strict JSON stdout just as real agy protojson parser expects.
+      if [ -n "$out" ] && command -v node >/dev/null 2>&1; then
+        if ! printf '%s' "$out" | node -e 'const v = JSON.parse(require("fs").readFileSync(0,"utf8")); if (!v || typeof v !== "object" || Array.isArray(v)) process.exit(1);' >/dev/null 2>&1; then
+          echo "fake-agy: invalid hook JSON stdout: $out" >&2
+          exit 1
+        fi
+      fi
+      return 0 ;;
   esac
   post "$1"
 }
@@ -105,9 +136,9 @@ post() {
 
 printf '\033]0;%s\007' "${FAKE_AGENT_TITLE:-fake ${kind} agent}"
 
-hook SessionStart SessionStart sessionStart
-hook UserPromptSubmit BeforeAgent userPromptSubmitted
-hook Stop AfterAgent agentStop
+hook SessionStart SessionStart sessionStart SessionStart
+hook UserPromptSubmit BeforeAgent userPromptSubmitted PreInvocation
+hook Stop AfterAgent agentStop Stop
 printf '\033[32mfake %s agent ready\033[0m\n' "$kind"
 printf 'argv:'
 printf ' %q' "$@"
@@ -117,4 +148,4 @@ while IFS= read -r line; do
   [ "$line" = "exit" ] && break
 done
 
-hook SessionEnd SessionEnd sessionEnd
+hook SessionEnd SessionEnd sessionEnd ""

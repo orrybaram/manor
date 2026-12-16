@@ -105,6 +105,6 @@ export const FAKE_AGENT_KIND = path.join(__dirname, "fake-agent-kind.sh");
  * sidebar whose session id is the one it was resumed with, or
  * `FAKE_AGENT_SESSION`, or a fresh one.
  */
-export function fakeNamedAgent(kind: "gemini" | "copilot" | "crush"): string {
+export function fakeNamedAgent(kind: "gemini" | "copilot" | "crush" | "agy"): string {
   return path.join(__dirname, "fake-agents", kind);
 }

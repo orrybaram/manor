@@ -124,6 +124,16 @@ const RESUME_CASES: Record<AgentKind, Case[]> = {
     ["crush run 'fix the tests'", "crush --session ID"],
     ["/home/me/go/bin/crush --continue", "/home/me/go/bin/crush --session ID"],
   ],
+  agy: [
+    ["agy", "agy --resume ID"],
+    ["agy --continue --dangerously-skip-permissions", "agy --dangerously-skip-permissions --resume ID"],
+    ["agy -r old --model gemini-4-neon-high --effort high", "agy --model gemini-4-neon-high --effort high --resume ID"],
+    ["agy --conversation=old --mode auto --sandbox", "agy --mode auto --sandbox --resume ID"],
+    ["agy -i 'fix the tests' --add-dir ../a --add-dir ../b", "agy --add-dir ../a --add-dir ../b --resume ID"],
+    ["agy -p 'one shot' --output-format json --input-format text", "agy --resume ID"],
+    ["agy --hub --hub-port 4400 --new-project --project demo", "agy --project demo --resume ID"],
+    ["/Users/me/.local/bin/agy --settings s.json -c", "/Users/me/.local/bin/agy --settings s.json --resume ID"],
+  ],
 };
 
 describe("resumeCommand", () => {
@@ -161,6 +171,7 @@ describe("forkCommand", () => {
     ["gemini", "gemini --yolo", "s1", "", null],
     ["copilot", "copilot --allow-all-tools", "s1", "", null],
     ["crush", "crush -y", "s1", "", null],
+    ["agy", "agy --dangerously-skip-permissions", "s1", "", null],
     ["claude", "claude", "", "/t.jsonl", null],
   ])("%s: %s", (kind, launch, id, sessionPath, forked) => {
     expect(forkCommand(kind, launch, id, sessionPath)).toBe(forked);
@@ -178,6 +189,7 @@ describe("freshCommand", () => {
     ["gemini", "gemini --resume latest -y -i 'go'", "gemini -y"],
     ["copilot", "copilot --continue --allow-all-tools", "copilot --allow-all-tools"],
     ["crush", "crush -s old --yolo", "crush --yolo"],
+    ["agy", "agy --resume old --model gemini-4-neon-high -i 'go'", "agy --model gemini-4-neon-high"],
   ])("%s: %s", (kind, launch, fresh) => {
     expect(freshCommand(kind, launch)).toBe(fresh);
   });

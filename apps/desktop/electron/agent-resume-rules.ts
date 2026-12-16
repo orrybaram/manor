@@ -422,6 +422,41 @@ export const RESUME_RULES: Record<AgentKind, ResumeRule> = {
       drop(["-v", "--version"]),
     ],
   },
+  agy: {
+    // `--resume` / `-r` / `--conversation` takes a conversation id. No CLI fork flag.
+    resume: ["--resume", ID],
+    fork: null,
+    flags: [
+      // Shape the session: dirs, agent, permissions, effort, mode, model, project, remote, sandbox, settings.
+      keep("--add-dir", "one"),
+      keep("--agent", "one"),
+      keep("--dangerously-skip-permissions"),
+      keep("--disable-slash-commands"),
+      keep("--effort", "one"),
+      keep("--log-file", "one"),
+      keep("--mode", "one"),
+      keep("--model", "one"),
+      keep("--project", "one"),
+      keep("--remote-agent"),
+      keep("--remote-control"),
+      keep("--sandbox"),
+      keep("--settings", "one"),
+      // Pick a session, run one prompt, start web hub, create new project, or print and exit.
+      drop(["-c", "--continue"]),
+      drop(["-r", "--resume", "--conversation"], "one"),
+      drop(["-i", "--prompt-interactive"], "one"),
+      drop(["-p", "--print", "--prompt"], "optional"),
+      drop("--hub"),
+      drop("--hub-port", "one"),
+      drop("--input-format", "one"),
+      drop("--json-schema", "one"),
+      drop("--new-project"),
+      drop("--output-format", "one"),
+      drop("--print-timeout", "one"),
+      drop(["-h", "--help"]),
+      drop(["-v", "--version"]),
+    ],
+  },
 };
 
 /** A launch command read by its kind's rule. */

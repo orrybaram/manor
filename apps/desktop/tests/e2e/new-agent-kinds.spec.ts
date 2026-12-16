@@ -33,7 +33,17 @@ type AgentRow = {
   lastAgentStatus: string | null;
 };
 
-test("gemini, copilot and agy panes become Agents with their own resume commands", async ({
+// Seed config folders BEFORE Electron boots so `bootstrapHost()` installs
+// hooks for Gemini, Copilot and Antigravity without relying on host PATH.
+const seededKindsTest = test.extend({
+  tempHome: async ({ tempHome }, use) => {
+    fs.mkdirSync(path.join(tempHome, ".gemini", "antigravity-cli"), { recursive: true });
+    fs.mkdirSync(path.join(tempHome, ".copilot"), { recursive: true });
+    await use(tempHome);
+  },
+});
+
+seededKindsTest("gemini, copilot and agy panes become Agents with their own resume commands", async ({
   app,
   window,
   tempHome,
@@ -41,12 +51,14 @@ test("gemini, copilot and agy panes become Agents with their own resume commands
 }) => {
   test.setTimeout(180_000);
   fs.mkdirSync(OUT, { recursive: true });
-  // Gemini, Copilot and Antigravity hooks install only where each CLI is in use; their config folders say so here.
-  fs.mkdirSync(path.join(tempHome, ".gemini", "antigravity-cli"), { recursive: true });
-  fs.mkdirSync(path.join(tempHome, ".copilot"), { recursive: true });
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1400, 900));
   await bootWorkspaceWithTerminal(app, window, tempHome, "agent-kinds");
+
+  // Confirm bootstrapHost() installed real hook configs for all three CLIs.
+  expect(fs.existsSync(path.join(tempHome, ".gemini", "settings.json"))).toBe(true);
+  expect(fs.existsSync(path.join(tempHome, ".copilot", "hooks", "manor.json"))).toBe(true);
+  expect(fs.existsSync(path.join(tempHome, ".gemini", "config", "hooks.json"))).toBe(true);
 
   const projects = (await (
     await request.get(localApiUrl(tempHome, "/projects"), { headers: localApiHeaders(tempHome) })

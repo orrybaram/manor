@@ -112,7 +112,10 @@ hook() {
       out=$(run_installed "$4" "{\"hookEventName\":\"$4\",\"conversationId\":\"$session\",\"cwd\":\"$cwd\",\"transcriptPath\":\"\",\"invocationNum\":0}") || { post "$1"; return 0; }
       # Verify strict JSON stdout just as real agy protojson parser expects.
       if [ -n "$out" ] && command -v node >/dev/null 2>&1; then
-        printf '%s' "$out" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' >/dev/null 2>&1 || echo "fake-agy: invalid hook JSON stdout: $out" >&2
+        if ! printf '%s' "$out" | node -e 'const v = JSON.parse(require("fs").readFileSync(0,"utf8")); if (!v || typeof v !== "object" || Array.isArray(v)) process.exit(1);' >/dev/null 2>&1; then
+          echo "fake-agy: invalid hook JSON stdout: $out" >&2
+          exit 1
+        fi
       fi
       return 0 ;;
   esac

@@ -144,11 +144,12 @@ describe("model-discovery parsers", () => {
 
   it("parses agy models two-column output, stripping carriage-return spinners and glog/error lines", () => {
     const stdout = [
-      "\r⠋ Fetching available models...\r⠙ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)",
+      "\x1b[?25l\r⠋ Fetching available models...\r⠙ Fetching available models...\x1b[?25h\rgemini-4-neon-high             Gemini 4 Neon (High)",
       "gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)",
       "gemini-pro-orchestrator-neon   Orchestrator (Neon)",
       "claude-opus-5-5-high           Claude Opus 5.5 (High)",
       "gemini-4-neon-high             Duplicate Should Be Dropped",
+      "https://accounts.google.com/login",
       "I1216 17:41:15.560336      38 server.go:3675] Starting language server",
       "ERROR: failed to connect",
       "Failed to start: permission denied",

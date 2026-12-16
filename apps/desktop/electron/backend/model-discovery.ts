@@ -29,7 +29,7 @@ const CACHE_TTL_MS = 120_000;
 const EMPTY_CACHE_TTL_MS = 15_000;
 
 // eslint-disable-next-line no-control-regex
-const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
+const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
 function stripAnsi(text: string): string {
   return text.replace(ANSI_RE, "");
@@ -323,8 +323,8 @@ export function parseAgyModels(stdout: string): DiscoveredModel[] {
       continue;
     }
 
-    // Fallback for plain one-id-per-line output (must look like a hyphenated/namespaced slug).
-    if (/^[a-z0-9][a-z0-9._:/-]*$/i.test(line) && /[-/:]/.test(line)) {
+    // Fallback for plain one-id-per-line output (must look like a hyphenated/namespaced slug, never a URL).
+    if (/^[a-z0-9][a-z0-9._:/-]*$/i.test(line) && /[-/:]/.test(line) && !line.includes("://")) {
       out.push({ id: line, label: line });
     }
   }

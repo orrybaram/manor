@@ -193,7 +193,7 @@ export async function buildProjectInfo(
     worktreeTeardownScript: p.worktreeTeardownScript ?? null,
     linearAssociations: shared.linearAssociations,
     color: shared.color,
-    agentCommand: shared.agentCommand,
+    agentCommand: p.agentCommand ?? null,
     commands: shared.commands,
     themeName: shared.themeName,
     setupComplete: p.setupComplete ?? true,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Laptop from "lucide-react/dist/esm/icons/laptop";
 import ShieldAlert from "lucide-react/dist/esm/icons/shield-alert";
+import { DEFAULT_AGENT_COMMAND } from "../../../agent-defaults";
 import { useProjectStore, type ProjectInfo } from "../../../store/project-store";
 import { useHostStore, selectHost } from "../../../store/host-store";
 import { useMemberDisplayName } from "../../../bridge/server-set";
@@ -83,6 +84,30 @@ function defaultWorktreePath(projectName: string): string {
 type MemberProps = {
   member: ProjectInfo;
 };
+
+function AgentCommandField(props: MemberProps) {
+  const { member } = props;
+
+  const updateProject = useProjectStore((s) => s.updateProject);
+
+  return (
+    <Stack gap="xs">
+      <label className={styles.fieldLabel}>Agent Command</label>
+      <Input
+        key={member.agentCommand ?? ""}
+        defaultValue={member.agentCommand ?? ""}
+        onBlur={(e) => {
+          const normalized = e.target.value.trim() || null;
+          if (normalized !== (member.agentCommand ?? null)) {
+            updateProject(member.id, { agentCommand: normalized });
+          }
+        }}
+        placeholder={DEFAULT_AGENT_COMMAND}
+        data-testid="project-host-agent-command"
+      />
+    </Stack>
+  );
+}
 
 function WorktreeFields(props: MemberProps) {
   const { member } = props;
@@ -297,6 +322,7 @@ export function ProjectHostRow(props: ProjectHostRowProps) {
         <label className={styles.fieldLabel}>Default Branch</label>
         <div className={styles.fieldStatic}>{member.defaultBranch}</div>
       </Stack>
+      <AgentCommandField member={member} />
       <WorktreeFields member={member} />
       <PreviewUrlsField member={member} />
       <MissingRepoRepair member={member} />

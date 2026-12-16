@@ -538,7 +538,6 @@ export type GroupUpdatableFields = Partial<
     ProjectInfo,
     | "name"
     | "color"
-    | "agentCommand"
     | "linearAssociations"
     | "themeName"
     | "commands"
@@ -1623,8 +1622,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       projects: s.projects.map((p) => {
         const fresh = byId.get(p.id);
         if (!fresh) return p;
-        const { name, color, agentCommand, linearAssociations, group } = fresh;
-        return { ...p, name, color, agentCommand, linearAssociations, group };
+        const { name, color, linearAssociations, themeName, commands, group } = fresh;
+        return { ...p, name, color, linearAssociations, themeName, commands, group };
       }),
     }));
   },

@@ -86,7 +86,7 @@ export function ProjectHostsSection(props: ProjectHostsSectionProps) {
         />
       </div>
       <div className={styles.fieldHint}>
-        Where this project is set up. Each host keeps its own path, worktrees and ports.
+        Where this project is set up. Each host keeps its own agent, path, worktrees and ports.
       </div>
       <div className={hostStyles.hostList}>
         {members.map((member) => (

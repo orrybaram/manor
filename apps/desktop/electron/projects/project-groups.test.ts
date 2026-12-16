@@ -193,7 +193,7 @@ describe("ProjectManager linked-project groups", () => {
     expect(await groupOf(mgr, "box-app")).toBeNull();
     const after = readState();
     // Each keeps the group's shared settings as its own; nothing else moves.
-    const shared = { name: "Project local-app", color: "blue", agentCommand: null, linearAssociations: [], themeName: null, commands: [] };
+    const shared = { name: "Project local-app", color: "blue", linearAssociations: [], themeName: null, commands: [] };
     expect(after.projects).toEqual(
       before.map((p) =>
         p.id === "local-app" || p.id === "box-app" ? { ...p, ...shared } : p,
@@ -241,7 +241,6 @@ describe("ProjectManager linked-project groups", () => {
         lastUsedHostId: "local",
         // A new group takes its first member's shared settings.
         color: "blue",
-        agentCommand: null,
         linearAssociations: [],
         themeName: null,
         commands: [],
@@ -298,7 +297,7 @@ describe("ProjectManager linked-project groups", () => {
     for (const pid of ["local-app", "box-app", "mac-app"]) {
       expect(await groupOf(mgr, pid)).toBeNull();
     }
-    const shared = { name: "Project local-app", color: "blue", agentCommand: null, linearAssociations: [], themeName: null, commands: [] };
+    const shared = { name: "Project local-app", color: "blue", linearAssociations: [], themeName: null, commands: [] };
     expect(readState().projects).toEqual(
       before.map((p) => (p.id === "box-other" ? p : { ...p, ...shared })),
     );
@@ -388,11 +387,10 @@ describe("ProjectManager linked-project groups", () => {
       const members = await mgr.updateGroup(id, {
         name: "  App  ",
         color: "green",
-        agentCommand: "claude --fast",
         linearAssociations: [TEAM],
       });
 
-      const shared = { name: "App", color: "green", agentCommand: "claude --fast", linearAssociations: [TEAM] };
+      const shared = { name: "App", color: "green", linearAssociations: [TEAM] };
       expect(members.map((p) => p.id)).toEqual(["local-app", "box-app"]);
       for (const p of members) expect(p).toMatchObject(shared);
       expect(members[0].group?.name).toBe("App");
@@ -420,6 +418,20 @@ describe("ProjectManager linked-project groups", () => {
       expect(box).not.toHaveProperty("color");
     });
 
+    it("keeps agentCommand per host across linked group members", async () => {
+      seed();
+      const mgr = manager();
+      mgr.linkProjects("box-app", "local-app");
+
+      await mgr.updateProject("local-app", { agentCommand: "claude --model claude-opus-4-6" });
+      await mgr.updateProject("box-app", { agentCommand: "codex --yolo --model gpt-5.4" });
+
+      expect((await info(mgr, "local-app")).agentCommand).toBe("claude --model claude-opus-4-6");
+      expect((await info(mgr, "box-app")).agentCommand).toBe("codex --yolo --model gpt-5.4");
+      const state = readState() as { groups?: Array<Record<string, unknown>> };
+      expect(state.groups?.[0]).not.toHaveProperty("agentCommand");
+    });
+
     it("copies the group's shared settings onto the project that leaves", async () => {
       seed();
       const mgr = manager();
@@ -429,7 +441,7 @@ describe("ProjectManager linked-project groups", () => {
 
       mgr.unlinkProject("box-app");
 
-      const shared = { name: "App", color: "green", agentCommand: null, linearAssociations: [TEAM] };
+      const shared = { name: "App", color: "green", linearAssociations: [TEAM] };
       expect(await info(mgr, "box-app")).toMatchObject({ ...shared, group: null });
       expect(readState().projects.find((p) => p.id === "box-app")).toMatchObject(shared);
       // The two left stay grouped and keep reading the group.

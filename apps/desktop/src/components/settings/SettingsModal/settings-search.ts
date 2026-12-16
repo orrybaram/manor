@@ -263,12 +263,11 @@ const PROJECT_SECTIONS: SettingsSection[] = [
       "proxy",
       "hostname",
       "url",
+      "agent",
+      "command",
+      "claude",
+      "codex",
     ],
-  },
-  {
-    id: "project-agent",
-    label: "Agent",
-    keywords: ["agent", "command", "claude", "codex"],
   },
   {
     id: "project-commands",

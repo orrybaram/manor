@@ -11,7 +11,6 @@ const PAGE_IDS = [
   "project-general",
   "project-linear",
   "project-host",
-  "project-agent",
   "project-commands",
 ];
 
@@ -92,7 +91,7 @@ describe("projectJumpId", () => {
 
   it("names the section itself otherwise", () => {
     expect(projectJumpId("project-host", "p1", false)).toBe("project-host");
-    expect(projectJumpId("project-agent", "m1", true)).toBe("project-agent");
+    expect(projectJumpId("project-commands", "m1", true)).toBe("project-commands");
   });
 
   it("has no jump without a section", () => {

@@ -95,7 +95,7 @@ export function isCustomCommand(
 /**
  * A linked-project group's shared-settings update (`themeName` and
  * `commands` joined later): an object whose `name` is a
- * string, `color`, `agentCommand` and `themeName` a string or null,
+ * string, `color` and `themeName` a string or null,
  * `linearAssociations` null (no teams) or an array of associations, and
  * `commands` an array of custom commands. Absent keys are left alone.
  */
@@ -105,7 +105,6 @@ export function assertGroupUpdates(
 ): asserts value is {
   name?: string;
   color?: string | null;
-  agentCommand?: string | null;
   themeName?: string | null;
   linearAssociations?: Array<{ teamId: string; teamName: string; teamKey: string }> | null;
   commands?: Array<{ id: string; name: string; command: string }>;
@@ -115,7 +114,7 @@ export function assertGroupUpdates(
   }
   const updates = value as Record<string, unknown>;
   if (updates.name !== undefined) assertString(updates.name, `${name}.name`);
-  for (const key of ["color", "agentCommand", "themeName"]) {
+  for (const key of ["color", "themeName"]) {
     const field = updates[key];
     if (field !== undefined && field !== null && typeof field !== "string") {
       throw new Error(`${name}.${key}: expected string or null, got ${typeof field}`);

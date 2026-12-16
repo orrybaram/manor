@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 
 import {
+  AgyConnector,
   ClaudeConnector,
   CodexConnector,
   PiConnector,
@@ -207,6 +208,7 @@ describe("connectors for gemini, copilot and crush", () => {
     ["gemini", GeminiConnector, "Gemini CLI"],
     ["copilot", CopilotConnector, "Copilot CLI"],
     ["crush", CrushConnector, "Crush"],
+    ["agy", AgyConnector, "Antigravity"],
   ] as const)("registers %s, launched by its own name", (kind, Connector, label) => {
     const connector = getConnector(kind);
     expect(connector).toBeInstanceOf(Connector);
@@ -216,7 +218,7 @@ describe("connectors for gemini, copilot and crush", () => {
   });
 
   it("registers no MCP server, and crush no hooks", () => {
-    for (const kind of ["gemini", "copilot", "crush"] as const) {
+    for (const kind of ["gemini", "copilot", "crush", "agy"] as const) {
       expect(getConnector(kind).registerMcp("/x/mcp.js")).toEqual([]);
     }
     expect(getConnector("crush").registerHooks("/x/hook.sh")).toEqual([]);
@@ -226,6 +228,7 @@ describe("connectors for gemini, copilot and crush", () => {
     ["gemini", "gemini --yolo -i 'fix it'", "gemini --yolo --resume s1"],
     ["copilot", "copilot --continue --allow-all-tools", "copilot --allow-all-tools --resume s1"],
     ["crush", "crush -C -y", "crush -y --session s1"],
+    ["agy", "agy --continue --model gemini-4-neon-high -i 'fix it'", "agy --model gemini-4-neon-high --resume s1"],
   ] as const)("%s resumes by id, keeping the session's flags", (kind, base, resumed) => {
     const connector = getConnector(kind);
     expect(connector.getResumeCommand(base, "s1")).toBe(resumed);
@@ -237,6 +240,7 @@ describe("connectors for gemini, copilot and crush", () => {
     ["gemini", "gemini --resume latest -m flash", "gemini -m flash"],
     ["copilot", "copilot -r old --model gpt-5", "copilot --model gpt-5"],
     ["crush", "crush --session old --cwd ../repo", "crush --cwd ../repo"],
+    ["agy", "agy --resume old --effort high", "agy --effort high"],
   ] as const)("%s starts fresh without its session picker", (kind, base, fresh) => {
     expect(getConnector(kind).getFreshCommand(base)).toBe(fresh);
   });
@@ -244,6 +248,7 @@ describe("connectors for gemini, copilot and crush", () => {
   it("takes a first prompt after -i for gemini and copilot, and none for crush", () => {
     expect(getConnector("gemini").promptArg).toBe("-i");
     expect(getConnector("copilot").promptArg).toBe("-i");
+    expect(getConnector("agy").promptArg).toBe("-i");
     expect(getConnector("crush").promptArg).toBe("none");
     expect(getConnector("claude").promptArg).toBe("positional");
   });
@@ -262,6 +267,7 @@ describe("getConnectorForCommand", () => {
     ["pi --session x", "pi"],
     ["cd /repo && gemini -y", "gemini"],
     ["/home/me/go/bin/crush", "crush"],
+    ["/Users/me/.local/bin/agy --model gemini-4-neon-high", "agy"],
     ["my-claude-wrapper", "claude"],
     ["claude-copilot", "claude"],
     ["/repo/pipelines/tests/fake-agents/gemini", "gemini"],

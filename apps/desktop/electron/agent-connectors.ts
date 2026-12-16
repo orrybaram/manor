@@ -736,6 +736,18 @@ export class CrushConnector extends NoMcpConnector {
   }
 }
 
+/** Antigravity CLI (`agy`). */
+export class AgyConnector extends NoMcpConnector {
+  readonly kind: AgentKind = "agy";
+  readonly label = "Antigravity";
+  readonly defaultCommand = "agy";
+  override readonly promptArg = "-i";
+
+  registerHooks(_hookScriptPath: string): string[] {
+    return [];
+  }
+}
+
 // ── Registry ──
 
 const connectors: Map<AgentKind, AgentConnector> = new Map();
@@ -750,7 +762,12 @@ function ensureDefaults(): void {
     connectors.set(codex.kind, codex);
     connectors.set(pi.kind, pi);
     connectors.set(opencode.kind, opencode);
-    for (const connector of [new GeminiConnector(), new CopilotConnector(), new CrushConnector()]) {
+    for (const connector of [
+      new GeminiConnector(),
+      new CopilotConnector(),
+      new CrushConnector(),
+      new AgyConnector(),
+    ]) {
       connectors.set(connector.kind, connector);
     }
   }

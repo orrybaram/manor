@@ -14,7 +14,7 @@ import { writeFileAtomic } from "./lib/fs-atomic";
 import { forkCommand, freshCommand, resumeCommand } from "./agent-resume-rules";
 import { commandAfterCd } from "../src/lib/command-after-cd";
 import { OPENCODE_PLUGIN_FILE, opencodePluginSource, opencodePluginsDir } from "./opencode-plugin";
-import { copilotHooksFile, withGeminiHooks } from "./agent-hook-configs";
+import { copilotHooksFile, withAgyHooks, withGeminiHooks } from "./agent-hook-configs";
 import { findCliSync } from "./backend/find-cli";
 
 // ── Interface ──
@@ -736,14 +736,37 @@ export class CrushConnector extends NoMcpConnector {
   }
 }
 
-/** Antigravity CLI (`agy`). */
+/** Antigravity CLI (`agy`): `"manor"` entry in `~/.gemini/config/hooks.json` (`./agent-hook-configs.ts`). */
 export class AgyConnector extends NoMcpConnector {
   readonly kind: AgentKind = "agy";
   readonly label = "Antigravity";
   readonly defaultCommand = "agy";
   override readonly promptArg = "-i";
 
-  registerHooks(_hookScriptPath: string): string[] {
+  registerHooks(hookScriptPath: string): string[] {
+    const home = process.env.HOME || "/tmp";
+    // Gate on `agy` or `~/.gemini/antigravity-cli`, NOT `~/.gemini` (which Gemini CLI also uses).
+    const cliDir = path.join(home, ".gemini", "antigravity-cli");
+    if (!cliInUse("agy", cliDir)) return [];
+    const hooksPath = path.join(home, ".gemini", "config", "hooks.json");
+    const result = readJsonConfig<Record<string, unknown>>(hooksPath, "Antigravity hook registration");
+    if (!result.ok) {
+      console.warn(`[agent-connectors] ${result.warning}`);
+      return [result.warning];
+    }
+    const config: unknown = result.data;
+    if (typeof config !== "object" || config === null || Array.isArray(config)) {
+      const warning = `skipped Antigravity hook registration: ${hooksPath} is not a JSON object; leaving it untouched`;
+      console.warn(`[agent-connectors] ${warning}`);
+      return [warning];
+    }
+    const next = withAgyHooks(result.data, hookScriptPath);
+    if (next === result.data) return [];
+    try {
+      writeFileAtomic(hooksPath, JSON.stringify(next, null, 2) + "\n");
+    } catch (err) {
+      return [`Antigravity hooks not installed in ${hooksPath}: ${errorMessage(err)}`];
+    }
     return [];
   }
 }

@@ -1587,6 +1587,25 @@ describe("H-1: a gemini or copilot run nested in another agent's pane", () => {
     expect(shell[1].state.rootSessionId).toBe("copilot-1");
   });
 
+  it("ignores a nested `agy -p` inside a claude pane, and accepts agy's hooks when agy is foreground", () => {
+    const nested = run([
+      facts({ foreground: fg("claude", "claude") }),
+      hook(ev("SessionStart", "claude-1")),
+      hook(ev("UserPromptSubmit", "claude-1")),
+      hook(ev("SessionStart", "agy-1", "agy")),
+      hook(ev("Stop", "agy-1", "agy")),
+    ]);
+    const last = nested[nested.length - 1];
+    expect(last.state.rootSessionId).toBe("claude-1");
+    expect(last.state.kind).toBe("claude");
+    expect(last.state.status).toBe("thinking");
+    expect(nested[3].reason).toBe("SessionStart hook from agy nested in claude ignored");
+
+    const own = run([facts({ foreground: fg("agy", "agy") }), hook(ev("SessionStart", "agy-1", "agy"))]);
+    expect(own[1].state.rootSessionId).toBe("agy-1");
+    expect(own[1].state.kind).toBe("agy");
+  });
+
   it("leaves the other kinds' hooks alone: theirs carry the pane's launch kind", () => {
     const results = run([facts({ foreground: fg("claude", "claude") }), hook(ev("SessionStart", "x-1", "codex"))]);
     expect(results[1].state.rootSessionId).toBe("x-1");

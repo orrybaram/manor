@@ -204,9 +204,19 @@ const REMOTE_SESSION_START_HINT = {
 /** The tools whose PostToolUse names a file the agent wrote. */
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
+/** Antigravity CLI tools whose PostToolUse names a file the agent wrote. */
+const AGY_WRITE_TOOLS = new Set([
+  "write_file",
+  "edit_file",
+  "write_to_file",
+  "replace_file_content",
+  "multi_replace_file_content",
+]);
+
 /**
- * The file a PostToolUse wrote, for Edit, Write, MultiEdit and NotebookEdit:
- * `tool_input.file_path` (`notebook_path` for a notebook). Null for any other
+ * The file a PostToolUse wrote, for Claude Code (Edit/Write/MultiEdit/NotebookEdit:
+ * `tool_input.file_path` / `notebook_path`) and Antigravity CLI (`toolCall.name`
+ * in `AGY_WRITE_TOOLS`: `toolCall.args.Path` / `TargetFile`). Null for any other
  * event or tool, so Manor can tell which agent changed which file.
  *
  * @param {unknown} payload - Parsed JSON payload from the hook.
@@ -215,13 +225,27 @@ const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 function extractWrittenFile(payload) {
   if (!payload || typeof payload !== "object") return null;
   const p = /** @type {Record<string,unknown>} */ (payload);
-  if (p.hook_event_name !== "PostToolUse") return null;
-  if (typeof p.tool_name !== "string" || !WRITE_TOOLS.has(p.tool_name)) return null;
-  const input = p.tool_input;
-  if (!input || typeof input !== "object") return null;
-  const i = /** @type {Record<string,unknown>} */ (input);
-  for (const key of ["file_path", "notebook_path"]) {
-    if (typeof i[key] === "string" && i[key]) return i[key];
+  if (p.hook_event_name === "PostToolUse") {
+    if (typeof p.tool_name !== "string" || !WRITE_TOOLS.has(p.tool_name)) return null;
+    const input = p.tool_input;
+    if (!input || typeof input !== "object") return null;
+    const i = /** @type {Record<string,unknown>} */ (input);
+    for (const key of ["file_path", "notebook_path"]) {
+      if (typeof i[key] === "string" && i[key]) return i[key];
+    }
+    return null;
+  }
+  if (p.hookEventName === "PostToolUse") {
+    const toolCall = p.toolCall;
+    if (!toolCall || typeof toolCall !== "object") return null;
+    const tc = /** @type {Record<string,unknown>} */ (toolCall);
+    if (typeof tc.name !== "string" || !AGY_WRITE_TOOLS.has(tc.name)) return null;
+    const args = tc.args;
+    if (!args || typeof args !== "object") return null;
+    const a = /** @type {Record<string,unknown>} */ (args);
+    for (const key of ["Path", "TargetFile", "file_path", "path"]) {
+      if (typeof a[key] === "string" && a[key]) return a[key];
+    }
   }
   return null;
 }
@@ -262,39 +286,43 @@ async function main(opts) {
   const stderr = opts.stderr || process.stderr;
   const stdout = opts.stdout || process.stdout;
 
-  let raw;
-  try {
-    raw = await readInput(argv, stdin);
-  } catch (err) {
-    stderr.write(`[manor-hook] failed to read input: ${String(err)}\n`);
-    return;
-  }
-
-  if (!raw || !raw.trim()) {
-    // No payload — silently exit. Bash version did the same.
-    return;
-  }
-
-  let payload;
-  try {
-    payload = JSON.parse(raw);
-  } catch (err) {
-    stderr.write(`[manor-hook] invalid JSON payload: ${String(err)}\n`);
-    return;
-  }
-
   const paneId = env.MANOR_PANE_ID;
-  // A CLI whose events aren't Claude Code's (Gemini CLI, Copilot CLI) runs
-  // this with the kind and the Manor event its own event stands for
-  // (electron/agent-hook-configs.ts), rather than the pane's kind.
-  const eventType =
-    env.MANOR_HOOK_EVENT ||
-    (typeof payload.hook_event_name === "string"
-      ? payload.hook_event_name
-      : null);
   const kind = env.MANOR_HOOK_KIND || env.MANOR_AGENT_KIND || "claude";
+  let eventType = env.MANOR_HOOK_EVENT || null;
 
   try {
+    let raw;
+    try {
+      raw = await readInput(argv, stdin);
+    } catch (err) {
+      stderr.write(`[manor-hook] failed to read input: ${String(err)}\n`);
+      return;
+    }
+
+    if (!raw || !raw.trim()) {
+      // No payload — silently exit. Bash version did the same.
+      return;
+    }
+
+    let payload;
+    try {
+      payload = JSON.parse(raw);
+    } catch (err) {
+      stderr.write(`[manor-hook] invalid JSON payload: ${String(err)}\n`);
+      return;
+    }
+
+    if (!payload || typeof payload !== "object") return;
+
+    // A CLI whose events aren't Claude Code's (Gemini CLI, Copilot CLI, Antigravity)
+    // runs this with the kind and the Manor event its own event stands for
+    // (electron/agent-hook-configs.ts), rather than the pane's kind.
+    eventType =
+      env.MANOR_HOOK_EVENT ||
+      (typeof payload.hook_event_name === "string"
+        ? payload.hook_event_name
+        : null);
+
     if (!paneId) {
       // Hook fired outside a Manor-managed pane — nothing to do.
       return;
@@ -316,32 +344,71 @@ async function main(opts) {
 
     if (!eventType) return;
 
-    // Copilot CLI's camelCase payloads spell these `sessionId` and `transcriptPath`.
+    // Antigravity (`agy`) lifecycle nuances:
+    // - PreInvocation fires before every model call in a turn; only the first
+    //   call (invocationNum 0, or omitted by protojson) starts a user turn.
+    // - PostToolUse carries `error` when the tool failed -> PostToolUseFailure.
+    // - Stop carries `terminationReason: "ERROR"` -> StopFailure.
+    let forwardEventType = eventType;
+    if (kind === "agy") {
+      if (
+        forwardEventType === "UserPromptSubmit" &&
+        typeof payload.invocationNum === "number" &&
+        payload.invocationNum > 0
+      ) {
+        return;
+      }
+      if (
+        forwardEventType === "PostToolUse" &&
+        typeof payload.error === "string" &&
+        payload.error.length > 0
+      ) {
+        forwardEventType = "PostToolUseFailure";
+      } else if (
+        forwardEventType === "Stop" &&
+        payload.terminationReason === "ERROR"
+      ) {
+        forwardEventType = "StopFailure";
+      }
+    }
+
+    // Copilot CLI spells these `sessionId`/`transcriptPath`; Antigravity uses
+    // `conversationId`/`transcriptPath` and nests tool call id under `toolCall.id`.
     const sessionId =
       typeof payload.session_id === "string"
         ? payload.session_id
         : typeof payload.sessionId === "string"
           ? payload.sessionId
-          : null;
+          : typeof payload.conversationId === "string"
+            ? payload.conversationId
+            : null;
     const rawTranscript = payload.transcript_path || payload.transcriptPath;
     const transcriptPath =
       typeof rawTranscript === "string" && rawTranscript ? rawTranscript : null;
+    const toolCall =
+      payload.toolCall && typeof payload.toolCall === "object"
+        ? payload.toolCall
+        : null;
     const toolUseId =
-      typeof payload.tool_use_id === "string" ? payload.tool_use_id : null;
+      typeof payload.tool_use_id === "string"
+        ? payload.tool_use_id
+        : toolCall && typeof toolCall.id === "string"
+          ? toolCall.id
+          : null;
     const agentId =
       typeof payload.agent_id === "string" ? payload.agent_id : null;
 
     // For Notification events, extract the kind discriminator so the server can
     // decide whether to flip status (only permission-style notifications should).
     const notificationKind =
-      eventType === "Notification"
+      forwardEventType === "Notification"
         ? env.MANOR_HOOK_NOTIFICATION || extractNotificationKind(payload)
         : null;
     const filePath = extractWrittenFile(payload);
 
     const url = buildUrl(target.port, {
       paneId,
-      eventType,
+      eventType: forwardEventType,
       kind,
       sessionId,
       transcriptPath,
@@ -364,12 +431,29 @@ async function main(opts) {
       stderr.write(`[manor-hook] request failed: ${String(err)}\n`);
     }
   } finally {
-    // Advertise the `manor` CLI to Claude Code at session start. This runs
-    // regardless of whether forwarding above succeeded, failed, or was
-    // skipped, so the hint is never lost to an unrelated failure.
+    // Advertise the `manor` CLI at session start. Runs regardless of whether
+    // forwarding above succeeded, failed, or was skipped, so the hint is never
+    // lost to an unrelated failure.
     if (paneId && eventType === "SessionStart" && kind === "claude") {
       const hint = getSessionStartHint(env, homeDir);
       if (hint) stdout.write(`${JSON.stringify(hint)}\n`);
+    } else if (kind === "agy") {
+      // Antigravity parses hook stdout with strict protojson: always emit a
+      // valid JSON object (`injectSteps` on SessionStart inside a Manor pane,
+      // `{}` otherwise).
+      const hintText =
+        paneId && eventType === "SessionStart"
+          ? getSessionStartHint(env, homeDir)?.hookSpecificOutput?.additionalContext
+          : null;
+      if (hintText) {
+        stdout.write(
+          `${JSON.stringify({
+            injectSteps: [{ systemMessage: { systemMessage: hintText } }],
+          })}\n`,
+        );
+      } else {
+        stdout.write("{}\n");
+      }
     }
   }
 }

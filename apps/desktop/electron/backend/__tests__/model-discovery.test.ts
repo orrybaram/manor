@@ -3,6 +3,7 @@ import {
   clearModelDiscoveryCache,
   discoverModelsCached,
   discoverModelsOnHost,
+  parseAgyModels,
   parseClaudeInitModels,
   parseCodexAppServerModels,
   parseCodexModelsCache,
@@ -140,6 +141,26 @@ describe("model-discovery parsers", () => {
     ]);
     expect(parseGeminiListModels("Unknown option: --list-models")).toEqual([]);
   });
+
+  it("parses agy models two-column output, stripping carriage-return spinners and glog/error lines", () => {
+    const stdout = [
+      "\r⠋ Fetching available models...\r⠙ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)",
+      "gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)",
+      "gemini-pro-orchestrator-neon   Orchestrator (Neon)",
+      "claude-opus-5-5-high           Claude Opus 5.5 (High)",
+      "gemini-4-neon-high             Duplicate Should Be Dropped",
+      "I1216 17:41:15.560336      38 server.go:3675] Starting language server",
+      "ERROR: failed to connect",
+      "Failed to start: permission denied",
+    ].join("\n");
+    expect(parseAgyModels(stdout)).toEqual([
+      { id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" },
+      { id: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)" },
+      { id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)" },
+      { id: "claude-opus-5-5-high", label: "Claude Opus 5.5 (High)" },
+    ]);
+    expect(parseAgyModels("Failed to start: not signed in\n")).toEqual([]);
+  });
 });
 
 describe("discoverModelsOnHost & caching", () => {
@@ -176,6 +197,20 @@ describe("discoverModelsOnHost & caching", () => {
     });
     await expect(discoverModelsOnHost(shell, fakeFacts(), "codex")).resolves.toEqual([
       { id: "gpt-5.4", label: "GPT-5.4" },
+    ]);
+  });
+
+  it("discovers agy models by running `agy models` on the target host", async () => {
+    const shell = fakeShell((cmd, args) => {
+      if (cmd === "sh" && /command -v agy/.test(args[1] ?? "")) return "/Users/me/.local/bin/agy";
+      if (cmd === "/Users/me/.local/bin/agy" && args[0] === "models") {
+        return "\r⠋ Fetching available models...\rgemini-4-neon-high   Gemini 4 Neon (High)\nclaude-opus-5-5-high   Claude Opus 5.5 (High)\n";
+      }
+      return "";
+    });
+    await expect(discoverModelsOnHost(shell, fakeFacts(), "agy")).resolves.toEqual([
+      { id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" },
+      { id: "claude-opus-5-5-high", label: "Claude Opus 5.5 (High)" },
     ]);
   });
 

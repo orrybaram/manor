@@ -292,6 +292,45 @@ export function parseGeminiListModels(stdout: string): DiscoveredModel[] {
   return dedupeModels(out);
 }
 
+/**
+ * Parse `agy models` output. Strips ANSI escapes and carriage-return spinner
+ * frames (`\r⠋ Fetching available models...`), then parses two-column rows
+ * (`<id>   <Human Readable Label>`). Ignores prose, log lines, and errors.
+ */
+export function parseAgyModels(stdout: string): DiscoveredModel[] {
+  const clean = stripAnsi(stdout);
+  const out: DiscoveredModel[] = [];
+  for (const rawLine of clean.split("\n")) {
+    // Take the final overwrite segment on lines that include `\r` spinner frames.
+    const segments = rawLine
+      .split("\r")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    const line = segments[segments.length - 1] ?? "";
+    if (!line) continue;
+    // Skip braille spinner frames, glog lines (`I1216 ...`, `E1216 ...`), and error/usage prose.
+    if (/^[\u2800-\u28ff]/.test(line)) continue;
+    if (/^[IWEF]\d{4}\s/.test(line)) continue;
+    if (/^(error|failed|warning|usage|available|no models|model\s+name)/i.test(line)) continue;
+
+    const twoCol = /^([a-z0-9][a-z0-9._:/-]*)\s{2,}(.+)$/i.exec(line);
+    if (twoCol) {
+      const id = twoCol[1];
+      const label = twoCol[2].trim();
+      // Model IDs always contain a separator or digit (e.g. `gemini-4-neon-high`, `gpt-5.4`).
+      if (!/[-/.:\d]/.test(id)) continue;
+      out.push({ id, label });
+      continue;
+    }
+
+    // Fallback for plain one-id-per-line output (must look like a hyphenated/namespaced slug).
+    if (/^[a-z0-9][a-z0-9._:/-]*$/i.test(line) && /[-/:]/.test(line)) {
+      out.push({ id: line, label: line });
+    }
+  }
+  return dedupeModels(out);
+}
+
 // ── Host probes ──
 
 /**
@@ -407,6 +446,13 @@ async function probeGeminiModels(shell: ShellBackend, timeoutMs: number): Promis
   return parseGeminiListModels(out);
 }
 
+async function probeAgyModels(shell: ShellBackend, timeoutMs: number): Promise<DiscoveredModel[]> {
+  const bin = await findCliOnHost(shell, "agy", timeoutMs);
+  if (!bin) return [];
+  const out = await shell.exec(bin, ["models"], { timeout: timeoutMs });
+  return parseAgyModels(out);
+}
+
 /**
  * Dynamically discover available models for `kind` on the host backed by
  * `shell` and `facts`. Never throws: failures, missing CLIs, timeouts, and
@@ -431,9 +477,10 @@ export async function discoverModelsOnHost(
         return await probeOpencodeModels(shell, timeoutMs);
       case "gemini":
         return await probeGeminiModels(shell, timeoutMs);
+      case "agy":
+        return await probeAgyModels(shell, timeoutMs);
       case "copilot":
       case "crush":
-      case "agy":
         return [];
     }
   } catch {

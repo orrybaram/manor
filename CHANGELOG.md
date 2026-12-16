@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.28.5] - 2026-12-16
+
+### Features
+
+- **New Workspace**
+  - Pick the agent and model for a workspace from the new Agent and Model pickers in the dialog's footer.
+  - The Model picker lists the models available on the workspace's host for Claude Code, Codex, Pi, OpenCode and Gemini CLI. It is hidden when no models can be found, and for Copilot CLI and Crush.
+  - Creating a workspace saves its agent and model as the project's default on that host, and Cmd+N launches them. Each host a project is linked to keeps its own default.
+- **Needs you**
+  - A Filter button lets you choose which kinds of item show in Needs you. Nothing is hidden by default.
+  - The sidebar number counts only what the list shows. A PR with several problems still shows if you hide only one of those kinds.
+- File panes can now wrap long lines.
+
+### Fixes
+
+- New Workspace: Pressing Cmd+Shift+N after creating a workspace focuses the name field, so your typing no longer goes to the terminal.
+- File panes: A review comment beside a long line fits the code in view instead of running off the pane.
+
 ## [0.28.4] - 2026-12-03
 
 ### Features

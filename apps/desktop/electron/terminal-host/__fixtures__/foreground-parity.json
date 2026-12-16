@@ -1,5 +1,5 @@
 {
-  "agentNames": ["claude", "opencode", "codex", "pi", "gemini", "copilot", "crush"],
+  "agentNames": ["claude", "opencode", "codex", "pi", "gemini", "copilot", "crush", "agy"],
   "processBasename": [
     ["/bin/sh", "sh"],
     ["-zsh", "zsh"],
@@ -91,6 +91,8 @@
     ["node /usr/local/lib/node_modules/@github/copilot/index.js", "copilot"],
     ["node /home/me/.local/bin/copilot --allow-all-tools", "copilot"],
     ["/home/me/go/bin/crush --yolo", "crush"],
+    ["/home/me/.local/bin/agy --model gemini-4-neon-high", "agy"],
+    ["node /Users/me/code/agy-tools/index.js", null],
     ["node copilotkit.js", null],
     ["node /opt/lib/node_modules/@github/copilot/npm-loader.js", "copilot"],
     ["node /opt/lib/node_modules/@charmland/crush/run-crush.js", "crush"],

@@ -21,6 +21,7 @@ const KIND_LABELS: Record<AgentKind, string> = {
   gemini: "Gemini",
   copilot: "Copilot",
   crush: "Crush",
+  agy: "Antigravity",
 };
 
 /** ⌘↵ on a Mac, Ctrl+↵ elsewhere. */

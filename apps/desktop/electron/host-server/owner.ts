@@ -162,7 +162,7 @@ export function assertBareLayoutEntries(
 }
 
 const AGENT_STATUSES: ReadonlySet<unknown> = new Set(["active", "completed", "error", "abandoned"]);
-const AGENT_KINDS: ReadonlySet<unknown> = new Set(["claude", "opencode", "codex", "pi", "gemini", "copilot", "crush"]);
+const AGENT_KINDS: ReadonlySet<unknown> = new Set(["claude", "opencode", "codex", "pi", "gemini", "copilot", "crush", "agy"]);
 
 /**
  * Throws unless `value` is an agent this server can keep: `hostId` rewritten

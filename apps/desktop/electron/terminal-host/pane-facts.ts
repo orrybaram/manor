@@ -31,6 +31,7 @@ const AGENT_KIND_BY_NAME: ReadonlyArray<readonly [name: string, kind: AgentKind]
   ["gemini", "gemini"],
   ["copilot", "copilot"],
   ["crush", "crush"],
+  ["agy", "agy"],
 ];
 
 /** The agent CLI names, in match order: sent to the native PTY helper. */
@@ -43,16 +44,20 @@ export const AGENT_NAMES: readonly string[] = AGENT_KIND_BY_NAME.map(([name]) =>
  * `.js`/`.mjs`/`.cjs`) is the name. Mirrored by `STRICT_AGENT_PACKAGES` in
  * `native/manor-pty/src/foreground.rs`.
  */
-const STRICT_AGENT_PACKAGES: Readonly<Record<string, string>> = {
+const STRICT_AGENT_PACKAGES: Readonly<Record<string, string | null>> = {
   gemini: "@google/gemini-cli",
   copilot: "@github/copilot",
   crush: "@charmland/crush",
+  agy: null,
 };
 
 function commandPattern(name: string): RegExp {
+  if (!Object.prototype.hasOwnProperty.call(STRICT_AGENT_PACKAGES, name)) {
+    return new RegExp(`\\b${name}\\b`, "i");
+  }
   const pkg = STRICT_AGENT_PACKAGES[name];
-  if (!pkg) return new RegExp(`\\b${name}\\b`, "i");
-  return new RegExp(`/${pkg}/|(?:^|[\\s/])${name}(?:\\.[cm]?js)?(?=\\s|$)`, "i");
+  const basenameMatch = `(?:^|[\\s/])${name}(?:\\.[cm]?js)?(?=\\s|$)`;
+  return new RegExp(pkg ? `/${pkg}/|${basenameMatch}` : basenameMatch, "i");
 }
 
 /**

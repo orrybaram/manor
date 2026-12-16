@@ -101,6 +101,7 @@ function allUnknown(reason: string): SetupFacts {
       gemini: unknown,
       copilot: unknown,
       crush: unknown,
+      agy: unknown,
     },
     gh: unknown,
     ghostty: unknown,

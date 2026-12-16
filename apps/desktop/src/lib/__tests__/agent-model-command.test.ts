@@ -45,6 +45,13 @@ describe("parseAgentCommand", () => {
       model: "anthropic/claude-sonnet-4-6",
       baseCommand: "opencode --pure",
     });
+
+    expect(parseAgentCommand("agy --dangerously-skip-permissions --model gemini-4-neon-high")).toMatchObject({
+      effectiveCommand: "agy --dangerously-skip-permissions --model gemini-4-neon-high",
+      kind: "agy",
+      model: "gemini-4-neon-high",
+      baseCommand: "agy --dangerously-skip-permissions",
+    });
   });
 
   it("handles quoted model values and preserves cd prefixes and env assignments", () => {

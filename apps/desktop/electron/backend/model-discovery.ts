@@ -433,6 +433,7 @@ export async function discoverModelsOnHost(
         return await probeGeminiModels(shell, timeoutMs);
       case "copilot":
       case "crush":
+      case "agy":
         return [];
     }
   } catch {

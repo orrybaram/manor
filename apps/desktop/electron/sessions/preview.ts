@@ -74,7 +74,7 @@ const MAX_WINDOW_BYTES = 4 * 1024 * 1024;
 const ZSTD_MAX_BYTES = 64 * 1024 * 1024;
 const ZSTD_TIMEOUT_MS = 10_000;
 
-/** The kinds with a Session store Manor reads; gemini, copilot and crush have none yet. */
+/** The kinds with a Session store Manor reads; gemini, copilot, crush and agy have none yet. */
 const AGENT_KINDS: ReadonlySet<string> = new Set<AgentKind>(["claude", "codex", "opencode", "pi"]);
 
 type Rec = Record<string, unknown>;
@@ -168,6 +168,7 @@ async function storeRoots(kind: AgentKind, env: SessionEnv): Promise<string[]> {
     case "gemini":
     case "copilot":
     case "crush":
+    case "agy":
       return [];
   }
 }

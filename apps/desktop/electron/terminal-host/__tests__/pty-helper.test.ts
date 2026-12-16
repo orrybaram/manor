@@ -230,6 +230,7 @@ describe("Session with the native helper", () => {
       "gemini",
       "copilot",
       "crush",
+      "agy",
     ]);
   });
 

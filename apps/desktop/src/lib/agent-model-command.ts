@@ -21,6 +21,7 @@ export const AGENT_KIND_LABELS: Readonly<Record<string, string>> = {
   gemini: "Gemini CLI",
   copilot: "Copilot CLI",
   crush: "Crush",
+  agy: "Antigravity",
 };
 
 /**
@@ -35,6 +36,7 @@ const AGENT_KIND_TOKENS: ReadonlyArray<{ kind: string; tokens: readonly string[]
   { kind: "gemini", tokens: ["gemini"] },
   { kind: "copilot", tokens: ["copilot"] },
   { kind: "crush", tokens: ["crush"] },
+  { kind: "agy", tokens: ["agy"] },
 ];
 
 const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;

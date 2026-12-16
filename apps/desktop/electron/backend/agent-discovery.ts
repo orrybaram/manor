@@ -5,10 +5,12 @@
  */
 
 import { getAllConnectors } from "../agent-connectors";
+import type { AgentKind } from "../terminal-host/types";
 import { findCliOnHost } from "./find-cli";
 import type { ShellBackend } from "./types";
 
 export interface DiscoveredAgent {
+  kind: AgentKind;
   name: string;
   command: string;
 }
@@ -24,7 +26,7 @@ export async function discoverAgentsOnHost(
   const found = await Promise.all(
     connectors.map(async (connector) =>
       (await findCliOnHost(shell, connector.kind))
-        ? { name: connector.label, command: connector.defaultCommand }
+        ? { kind: connector.kind, name: connector.label, command: connector.defaultCommand }
         : null,
     ),
   );

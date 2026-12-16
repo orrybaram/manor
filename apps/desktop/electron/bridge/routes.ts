@@ -300,6 +300,9 @@ export const ROUTES: Record<string, RouteRule | "merge" | "split" | "home"> = {
   "hosts.setSupervised": "home",
   // Likewise: `manor-host secrets encrypt` through the transport.
   "hosts.encryptKeys": "home",
+  // Agent & model discovery runs on whichever host owns the project (local or remote).
+  "hosts.discoverAgents": byHost(0),
+  "hosts.discoverModels": byHost(0),
   // Profiles are this desktop's, which runs the recipes made from them.
   "hostProfiles.list": "home",
   "hostProfiles.save": "home",
@@ -333,6 +336,9 @@ const NEVER_WAKES: ReadonlySet<string> = new Set([
   "agents.setPaneContext",
   // A preview of a Session: a read, which must not start a box.
   "sessions.transcript",
+  // Discovering installed agents/models for a picker must never wake an asleep host.
+  "hosts.discoverAgents",
+  "hosts.discoverModels",
 ]);
 
 /**

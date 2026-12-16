@@ -30,17 +30,17 @@ describe("discoverAgentsOnHost", () => {
       userBin: ["/home/user/.local/bin/claude", "/home/user/.opencode/bin/opencode"],
     });
     await expect(discoverAgentsOnHost(shell)).resolves.toEqual([
-      { name: "Claude Code", command: "claude" },
-      { name: "Codex", command: "codex --yolo" },
-      { name: "Pi", command: "pi" },
-      { name: "OpenCode", command: "opencode" },
+      { kind: "claude", name: "Claude Code", command: "claude" },
+      { kind: "codex", name: "Codex", command: "codex --yolo" },
+      { kind: "pi", name: "Pi", command: "pi" },
+      { kind: "opencode", name: "OpenCode", command: "opencode" },
     ]);
   });
 
   it("leaves out agents the host doesn't have", async () => {
     const shell = host({ loginPath: { codex: "/usr/bin/codex" }, userBin: [] });
     await expect(discoverAgentsOnHost(shell)).resolves.toEqual([
-      { name: "Codex", command: "codex --yolo" },
+      { kind: "codex", name: "Codex", command: "codex --yolo" },
     ]);
   });
 

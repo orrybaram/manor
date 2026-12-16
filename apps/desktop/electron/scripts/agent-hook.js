@@ -288,6 +288,12 @@ async function main(opts) {
 
   const paneId = env.MANOR_PANE_ID;
   const kind = env.MANOR_HOOK_KIND || env.MANOR_AGENT_KIND || "claude";
+  // Only hooks invoked by Antigravity itself (`MANOR_HOOK_KIND=agy`) use
+  // Antigravity's payload schema and strict protojson stdout contract — a
+  // Claude Code hook running inside an `agy`-launched pane inherits
+  // `MANOR_AGENT_KIND=agy` without `MANOR_HOOK_KIND` and must not receive
+  // Antigravity JSON on stdout.
+  const isAgyHook = env.MANOR_HOOK_KIND === "agy";
   let eventType = env.MANOR_HOOK_EVENT || null;
 
   try {
@@ -350,7 +356,7 @@ async function main(opts) {
     // - PostToolUse carries `error` when the tool failed -> PostToolUseFailure.
     // - Stop carries `terminationReason: "ERROR"` -> StopFailure.
     let forwardEventType = eventType;
-    if (kind === "agy") {
+    if (isAgyHook) {
       if (
         forwardEventType === "UserPromptSubmit" &&
         typeof payload.invocationNum === "number" &&
@@ -437,7 +443,7 @@ async function main(opts) {
     if (paneId && eventType === "SessionStart" && kind === "claude") {
       const hint = getSessionStartHint(env, homeDir);
       if (hint) stdout.write(`${JSON.stringify(hint)}\n`);
-    } else if (kind === "agy") {
+    } else if (isAgyHook) {
       // Antigravity parses hook stdout with strict protojson: always emit a
       // valid JSON object (`injectSteps` on SessionStart inside a Manor pane,
       // `{}` otherwise).

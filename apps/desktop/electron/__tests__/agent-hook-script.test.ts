@@ -1325,4 +1325,20 @@ describe("agent-hook.js — Antigravity CLI (agy) events and stdout contract", (
     expect(invalid.calls).toHaveLength(0);
     expect(invalid.parsedOut).toEqual({});
   });
+
+  it("does not emit agy protojson when a Claude hook inherits MANOR_AGENT_KIND=agy without MANOR_HOOK_KIND", async () => {
+    const { fn, calls } = makeFetch();
+    const stdout = makeStdout();
+    await agentHook.main({
+      argv: ["node", "agent-hook.js"],
+      stdin: makeStdin(JSON.stringify({ hook_event_name: "SessionStart", session_id: "c-1" })),
+      env: { MANOR_PANE_ID: "pane-1", MANOR_AGENT_KIND: "agy", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" },
+      homeDir: tmpDir,
+      fetch: fn,
+      stderr: makeStderr(),
+      stdout,
+    });
+    expect(calls).toHaveLength(0);
+    expect(stdout.lines).toEqual([]);
+  });
 });

@@ -143,17 +143,20 @@ describe("remoteRole", () => {
   });
 
   it("registers agents again on every `bootstrap`, so a CLI set up since startup gets its hooks", async () => {
+    const prevPath = process.env.PATH;
+    process.env.PATH = "";
     const geminiDir = path.join(process.env.HOME!, ".gemini");
     fs.rmSync(geminiDir, { recursive: true, force: true });
-    role = remoteRole(() => {});
-    role.onStartup(startupContext);
-    // Gemini CLI first runs after the daemon started.
-    fs.mkdirSync(geminiDir);
     try {
+      role = remoteRole(() => {});
+      role.onStartup(startupContext);
+      // Gemini CLI first runs after the daemon started.
+      fs.mkdirSync(geminiDir);
       await role.bootstrap();
       const settings = JSON.parse(fs.readFileSync(path.join(geminiDir, "settings.json"), "utf-8"));
       expect(settings.hooks.AfterAgent[0].hooks[0].name).toBe("manor");
     } finally {
+      process.env.PATH = prevPath;
       fs.rmSync(geminiDir, { recursive: true, force: true });
     }
   });

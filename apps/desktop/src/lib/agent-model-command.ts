@@ -37,13 +37,37 @@ const AGENT_KIND_TOKENS: ReadonlyArray<{ kind: string; tokens: readonly string[]
   { kind: "crush", tokens: ["crush"] },
 ];
 
+const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
 export function agentKindFromCommand(command: string): string {
-  const firstToken = (commandAfterCd(command).split(/\s+/)[0] ?? "").toLowerCase();
+  const tokens = tokenize(commandAfterCd(command));
+  let idx = 0;
+  // Skip leading VAR=value env assignments (and bare `env` wrapper + flags/assignments)
+  while (idx < tokens.length && !tokens[idx].isOperator) {
+    const val = tokens[idx].value;
+    if (ENV_ASSIGNMENT_RE.test(val)) {
+      idx++;
+      continue;
+    }
+    if (idx === 0 && (val === "env" || val.endsWith("/env"))) {
+      idx++;
+      while (
+        idx < tokens.length &&
+        !tokens[idx].isOperator &&
+        (tokens[idx].value.startsWith("-") || ENV_ASSIGNMENT_RE.test(tokens[idx].value))
+      ) {
+        idx++;
+      }
+      continue;
+    }
+    break;
+  }
+  const firstToken = (tokens[idx]?.value ?? "").toLowerCase();
   const base = firstToken.split("/").pop() ?? "";
   for (const word of [base, firstToken]) {
     let best: { kind: string; at: number; length: number } | null = null;
-    for (const { kind, tokens } of AGENT_KIND_TOKENS) {
-      for (const t of tokens) {
+    for (const { kind, tokens: kindTokens } of AGENT_KIND_TOKENS) {
+      for (const t of kindTokens) {
         const at = word.indexOf(t);
         if (at < 0) continue;
         if (!best || at < best.at || (at === best.at && t.length > best.length)) {
@@ -160,6 +184,10 @@ export interface ParsedAgentCommand {
   model: string | null;
   /** Command with `--model` / `-m` removed, preserving all other flags and wrappers. */
   baseCommand: string;
+  /** Part of `baseCommand` before any `--` or shell operator (`&&`, `||`, `;`, `|`). */
+  headCommand: string;
+  /** Trailing `-- ...` or shell operator segment, or `""` when none. */
+  tailCommand: string;
 }
 
 /** Whether `kind` accepts a `--model` flag on the command line. */
@@ -188,18 +216,19 @@ export function parseAgentCommand(command: string | null | undefined): ParsedAge
   const tokens = tokenize(rest);
 
   let model: string | null = null;
-  const keptRaw: string[] = [];
+  const headRaw: string[] = [];
+  const tailRaw: string[] = [];
   let stopParsingFlags = false;
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (tok.isOperator || tok.value === "--") {
       stopParsingFlags = true;
-      keptRaw.push(tok.raw);
+      tailRaw.push(tok.raw);
       continue;
     }
     if (stopParsingFlags) {
-      keptRaw.push(tok.raw);
+      tailRaw.push(tok.raw);
       continue;
     }
     if (tok.value === "--model" || tok.value === "-m") {
@@ -219,15 +248,19 @@ export function parseAgentCommand(command: string | null | undefined): ParsedAge
       model = tok.value.slice("-m=".length) || null;
       continue;
     }
-    keptRaw.push(tok.raw);
+    headRaw.push(tok.raw);
   }
 
-  const baseCommand = `${cdPrefix}${keptRaw.join(" ")}`.trim() || DEFAULT_AGENT_COMMAND;
+  const headCommand = `${cdPrefix}${headRaw.join(" ")}`.trim() || DEFAULT_AGENT_COMMAND;
+  const tailCommand = tailRaw.join(" ").trim();
+  const baseCommand = tailCommand ? `${headCommand} ${tailCommand}` : headCommand;
   return {
     effectiveCommand: effective,
     kind,
     model,
     baseCommand,
+    headCommand,
+    tailCommand,
   };
 }
 
@@ -253,12 +286,13 @@ export function composeAgentCommand(input: ComposeAgentCommandInput): string {
   const selected = parseAgentCommand(input.selectedAgentCommand);
 
   const sameKind = current.kind === selected.kind;
-  const base = sameKind ? current.baseCommand : selected.baseCommand;
+  const source = sameKind ? current : selected;
   const kind = selected.kind;
   const model = input.model?.trim() || null;
 
   if (!model || !agentSupportsModelFlag(kind)) {
-    return base;
+    return source.baseCommand;
   }
-  return `${base} --model ${formatModelArg(model)}`;
+  const withModel = `${source.headCommand} --model ${formatModelArg(model)}`;
+  return source.tailCommand ? `${withModel} ${source.tailCommand}` : withModel;
 }

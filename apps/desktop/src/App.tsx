@@ -1237,7 +1237,18 @@ function App() {
               initialBranch={initialBranch}
               initialExistingBranch={initialExistingBranch}
               initialAgentPrompt={agentPrompt ?? undefined}
-              onSubmit={async (projectId, name, branch, baseBranch, useExistingBranch, folderId, prompt) => {
+              onSubmit={async (projectId, name, branch, baseBranch, useExistingBranch, folderId, prompt, agentCommand) => {
+                // Persist the chosen agent + model on this project-host so Cmd+N
+                // and prompted launches default to it across the project on this host.
+                if (agentCommand !== undefined) {
+                  try {
+                    await useProjectStore
+                      .getState()
+                      .updateProject(projectId, { agentCommand });
+                  } catch {
+                    return false;
+                  }
+                }
                 // From the Tasks view, stay there: the workspace is made behind it.
                 const background = useAppStore.getState().activeSurface === "tasks";
                 const result = await createWorktree(projectId, name, {

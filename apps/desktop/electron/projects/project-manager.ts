@@ -78,14 +78,13 @@ import type {
 /** The settings a group shares, as one project had them on its own. */
 type SharedSettings = Pick<
   PersistedProject,
-  "name" | "color" | "agentCommand" | "themeName" | "commands" | "linearAssociations"
+  "name" | "color" | "themeName" | "commands" | "linearAssociations"
 >;
 
 function snapshotShared(p: PersistedProject): SharedSettings {
   return {
     name: p.name,
     color: p.color,
-    agentCommand: p.agentCommand,
     themeName: p.themeName,
     commands: p.commands ? [...p.commands] : undefined,
     linearAssociations: p.linearAssociations ? [...p.linearAssociations] : undefined,
@@ -94,7 +93,7 @@ function snapshotShared(p: PersistedProject): SharedSettings {
 
 function restoreShared(p: PersistedProject, own: SharedSettings): void {
   p.name = own.name;
-  for (const key of ["color", "agentCommand", "themeName", "commands", "linearAssociations"] as const) {
+  for (const key of ["color", "themeName", "commands", "linearAssociations"] as const) {
     if (own[key] === undefined) delete p[key];
     else (p as unknown as Record<string, unknown>)[key] = own[key];
   }
@@ -391,7 +390,7 @@ export class ProjectManager {
           hostId: LOCAL_HOST_ID,
           name: shared.name,
           color: shared.color,
-          agentCommand: shared.agentCommand,
+          agentCommand: p.agentCommand ?? null,
           themeName: shared.themeName,
           commands: structuredClone(shared.commands),
           linearAssociations: structuredClone(shared.linearAssociations),
@@ -612,7 +611,7 @@ export class ProjectManager {
       projectId: project.id,
       projectName: shared.name,
       projectPath: project.path,
-      agentCommand: shared.agentCommand,
+      agentCommand: project.agentCommand ?? null,
     };
   }
 
@@ -967,8 +966,8 @@ export class ProjectManager {
    * so it keeps meaning "home" on whichever host the project moves to
    * — and saving one never asks the host anything.
    *
-   * For a grouped project the shared settings (name, color, agent command,
-   * Linear) are the group's, so those go to the group.
+   * For a grouped project the shared settings (name, color, theme, commands,
+   * Linear) are the group's, so those go to the group; `agentCommand` stays per host.
    */
   async updateProject(
     projectId: string,

@@ -15,7 +15,6 @@ import type { ThemeListEntry } from "../../../electron/theme";
 import { useMountEffect } from "../../hooks/useMountEffect";
 import { LinearProjectSection } from "./LinearProjectSection";
 import { ProjectHostsSection } from "./ProjectHostsSection/ProjectHostsSection";
-import { DEFAULT_AGENT_COMMAND } from "../../agent-defaults";
 import { PROJECT_COLORS } from "../../project-colors";
 import { Input } from "../ui/Input";
 import { EmojiInput } from "../ui/EmojiAutocomplete";
@@ -175,29 +174,6 @@ function ColorField(props: ProjectFieldProps) {
   );
 }
 
-function AgentSection(props: ProjectFieldProps) {
-  const { project } = props;
-
-  const updateProject = useProjectStore((s) => s.updateProject);
-
-  return (
-    <Stack gap="xs">
-      <SectionTitle id="project-agent">Agent</SectionTitle>
-      <label className={styles.fieldLabel}>Agent Command</label>
-      <Input
-        defaultValue={project.agentCommand ?? ""}
-        onBlur={(e) => {
-          const normalized = e.target.value.trim() || null;
-          if (normalized !== (project.agentCommand ?? null)) {
-            updateProject(project.id, { agentCommand: normalized });
-          }
-        }}
-        placeholder={DEFAULT_AGENT_COMMAND}
-      />
-    </Stack>
-  );
-}
-
 function CommandsSection(props: ProjectFieldProps) {
   const { project } = props;
 
@@ -341,7 +317,6 @@ export function ProjectSettingsPage(props: ProjectSettingsPageProps) {
       </Stack>
       <LinearProjectSection project={lead} />
       <ProjectHostsSection project={lead} members={members} />
-      <AgentSection project={lead} />
       <CommandsSection project={lead} />
     </Stack>
   );

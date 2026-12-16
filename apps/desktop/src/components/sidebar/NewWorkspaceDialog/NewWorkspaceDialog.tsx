@@ -46,6 +46,11 @@ import { takenWorkspaceNames, workspaceWordName } from "../../../lib/workspace-w
 import { nameWorkspacePrompt } from "../../../lib/name-workspace-prompt";
 import { savedPromptOverrides } from "../../../lib/prompts/saved-overrides";
 import { HostPicker } from "./HostPicker";
+import { AgentModelPicker } from "./AgentModelPicker";
+import {
+  composeAgentCommand,
+  parseAgentCommand,
+} from "../../../lib/agent-model-command";
 import {
   applySuggestionResult,
   shouldSuggest,
@@ -135,6 +140,9 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
     (s) => s.preferences.folderSuggestionsEnabled,
   );
   const [agentPrompt, setAgentPrompt] = useState("");
+  // Null until the user picks an agent/model in this dialog session (resets on project/host switch).
+  const [pickedAgentCommand, setPickedAgentCommand] = useState<string | null>(null);
+  const [pickedModel, setPickedModel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   /** Set on open: focus the name once the dialog has rendered its fields enabled. */
@@ -193,6 +201,25 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
   const defaultBranch = activeProject?.defaultBranch ?? "main";
+  const parsedProjectAgent = useMemo(
+    () => parseAgentCommand(activeProject?.agentCommand),
+    [activeProject?.agentCommand],
+  );
+  const effectiveAgentBase = pickedAgentCommand ?? parsedProjectAgent.baseCommand;
+  const effectiveModel = pickedModel ?? parsedProjectAgent.model ?? "";
+
+  const handleSelectAgent = useCallback(
+    (nextCommand: string) => {
+      const prevKind = parseAgentCommand(effectiveAgentBase).kind;
+      const nextKind = parseAgentCommand(nextCommand).kind;
+      setPickedAgentCommand(nextCommand);
+      if (nextKind !== prevKind) {
+        // Never carry one agent's model ID across to a different agent.
+        setPickedModel("");
+      }
+    },
+    [effectiveAgentBase],
+  );
   const hostChoices = useMemo(
     () => workspaceHostChoices(activeProject, projects, sourcedHosts),
     [activeProject, projects, sourcedHosts],
@@ -346,6 +373,8 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
     { keepFolder = true }: { keepFolder?: boolean } = {},
   ) => {
     setSelectedProjectId(projectId);
+    setPickedAgentCommand(null);
+    setPickedModel(null);
     if (next)
       setBaseBranch(reseedBaseBranch(baseBranch, baseBranchEdited, next));
     setError(null);
@@ -461,6 +490,8 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
     setFolderTouched(false);
     setSuggestion(null);
     setAgentPrompt(initialAgentPrompt);
+    setPickedAgentCommand(null);
+    setPickedModel(null);
     images.clear();
     scheduleSuggestion({
       projectId: defaultProjectId,
@@ -509,6 +540,28 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
       }
       // An empty prompt, with no images, starts no agent.
       const promptToSend = images.takeMessage(agentPrompt).message.trim() || undefined;
+      const composedAgentCommand = composeAgentCommand({
+        currentCommand: activeProject?.agentCommand,
+        selectedAgentCommand: effectiveAgentBase,
+        model: effectiveModel || null,
+      });
+      const updatedAgentCommand =
+        (pickedAgentCommand !== null || pickedModel !== null) &&
+        composedAgentCommand !== parsedProjectAgent.effectiveCommand
+          ? composedAgentCommand
+          : undefined;
+
+      const saveAgentCommand = async (): Promise<boolean> => {
+        if (updatedAgentCommand === undefined) return true;
+        try {
+          await useProjectStore
+            .getState()
+            .updateProject(projectId, { agentCommand: updatedAgentCommand });
+          return true;
+        } catch {
+          return false;
+        }
+      };
 
       if (mode === "existing") {
         if (!existingBranch) {
@@ -518,6 +571,10 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
         const wsName = name.trim() || existingBranch;
         setError(null);
         setIsCreating(true);
+        if (!(await saveAgentCommand())) {
+          setIsCreating(false);
+          return;
+        }
         const success = await onSubmit(
           projectId,
           wsName,
@@ -543,6 +600,10 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
       }
       setError(null);
       setIsCreating(true);
+      if (!(await saveAgentCommand())) {
+        setIsCreating(false);
+        return;
+      }
       const success = await onSubmit(
         projectId,
         names.name,
@@ -567,9 +628,15 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
       existingBranch,
       mode,
       activeProjectId,
+      activeProject,
       activeFolderId,
       activeHostChoice,
       agentPrompt,
+      pickedAgentCommand,
+      pickedModel,
+      effectiveAgentBase,
+      effectiveModel,
+      parsedProjectAgent.effectiveCommand,
       images,
       waitingForBranches,
       branchMissingMessage,
@@ -839,27 +906,39 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
                   </div>
                 )
               )}
-              <Row gap="sm" justify="flex-end" className={styles.actions}>
-                <Button type="button" variant="secondary" onClick={onClose}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={isCreating || waitingForBranches || images.uploading}
-                  className={styles.submit}
-                  data-testid="new-workspace-submit"
-                >
-                  {isCreating ? (
-                    <>
-                      <Loader2 size={14} className={styles.spinner} />
-                      Creating...
-                    </>
-                  ) : (
-                    "Create"
-                  )}
-                </Button>
-              </Row>
+              <div className={styles.footer}>
+                <div className={styles.footerLeft}>
+                  <AgentModelPicker
+                    open={open}
+                    hostId={activeProject?.hostId}
+                    selectedAgentCommand={effectiveAgentBase}
+                    selectedModel={effectiveModel}
+                    onSelectAgent={handleSelectAgent}
+                    onSelectModel={setPickedModel}
+                  />
+                </div>
+                <Row gap="sm" justify="flex-end" className={styles.actions}>
+                  <Button type="button" variant="secondary" onClick={onClose}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={isCreating || waitingForBranches || images.uploading}
+                    className={styles.submit}
+                    data-testid="new-workspace-submit"
+                  >
+                    {isCreating ? (
+                      <>
+                        <Loader2 size={14} className={styles.spinner} />
+                        Creating...
+                      </>
+                    ) : (
+                      "Create"
+                    )}
+                  </Button>
+                </Row>
+              </div>
             </fieldset>
           </form>
           {cloneSession && cloneSource && (

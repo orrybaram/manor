@@ -152,6 +152,8 @@ describe("which routed calls wake a sleeping host", () => {
       "pty.resize",
       "pty.detach",
       "agents.markSeen",
+      "hosts.discoverAgents",
+      "hosts.discoverModels",
     ]) {
       const [ns, method] = key.split(".");
       expect({ key, wakes: wakesHost(ns, method) }).toEqual({ key, wakes: false });

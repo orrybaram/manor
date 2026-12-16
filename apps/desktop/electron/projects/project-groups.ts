@@ -9,8 +9,8 @@
  * - a group has at most one member per host;
  * - a group has at least two members (the last-but-one leaving dissolves it).
  *
- * A group also holds the settings its members share: name, color, agent
- * command, Linear association, theme and custom commands. Reads resolve
+ * A group also holds the settings its members share: name, color, Linear
+ * association, theme and custom commands (`agentCommand` stays per host). Reads resolve
  * group first, then project (`resolveShared`); a project leaving takes the
  * group's values with it, so it keeps its look (`copySharedOnto`).
  */
@@ -68,15 +68,12 @@ export function resolveShared(
   group: PersistedProjectGroup | undefined,
   project: Pick<
     PersistedProject,
-    "name" | "color" | "agentCommand" | "linearAssociations" | "themeName" | "commands"
+    "name" | "color" | "linearAssociations" | "themeName" | "commands"
   >,
 ): GroupSharedFields {
   return {
     name: group?.name ?? project.name,
     color: (group?.color !== undefined ? group.color : project.color) ?? null,
-    agentCommand:
-      (group?.agentCommand !== undefined ? group.agentCommand : project.agentCommand) ??
-      null,
     linearAssociations: group?.linearAssociations ?? project.linearAssociations ?? [],
     themeName:
       (group?.themeName !== undefined ? group.themeName : project.themeName) ?? null,
@@ -89,16 +86,13 @@ function sharedFrom(
   raw: Partial<PersistedProjectGroup>,
 ): Pick<
   PersistedProjectGroup,
-  "color" | "agentCommand" | "linearAssociations" | "themeName" | "commands"
+  "color" | "linearAssociations" | "themeName" | "commands"
 > {
   const out: Pick<
     PersistedProjectGroup,
-    "color" | "agentCommand" | "linearAssociations" | "themeName" | "commands"
+    "color" | "linearAssociations" | "themeName" | "commands"
   > = {};
   if (raw.color === null || typeof raw.color === "string") out.color = raw.color;
-  if (raw.agentCommand === null || typeof raw.agentCommand === "string") {
-    out.agentCommand = raw.agentCommand;
-  }
   if (raw.themeName === null || typeof raw.themeName === "string") {
     out.themeName = raw.themeName;
   }
@@ -164,6 +158,17 @@ export function normalizeGroups(state: PersistedState): void {
       memberIds.push(id);
     }
     const shared = sharedFrom(raw);
+    // Legacy files stored `agentCommand` on the group; migrate it onto any
+    // local member that doesn't already have its own per-host value.
+    const legacyAgentCommand = (raw as { agentCommand?: unknown }).agentCommand;
+    if (typeof legacyAgentCommand === "string" && legacyAgentCommand.trim() !== "") {
+      for (const id of memberIds) {
+        const member = byId.get(id);
+        if (member && member.agentCommand == null) {
+          member.agentCommand = legacyAgentCommand;
+        }
+      }
+    }
     if (memberIds.length < 2) {
       if (memberIds.length === 1 && typeof raw.name === "string") {
         dissolved.push({ ...shared, id: raw.id, name: raw.name, memberIds, lastUsedHostId: null });
@@ -286,7 +291,6 @@ export function joinProjects(
         memberIds: [other.id, project.id],
         lastUsedHostId: other.hostId,
         color: other.color ?? null,
-        agentCommand: other.agentCommand ?? null,
         linearAssociations: [...(other.linearAssociations ?? [])],
         themeName: other.themeName ?? null,
         commands: [...(other.commands ?? [])],
@@ -353,7 +357,6 @@ export function updateGroup(
   const name = updates.name?.trim();
   if (name) group.name = name;
   if (updates.color !== undefined) group.color = updates.color;
-  if (updates.agentCommand !== undefined) group.agentCommand = updates.agentCommand;
   if (updates.themeName !== undefined) group.themeName = updates.themeName;
   if (updates.linearAssociations !== undefined) {
     group.linearAssociations = [...updates.linearAssociations];
@@ -373,7 +376,6 @@ export function updateGroup(
 function copySharedOnto(group: PersistedProjectGroup, project: PersistedProject): void {
   project.name = group.name;
   if (group.color !== undefined) project.color = group.color;
-  if (group.agentCommand !== undefined) project.agentCommand = group.agentCommand;
   if (group.themeName !== undefined) project.themeName = group.themeName;
   if (group.linearAssociations !== undefined) {
     project.linearAssociations = [...group.linearAssociations];

@@ -17,6 +17,7 @@ import {
   hostsAddRecipeHost,
   hostsCheckTemplate,
   hostsDiscoverAgents,
+  hostsDiscoverModels,
   hostsEncryptKeys,
   hostsHealthCheck,
   hostsPairDevice,
@@ -60,6 +61,7 @@ const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown
   ["hosts:retryConnect", call(hostsRetryConnect)],
   ["hosts:healthCheck", call(hostsHealthCheck)],
   ["hosts:discoverAgents", call(hostsDiscoverAgents)],
+  ["hosts:discoverModels", call(hostsDiscoverModels)],
 ]);
 
 /** Every renderer broadcast, which is how the host events go out. */
@@ -326,8 +328,23 @@ describe("hosts:discoverAgents", () => {
     register(deps as never);
     await expect(
       handlers.get("hosts:discoverAgents")!(null, "box") as Promise<unknown>,
-    ).resolves.toEqual([{ name: "Codex", command: "codex --yolo" }]);
+    ).resolves.toEqual([{ kind: "codex", name: "Codex", command: "codex --yolo" }]);
     expect(get).toHaveBeenCalledWith("box");
+  });
+
+  it("returns [] without touching an asleep host's backend", async () => {
+    const { deps, backendRegistry } = makeDeps();
+    const get = vi.fn();
+    Object.assign(backendRegistry, {
+      get,
+      list: vi.fn().mockReturnValue([{ hostId: "box", status: "sleeping" }]),
+    });
+    Object.assign(deps.projectManager, { assertKnownHost: vi.fn() });
+    register(deps as never);
+    await expect(
+      handlers.get("hosts:discoverAgents")!(null, "box") as Promise<unknown>,
+    ).resolves.toEqual([]);
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("refuses a host that is not registered, before touching any backend", async () => {
@@ -337,6 +354,59 @@ describe("hosts:discoverAgents", () => {
     register(deps as never);
     await expect(
       handlers.get("hosts:discoverAgents")!(null, "nope") as Promise<unknown>,
+    ).rejects.toThrow(/Unknown host/);
+    expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("hosts:discoverModels", () => {
+  it("asks the given host's backend for models and returns [] for unknown kinds", async () => {
+    const { deps, backendRegistry } = makeDeps();
+    const remoteShell = {
+      homeDir: vi.fn(async () => "/home/box"),
+      exec: vi.fn(async () => ""),
+    };
+    const remoteFacts = {
+      join: (...parts: string[]) => parts.join("/"),
+      readFile: vi.fn(async () =>
+        JSON.stringify({ models: [{ slug: "gpt-5.4", display_name: "gpt-5.4", visibility: "list" }] }),
+      ),
+    };
+    const get = vi.fn().mockReturnValue({ shell: remoteShell, facts: remoteFacts });
+    Object.assign(backendRegistry, { get });
+    Object.assign(deps.projectManager, { assertKnownHost: vi.fn() });
+    register(deps as never);
+    await expect(
+      handlers.get("hosts:discoverModels")!(null, "box-models", "codex") as Promise<unknown>,
+    ).resolves.toEqual([{ id: "gpt-5.4", label: "gpt-5.4" }]);
+    expect(get).toHaveBeenCalledWith("box-models");
+    await expect(
+      handlers.get("hosts:discoverModels")!(null, "box-models", "unknown-agent") as Promise<unknown>,
+    ).resolves.toEqual([]);
+  });
+
+  it("returns [] without waking an asleep host", async () => {
+    const { deps, backendRegistry } = makeDeps();
+    const get = vi.fn();
+    Object.assign(backendRegistry, {
+      get,
+      list: vi.fn().mockReturnValue([{ hostId: "box", status: "sleeping" }]),
+    });
+    Object.assign(deps.projectManager, { assertKnownHost: vi.fn() });
+    register(deps as never);
+    await expect(
+      handlers.get("hosts:discoverModels")!(null, "box", "claude") as Promise<unknown>,
+    ).resolves.toEqual([]);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown host before touching any backend", async () => {
+    const { deps, backendRegistry } = makeDeps();
+    const get = vi.fn();
+    Object.assign(backendRegistry, { get });
+    register(deps as never);
+    await expect(
+      handlers.get("hosts:discoverModels")!(null, "nope", "claude") as Promise<unknown>,
     ).rejects.toThrow(/Unknown host/);
     expect(get).not.toHaveBeenCalled();
   });

@@ -132,7 +132,7 @@ export interface ProjectInfo {
  */
 export type GroupSharedFields = Pick<
   ProjectInfo,
-  "name" | "color" | "agentCommand" | "linearAssociations" | "themeName" | "commands"
+  "name" | "color" | "linearAssociations" | "themeName" | "commands"
 >;
 
 export type GroupUpdatableFields = Partial<GroupSharedFields>;
@@ -369,7 +369,6 @@ export interface PersistedProjectGroup {
    * existed have none, so they load and write back unchanged.
    */
   color?: string | null;
-  agentCommand?: string | null;
   linearAssociations?: LinearAssociation[];
   /** Shared like `color` (absent falls through, null is a value). */
   themeName?: string | null;

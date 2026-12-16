@@ -109,8 +109,10 @@ describe("ProjectManager.autoJoin / keepSeparate", () => {
     expect(readState().groups![0]).toMatchObject({
       name: "Project local-app",
       color: "blue",
-      agentCommand: "claude",
     });
+    expect(readState().groups![0]).not.toHaveProperty("agentCommand");
+    expect((await mgr.getProjects()).find((p) => p.id === "local-app")?.agentCommand).toBe("claude");
+    expect((await mgr.getProjects()).find((p) => p.id === "box-app")?.agentCommand).toBe("codex");
   });
 
   it("joins a lone project into an existing group, which keeps its settings", async () => {

@@ -24,8 +24,11 @@
  */
 
 import { assertString } from "../ipc-validate";
+import { getAllAgentKinds } from "../agent-connectors";
+import { discoverAgentsOnHost, type DiscoveredAgent } from "../backend/agent-discovery";
+import { discoverModelsCached, type DiscoveredModel } from "../backend/model-discovery";
 import type { HostStatusInfo } from "../backend/host-connection";
-import { LOCAL_HOST_ID } from "../backend/types";
+import { LOCAL_HOST_ID, type AgentKind } from "../backend/types";
 import type { RoutedBackend } from "../backend/routed-backend";
 import type { AgentManager } from "../agent-persistence";
 import type { UnseenAgents } from "../agent-status/unseen-agents";
@@ -425,6 +428,25 @@ function hostsList(ctx: Ctx): HostStatusInfo[] {
   return [ctx.deps.daemonStatus()];
 }
 
+function hostDiscoverAgents(ctx: Ctx, _hostId: string): Promise<DiscoveredAgent[]> {
+  return discoverAgentsOnHost(ctx.deps.backend.shell);
+}
+
+function hostDiscoverModels(
+  ctx: Ctx,
+  _hostId: string,
+  agentKind: string,
+): Promise<DiscoveredModel[]> {
+  assertString(agentKind, "hosts:discoverModels.agentKind");
+  if (!getAllAgentKinds().includes(agentKind as AgentKind)) return Promise.resolve([]);
+  return discoverModelsCached(
+    LOCAL_HOST_ID,
+    ctx.deps.backend.shell,
+    ctx.deps.backend.facts,
+    agentKind as AgentKind,
+  );
+}
+
 // ── remote control, this server's own room ──
 
 function remoteControlListDevices(ctx: Ctx): RemoteDeviceInfo[] {
@@ -754,6 +776,8 @@ const METHODS = flatten({
   },
   hosts: {
     list: method(hostsList),
+    discoverAgents: method(hostDiscoverAgents),
+    discoverModels: method(hostDiscoverModels),
   },
   // A token that can pair more devices survives its own revocation: what
   // changes who can reach this room is the owner's alone (`localOnly`, so a

@@ -40,7 +40,6 @@ export function memberOnHost(
 const GROUP_SHARED_KEYS = [
   "name",
   "color",
-  "agentCommand",
   "linearAssociations",
   "themeName",
   "commands",

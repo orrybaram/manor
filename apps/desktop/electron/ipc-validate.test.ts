@@ -185,7 +185,6 @@ describe("assertGroupUpdates", () => {
         {
           name: "App",
           color: "blue",
-          agentCommand: "codex",
           themeName: "dracula",
           linearAssociations: [TEAM],
           commands: [COMMAND],
@@ -196,7 +195,7 @@ describe("assertGroupUpdates", () => {
     expect(() => assertGroupUpdates({}, "updates")).not.toThrow();
     expect(() =>
       assertGroupUpdates(
-        { color: null, agentCommand: null, themeName: null, linearAssociations: null },
+        { color: null, themeName: null, linearAssociations: null },
         "updates",
       ),
     ).not.toThrow();
@@ -211,9 +210,6 @@ describe("assertGroupUpdates", () => {
   it("throws for a field of the wrong type", () => {
     expect(() => assertGroupUpdates({ name: null }, "updates")).toThrow("updates.name");
     expect(() => assertGroupUpdates({ color: 3 }, "updates")).toThrow("updates.color");
-    expect(() => assertGroupUpdates({ agentCommand: {} }, "updates")).toThrow(
-      "updates.agentCommand",
-    );
     expect(() => assertGroupUpdates({ linearAssociations: "TM" }, "updates")).toThrow(
       "updates.linearAssociations",
     );

@@ -28,6 +28,12 @@ import {
   discoverAgentsOnHost,
   type DiscoveredAgent,
 } from "../../backend/agent-discovery";
+import {
+  discoverModelsCached,
+  type DiscoveredModel,
+} from "../../backend/model-discovery";
+import { getAllAgentKinds } from "../../agent-connectors";
+import type { AgentKind } from "../../terminal-host/types";
 import { LOCAL_HOST_ID } from "../../backend/types";
 import type { HostStatusInfo } from "../../backend/registry";
 import {
@@ -49,7 +55,7 @@ import type { SupervisorFacts } from "../../host-server/supervisor/types";
 import type { PairResult } from "../../remote-control/relay-room";
 import type { RemoteDeviceInfo } from "../../remote-control/devices";
 import type { ServerDeps } from "../../ipc/types";
-import { LOCAL_ROUTE, method, type HandlerCtx } from "../method";
+import { byHost, LOCAL_ROUTE, method, type HandlerCtx } from "../method";
 
 /**
  * Every host and its connection status — with, for a remote host, its
@@ -294,10 +300,19 @@ export async function hostsHealthCheck(
   return runHealthChecks(shell, git, projectPath);
 }
 
+function isAsleepHost(ctx: HandlerCtx<ServerDeps>, hostId: string): boolean {
+  if (hostId === LOCAL_HOST_ID) return false;
+  return (
+    ctx.deps.backendRegistry
+      .list()
+      .find((h) => h.hostId === hostId)?.status === "sleeping"
+  );
+}
+
 /**
- * The agent CLIs installed on `hostId`'s box, for Project Setup's agent
- * list: the project's host, not this machine, and found the way the
- * health check finds them.
+ * The agent CLIs installed on `hostId`'s box, for Project Setup's and
+ * New Workspace's agent lists: the project's host, not this machine, and
+ * found the way the health check finds them. Never wakes an asleep host.
  */
 export async function hostsDiscoverAgents(
   ctx: HandlerCtx<ServerDeps>,
@@ -306,7 +321,28 @@ export async function hostsDiscoverAgents(
   const { deps } = ctx;
   assertString(hostId, "hosts:discoverAgents.hostId");
   deps.projectManager.assertKnownHost(hostId);
+  if (isAsleepHost(ctx, hostId)) return [];
   return discoverAgentsOnHost(deps.backendRegistry.get(hostId).shell);
+}
+
+/**
+ * Dynamically discover available models for `agentKind` on `hostId`'s box
+ * (zero hardcoded model lists). Cached per `(hostId, agentKind)` and never
+ * wakes an asleep host.
+ */
+export async function hostsDiscoverModels(
+  ctx: HandlerCtx<ServerDeps>,
+  hostId: string,
+  agentKind: string,
+): Promise<DiscoveredModel[]> {
+  const { deps } = ctx;
+  assertString(hostId, "hosts:discoverModels.hostId");
+  assertString(agentKind, "hosts:discoverModels.agentKind");
+  deps.projectManager.assertKnownHost(hostId);
+  if (isAsleepHost(ctx, hostId)) return [];
+  if (!getAllAgentKinds().includes(agentKind as AgentKind)) return [];
+  const backend = deps.backendRegistry.get(hostId);
+  return discoverModelsCached(hostId, backend.shell, backend.facts, agentKind as AgentKind);
 }
 
 // ── Phone access through a host's server ──
@@ -662,7 +698,8 @@ export const hosts = {
   wake: method(hostsWake, { mutating: true, route: LOCAL_ROUTE }),
   stop: method(hostsStop, { localOnly: true, mutating: true, route: LOCAL_ROUTE }),
   healthCheck: method(hostsHealthCheck),
-  discoverAgents: method(hostsDiscoverAgents),
+  discoverAgents: method(hostsDiscoverAgents, { route: byHost(0) }),
+  discoverModels: method(hostsDiscoverModels, { route: byHost(0) }),
   // Pairing a phone with a host's server hands out a key to that host, so
   // these are `localOnly` like `remoteControl.pair`.
   serverStatus: method(hostsServerStatus, { localOnly: true }),

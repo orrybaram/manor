@@ -210,7 +210,7 @@ test.describe("New Workspace Agent & Dynamic Model Picker", () => {
     const launchLog = seedFakeAgents(tempHome);
 
     // Import the seeded project
-    await importSeededProject(window, tempHome);
+    await importSeededProject(app, window, tempHome);
 
     // 1. Open dialog: Claude Code is active, dynamic Claude models load
     await openDialog(window);
@@ -296,12 +296,13 @@ test.describe("New Workspace Agent & Dynamic Model Picker", () => {
     await expect.poll(() => projectAgentCommand(window), { timeout: 5_000 }).toBe(
       "codex --yolo --model gpt-5.4",
     );
-    // Empty prompt -> no agent launched yet
-    await window.waitForTimeout(600);
-    expect(fs.existsSync(launchLog)).toBe(false);
+    // Empty prompt -> workspace opens empty with no agent tab auto-started
+    // (Note: PrewarmManager may pre-warm the command in a hidden background shell.)
+    await expect(window.locator('[role="tab"]')).toHaveCount(0, { timeout: 5_000 });
 
-    // 5. Press Cmd+N -> launches codex --yolo --model gpt-5.4!
+    // 5. Press Cmd+N -> opens a tab running codex --yolo --model gpt-5.4!
     await window.keyboard.press("ControlOrMeta+n");
+    await expect(window.locator('[role="tab"]')).toHaveCount(1, { timeout: 10_000 });
     await expect
       .poll(
         () => (fs.existsSync(launchLog) ? fs.readFileSync(launchLog, "utf8") : ""),

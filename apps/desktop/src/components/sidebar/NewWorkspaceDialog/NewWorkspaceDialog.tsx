@@ -84,8 +84,6 @@ type NewWorkspaceDialogProps = {
     folderId?: string | null,
     /** First message for an agent started in the new workspace; none when empty. */
     agentPrompt?: string,
-    /** Updated project-host `agentCommand` when the user changed agent or model. */
-    agentCommand?: string,
   ) => Promise<boolean>;
   projects: ProjectInfo[];
   selectedProjectIndex: number;
@@ -553,6 +551,18 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
           ? composedAgentCommand
           : undefined;
 
+      const saveAgentCommand = async (): Promise<boolean> => {
+        if (updatedAgentCommand === undefined) return true;
+        try {
+          await useProjectStore
+            .getState()
+            .updateProject(projectId, { agentCommand: updatedAgentCommand });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
       if (mode === "existing") {
         if (!existingBranch) {
           setError("Select a branch");
@@ -561,6 +571,10 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
         const wsName = name.trim() || existingBranch;
         setError(null);
         setIsCreating(true);
+        if (!(await saveAgentCommand())) {
+          setIsCreating(false);
+          return;
+        }
         const success = await onSubmit(
           projectId,
           wsName,
@@ -569,7 +583,6 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
           true,
           activeFolderId,
           promptToSend,
-          updatedAgentCommand,
         );
         if (!success) setIsCreating(false);
         return;
@@ -587,6 +600,10 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
       }
       setError(null);
       setIsCreating(true);
+      if (!(await saveAgentCommand())) {
+        setIsCreating(false);
+        return;
+      }
       const success = await onSubmit(
         projectId,
         names.name,
@@ -598,7 +615,6 @@ export function NewWorkspaceDialog(props: NewWorkspaceDialogProps) {
         names.agentNames && promptToSend
           ? nameWorkspacePrompt(names.branch, promptToSend, savedPromptOverrides())
           : promptToSend,
-        updatedAgentCommand,
       );
       if (!success) {
         setIsCreating(false);

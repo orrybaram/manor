@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.28.6] - 2026-12-16
+
+### Features
+
+- **Antigravity CLI**
+  - Antigravity CLI (`agy`) is now a supported agent. Manor recognizes it when it runs in a terminal, and it appears in the Welcome checklist.
+  - Pick Antigravity in New Workspace, and the Model picker lists the models `agy` offers on the workspace's host.
+  - Antigravity sessions can be resumed, and they keep the session flags you started them with.
+  - Automations can run Antigravity and reuse its pane between runs.
+  - Manor connects to Antigravity by adding its own entry to `~/.gemini/config/hooks.json`. Your existing hooks stay as they are.
+
 ## [0.28.5] - 2026-12-16
 
 ### Features

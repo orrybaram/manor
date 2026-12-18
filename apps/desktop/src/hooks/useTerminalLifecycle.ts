@@ -16,7 +16,14 @@ import { createFileLinkProvider } from "../terminal/file-link-provider";
 import { editorIsManor, openInEditor } from "../lib/editor";
 import { createLinkHoverTracker } from "../terminal/link-hover";
 import { selectFocusedPaneOfActiveTab, useAppStore } from "../store/app-store";
-import { parseWorkspaceKey, workspaceKey as makeWorkspaceKey, type WorkspaceKey } from "../lib/workspace-key";
+import {
+  LOCAL_HOST_ID,
+  normalizeHostId,
+  parseWorkspaceKey,
+  workspaceKey as makeWorkspaceKey,
+  type WorkspaceKey,
+} from "../lib/workspace-key";
+import { absoluteFilePath } from "../lib/file-location";
 import { ownerOf } from "../lib/workspace-directory";
 import { configureHelperTextarea } from "../terminal/helper-textarea";
 import { openExternal } from "../lib/open-external";
@@ -412,25 +419,32 @@ export function useTerminalLifecycle(
       // frame into the scrollback.
       fit.fit();
 
-      // File path links: a workspace file Cmd/Ctrl+clicks into a file pane
-      // when Manor is the editor, else into the editor; the context menu offers
-      // the file pane either way. Any other file Cmd/Ctrl+clicks into the editor.
-      // Not in the browser: the phone's file pane is read-only, and the
-      // editor fallback resolves paths through `shell`, which it does not have.
+      // File path links: any file on the terminal's host (tracked, gitignored,
+      // or outside the workspace) Cmd/Ctrl+clicks into a file pane with its
+      // file tree expanded when Manor is the editor or the workspace is on a
+      // remote host, else into the configured local editor; the context menu
+      // offers Manor's file pane either way. Not in the browser: the phone's
+      // file pane is read-only.
       if (!isWebApp()) {
+        const linkWorkspace = workspaceKey ? parseWorkspaceKey(workspaceKey) : null;
+        const onAnotherHost =
+          linkWorkspace !== null && normalizeHostId(linkWorkspace.hostId) !== LOCAL_HOST_ID;
         t.registerLinkProvider(
           createFileLinkProvider({
             terminal: t,
             paneId,
             fallbackCwd: cwd ?? "",
-            workspace: workspaceKey ? parseWorkspaceKey(workspaceKey) : null,
+            workspace: linkWorkspace,
             hover: linkHover.hoverFile,
             leave: linkHover.leave,
             open: (link) => {
-              if (editorIsManor()) {
-                openFileBeside(paneId, link.path, splitDirectionBeside(container), link);
-              } else if (workspaceKey) {
-                openInEditor(`${parseWorkspaceKey(workspaceKey).path}/${link.path}`);
+              if (onAnotherHost || editorIsManor()) {
+                openFileBeside(paneId, link.path, splitDirectionBeside(container), {
+                  ...link,
+                  openDrawer: true,
+                });
+              } else if (linkWorkspace) {
+                openInEditor(absoluteFilePath(linkWorkspace.path, link.path));
               }
             },
           }),

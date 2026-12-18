@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { takeFilesDrawerRequest } from "../../components/workspace-panes/FilePane/files-drawer-request";
 import type { PaneNode } from "../layout/pane-tree";
 import type { WorkspaceLayout } from "../layout/workspace-layout";
 
@@ -216,6 +217,15 @@ describe("openFileInNewTab", () => {
   it("falls back to the active workspace for a pane no layout has", () => {
     openFileInNewTab("gone", "src/a.ts");
     expect(app.addFileTab).toHaveBeenCalledWith("src/a.ts", undefined);
+  });
+
+  it("queues a Files drawer request when openDrawer is set", () => {
+    openFileBeside("term", ".playtest/title.png", "horizontal", { openDrawer: true });
+    expect(takeFilesDrawerRequest("new-file-pane")).toBe(true);
+    expect(takeFilesDrawerRequest("new-file-pane")).toBe(false);
+
+    openFileInNewTab("term", "/tmp/shot.png", { openDrawer: true });
+    expect(takeFilesDrawerRequest("tab-file-pane")).toBe(true);
   });
 });
 

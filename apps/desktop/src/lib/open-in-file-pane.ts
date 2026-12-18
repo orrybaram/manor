@@ -12,6 +12,7 @@ import {
   useAppStore,
 } from "../store/app-store";
 import { pendingLines } from "../components/workspace-panes/FilePane/pending-line";
+import { requestFilesDrawer } from "../components/workspace-panes/FilePane/files-drawer-request";
 import {
   requestSearch,
   selectionQuery,
@@ -23,8 +24,13 @@ import type { WorkspaceLayout } from "./layout/workspace-layout";
 import type { LayoutShowFilePayload } from "./layout/protocol";
 import { parseWorkspaceKey, type ParsedWorkspaceKey, type WorkspaceKey } from "./workspace-key";
 
-/** Where in the file to put the cursor, 1-based. */
-type At = { line?: number; col?: number };
+/** Where in the file to put the cursor (1-based) and how to present the pane. */
+type OpenFileOptions = {
+  line?: number;
+  col?: number;
+  /** Expand the pane's Files tree drawer alongside the opened file. */
+  openDrawer?: boolean;
+};
 
 function fileLeaves(node: PaneNode): string[] {
   if (node.type === "leaf") return node.contentType === "file" ? [node.paneId] : [];
@@ -78,7 +84,7 @@ export function splitDirectionBeside(el: HTMLElement | null): SplitDirection {
  * once it can't: the pane opens another file instead, or its swap bar stops
  * asking to open `path` without opening it (Cancel, or a save that failed).
  */
-function requestLine(paneId: string, path: string, at: At): void {
+function requestLine(paneId: string, path: string, at: OpenFileOptions): void {
   const request = pendingLines.request(paneId, {
     path: pathInFileRoot(path),
     line: at.line,
@@ -121,9 +127,10 @@ function requestLine(paneId: string, path: string, at: At): void {
  * first, in the pane's swap bar, as picking from its tree does; the line, if
  * any, waits for the file to open, and is dropped if it doesn't.
  */
-function showFileInPane(paneId: string, path: string, at: At): void {
+function showFileInPane(paneId: string, path: string, at: OpenFileOptions): void {
   const app = useAppStore.getState();
   app.focusPane(paneId);
+  if (at.openDrawer) requestFilesDrawer(paneId);
   pendingLines.nudge(paneId);
   if (selectPaneFilePath(app, paneId) === path) {
     requestLine(paneId, path, at);
@@ -146,7 +153,7 @@ export function openFileBeside(
   sourcePaneId: string,
   path: string,
   direction: SplitDirection = "horizontal",
-  at: At = {},
+  at: OpenFileOptions = {},
 ): void {
   const app = useAppStore.getState();
   const existing = filePaneInTabOf(app.workspaceLayouts, sourcePaneId);
@@ -158,7 +165,10 @@ export function openFileBeside(
     contentType: "file",
     filePath: path,
   });
-  if (paneId) requestLine(paneId, path, at);
+  if (paneId) {
+    if (at.openDrawer) requestFilesDrawer(paneId);
+    requestLine(paneId, path, at);
+  }
 }
 
 /**
@@ -166,14 +176,21 @@ export function openFileBeside(
  * workspace and panel: not the active workspace's, which a detached window's
  * terminal need not be in.
  */
-export function openFileInNewTab(sourcePaneId: string, path: string, at: At = {}): void {
+export function openFileInNewTab(
+  sourcePaneId: string,
+  path: string,
+  at: OpenFileOptions = {},
+): void {
   const app = useAppStore.getState();
   const place = placeOf(app.workspaceLayouts, sourcePaneId);
   const opened = app.addFileTab(
     path,
     place ? { workspaceKey: place.workspaceKey, panelId: place.panelId } : undefined,
   );
-  if (opened) requestLine(opened.paneId, path, at);
+  if (opened) {
+    if (at.openDrawer) requestFilesDrawer(opened.paneId);
+    requestLine(opened.paneId, path, at);
+  }
 }
 
 /**

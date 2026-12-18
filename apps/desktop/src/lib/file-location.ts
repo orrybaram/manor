@@ -23,6 +23,13 @@ export function fileRoot<W extends { path: string }>(workspace: W, filePath: str
   return isOutsideWorkspace(filePath) ? { ...workspace, path: FILESYSTEM_ROOT } : workspace;
 }
 
+/** The absolute path on the host for a pane's `filePath` (relative or already absolute). */
+export function absoluteFilePath(workspacePath: string, filePath: string): string {
+  return isOutsideWorkspace(filePath)
+    ? filePath
+    : `${workspacePath.replace(/\/+$/, "")}/${filePath}`;
+}
+
 /**
  * What a pane in `workspacePath` holds for the absolute path `absolute`:
  * relative when it is in the workspace, which gives it the tree and its

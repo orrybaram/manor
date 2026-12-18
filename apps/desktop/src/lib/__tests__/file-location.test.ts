@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { filePathFor, fileRoot, isOutsideWorkspace, pathInFileRoot } from "../file-location";
+import {
+  absoluteFilePath,
+  filePathFor,
+  fileRoot,
+  isOutsideWorkspace,
+  pathInFileRoot,
+} from "../file-location";
 
 describe("filePathFor", () => {
   it("makes a path inside the workspace relative", () => {
@@ -34,5 +40,11 @@ describe("where a file is read from", () => {
     expect(isOutsideWorkspace("/etc/hosts")).toBe(true);
     expect(fileRoot(workspace, "/etc/hosts")).toEqual({ path: "/", hostId: "box" });
     expect(pathInFileRoot("/etc/hosts")).toBe("etc/hosts");
+  });
+
+  it("reconstructs the absolute host path for both workspace and outside files", () => {
+    expect(absoluteFilePath("/repo", "src/a.ts")).toBe("/repo/src/a.ts");
+    expect(absoluteFilePath("/repo/", ".playtest/title.png")).toBe("/repo/.playtest/title.png");
+    expect(absoluteFilePath("/repo", "/tmp/shot.png")).toBe("/tmp/shot.png");
   });
 });

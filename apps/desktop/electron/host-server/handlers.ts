@@ -151,6 +151,7 @@ import {
   filesCreate,
   filesDelete,
   filesRename,
+  filesResolve,
   filesList,
   filesSearch,
   filesBlame,
@@ -734,6 +735,7 @@ const METHODS = flatten({
   // so they are audited.
   files: {
     list: method(filesList),
+    resolve: method(filesResolve),
     search: method(filesSearch),
     read: method(filesRead),
     readBytes: method(filesReadBytes),

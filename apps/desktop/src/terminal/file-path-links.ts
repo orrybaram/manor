@@ -125,3 +125,32 @@ export function workspaceCandidates(
   }
   return out;
 }
+
+/**
+ * Where a printed path may live on the workspace's host as an absolute path,
+ * most likely first: an absolute path normalizes to itself; a relative path
+ * resolves against `cwd`, then `root` when `cwd` is absent or inside `root`.
+ * Used when a file isn't in the workspace's git listing (gitignored files,
+ * dotfiles, or files outside the workspace).
+ */
+export function hostCandidates(
+  printed: string,
+  cwd: string | null | undefined,
+  root: string | null | undefined,
+): string[] {
+  if (printed.startsWith("/")) {
+    const abs = normalizeAbsolute(printed);
+    return abs && abs !== "/" ? [abs] : [];
+  }
+  const bases: string[] = [];
+  if (cwd && cwd.startsWith("/")) bases.push(cwd);
+  if (root && root.startsWith("/") && (!cwd || isWithin(cwd, root))) {
+    if (!bases.includes(root)) bases.push(root);
+  }
+  const out: string[] = [];
+  for (const base of bases) {
+    const abs = normalizeAbsolute(`${base}/${printed}`);
+    if (abs && abs !== "/" && !out.includes(abs)) out.push(abs);
+  }
+  return out;
+}

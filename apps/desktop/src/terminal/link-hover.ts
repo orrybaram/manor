@@ -8,10 +8,10 @@
  * workspace from the file link provider.
  */
 
-/** A file of the terminal's workspace, as a path link names it. */
+/** A file on the terminal's host, as a path link names it. */
 export type TerminalFileLink = {
   kind: "file";
-  /** Workspace-relative, `/`-separated. */
+  /** Workspace-relative, `/`-separated, or absolute for a file outside the workspace. */
   path: string;
   line?: number;
   col?: number;

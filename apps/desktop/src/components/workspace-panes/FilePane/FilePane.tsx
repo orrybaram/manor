@@ -88,6 +88,10 @@ import {
   type OpenFileState,
 } from "./open-file-state";
 import { useFileDrawerState, type DrawerState } from "./drawer-state";
+import {
+  onFilesDrawerRequest,
+  takeFilesDrawerRequest,
+} from "./files-drawer-request";
 import { BreadcrumbSegment } from "./BreadcrumbPicker/BreadcrumbPicker";
 import { crumbFolder } from "./breadcrumb-picker";
 import {
@@ -165,12 +169,16 @@ export function FilePane({ paneId, workspacePath, hostId }: FilePaneProps) {
   const setPaneFilePath = useAppStore((s) => s.setPaneFilePath);
   // Read-only is the web client's, whatever the window's width.
   const readOnly = isWebApp();
-  // A pane asked for Source Control opens on it. One moved or rebuilt comes
-  // back with its drawer as it was. A new one with nothing open starts on
-  // its tree, or on Source Control when it was made for that.
+  const floating = useLayoutMode() === "phone";
+  const floatingRef = useRef(floating);
+  floatingRef.current = floating;
+  // A pane asked for Source Control, Search or Files opens on it. One moved or
+  // rebuilt comes back with its drawer as it was. A new one with nothing open
+  // starts on its tree, or on Source Control when it was made for that.
   const [drawerState, setDrawerState] = useState<DrawerState>(() => {
     if (takeSourceControlRequest(paneId)) return { open: true, mode: "scm" };
     if (takeSearchRequest(paneId)) return { open: true, mode: "search" };
+    if (takeFilesDrawerRequest(paneId)) return { open: !floating, mode: "files" };
     const kept = useFileDrawerState.getState().byPane[paneId];
     if (kept) return kept;
     return { open: !filePath, mode: selectPaneStartsOn(useAppStore.getState(), paneId) ?? "files" };
@@ -178,11 +186,12 @@ export function FilePane({ paneId, workspacePath, hostId }: FilePaneProps) {
   const drawerNow = useRef(drawerState);
   drawerNow.current = drawerState;
   const drawer: Drawer = drawerState.open ? drawerState.mode : null;
-  // The drawer takes the keyboard when it is opened, or opens with a new
-  // pane; not when a moved pane remounts with it open, which must not pull
-  // focus from another pane.
+  // The drawer takes the keyboard when it is opened explicitly, or opens with
+  // a new empty pane; not when a moved pane remounts with it open or when a
+  // file link opens it beside an active file, which must not pull focus from
+  // the editor or media viewer.
   const [drawerOpened, setDrawerOpened] = useState(
-    () => !(paneId in useFileDrawerState.getState().byPane),
+    () => !filePath && !(paneId in useFileDrawerState.getState().byPane),
   );
   // A folder Reveal in Files asked the tree to show, until it has; `n`
   // counts the asks, so the same folder asked again is shown again.
@@ -248,9 +257,6 @@ export function FilePane({ paneId, workspacePath, hostId }: FilePaneProps) {
     !!rootRef.current
       ?.querySelector('[data-testid="file-pane-drawer"]')
       ?.contains(document.activeElement);
-  const floating = useLayoutMode() === "phone";
-  const floatingRef = useRef(floating);
-  floatingRef.current = floating;
   // A file sent here from elsewhere (go to file, a terminal link), or the
   // swap bar asking about one, puts the editor back in view: only a floating
   // drawer hides it.
@@ -283,6 +289,17 @@ export function FilePane({ paneId, workspacePath, hostId }: FilePaneProps) {
   useMountEffect(() =>
     onSearchRequest(paneId, () => {
       if (takeSearchRequest(paneId)) showSearch();
+    }),
+  );
+  // Asked to expand the Files tree while mounted (terminal file link reusing
+  // this pane): open without pulling keyboard focus from the opened file.
+  useMountEffect(() =>
+    onFilesDrawerRequest(paneId, () => {
+      if (!takeFilesDrawerRequest(paneId) || floatingRef.current) return;
+      const state: DrawerState = { open: true, mode: "files" };
+      drawerNow.current = state;
+      setDrawerState(state);
+      useFileDrawerState.getState().set(paneId, state);
     }),
   );
   // The same file sent again only moves the cursor; it still wants the

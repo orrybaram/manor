@@ -208,7 +208,12 @@ export function TerminalPane(props: TerminalPaneProps) {
               <TerminalLinkMenuItems url={menuLink.url} paneId={paneId} containerRef={containerRef} />
             )}
             {menuLink?.kind === "file" && (
-              <TerminalFileLinkMenuItems link={menuLink} paneId={paneId} containerRef={containerRef} />
+              <TerminalFileLinkMenuItems
+                link={menuLink}
+                paneId={paneId}
+                workspaceKey={workspaceKey}
+                containerRef={containerRef}
+              />
             )}
             <ContextMenu.Item
               className={styles.contextMenuItem}

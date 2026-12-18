@@ -20,6 +20,7 @@ import {
   readWorkspaceFile,
   readWorkspaceFileBytes,
   renameWorkspaceFile,
+  resolveHostFiles,
   writeWorkspaceFile,
   type FileBytesResult,
   type FilesBackend,
@@ -646,5 +647,45 @@ describe("a save's upload", () => {
     } as unknown as FilesBackend;
     await expect(writeWorkspaceFile(failing, dir, "a", "two")).rejects.toThrow("link down");
     expect(await readdir(dir)).toEqual(["a"]);
+  });
+});
+
+describe.each(backends)("resolveHostFiles on a %s host", (_name, makeBackend) => {
+  let backend: FilesBackend;
+  let tmp: string;
+
+  beforeEach(async () => {
+    backend = makeBackend();
+    tmp = await realpath(await mkdtemp(path.join(os.tmpdir(), "manor-resolve-")));
+  });
+
+  afterEach(async () => {
+    await rm(tmp, { recursive: true, force: true });
+  });
+
+  it("returns only existing regular files, including gitignored dotfiles and symlinks to files", async () => {
+    const playtest = path.join(tmp, ".playtest");
+    await mkdir(playtest);
+    const shot = path.join(playtest, "title.png");
+    await writeFile(shot, "png");
+    const link = path.join(tmp, "latest.png");
+    await symlink(shot, link);
+    const missing = path.join(playtest, "missing.png");
+
+    const found = await resolveHostFiles(backend, [
+      shot,
+      playtest, // directory — excluded
+      missing,
+      link,
+      shot, // duplicate
+      "relative/path.png", // relative — ignored
+      `${shot}\n`, // control char — ignored
+    ]);
+    expect(found).toEqual([shot, link]);
+  });
+
+  it("returns empty without failing when nothing exists or the list is empty", async () => {
+    expect(await resolveHostFiles(backend, [])).toEqual([]);
+    expect(await resolveHostFiles(backend, [path.join(tmp, "nope.png")])).toEqual([]);
   });
 });

@@ -12,6 +12,7 @@ import {
   filesDelete,
   filesList,
   filesRead,
+  filesResolve,
   filesBlame,
   filesBlameRevision,
   filesRename,
@@ -120,6 +121,22 @@ describe("files handlers", () => {
     expect(DESKTOP_TABLE.mutating.has("files.rename")).toBe(true);
     expect(DESKTOP_TABLE.mutating.has("files.delete")).toBe(true);
     expect(DESKTOP_TABLE.mutating.has("files.list")).toBe(false);
+    expect(DESKTOP_TABLE.mutating.has("files.resolve")).toBe(false);
     expect(DESKTOP_TABLE.mutating.has("files.read")).toBe(false);
+  });
+
+  it("resolve runs on the workspace's own host and refuses malformed input", async () => {
+    const { ctx, get } = setup();
+    const shot = path.join(tmp, "shot.png");
+    await writeFile(shot, "png");
+    const ws = { path: tmp, hostId: "box" };
+
+    expect(await filesResolve(ctx, ws, [shot, path.join(tmp, "missing.png")])).toEqual([shot]);
+    expect(get).toHaveBeenCalledWith("box");
+
+    get.mockClear();
+    expect(() => filesResolve(ctx, ws, "not-an-array" as never)).toThrow();
+    expect(() => filesResolve(ctx, ws, [123 as never])).toThrow();
+    expect(get).not.toHaveBeenCalled();
   });
 });

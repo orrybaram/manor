@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchFilePaths, workspaceCandidates } from "../file-path-links";
+import { hostCandidates, matchFilePaths, workspaceCandidates } from "../file-path-links";
 
 /** What the link covers on the line, with its line and column. */
 function links(line: string) {
@@ -200,5 +200,28 @@ describe("workspaceCandidates", () => {
   it("rejects an absolute path outside the workspace, or a sibling sharing its prefix", () => {
     expect(workspaceCandidates("/etc/hosts.txt", null, root)).toEqual([]);
     expect(workspaceCandidates("/work/repo-old/a.ts", null, root)).toEqual([]);
+  });
+});
+
+describe("hostCandidates", () => {
+  const root = "/work/repo";
+
+  it("normalizes an absolute path anywhere on the host", () => {
+    expect(hostCandidates("/home/u/repo/.playtest/title.png", "/tmp", root)).toEqual([
+      "/home/u/repo/.playtest/title.png",
+    ]);
+    expect(hostCandidates("/tmp/a/../shot.png", null, root)).toEqual(["/tmp/shot.png"]);
+  });
+
+  it("resolves a relative path against cwd first, then workspace root when cwd is inside root", () => {
+    expect(hostCandidates(".playtest/title.png", "/work/repo/sub", root)).toEqual([
+      "/work/repo/sub/.playtest/title.png",
+      "/work/repo/.playtest/title.png",
+    ]);
+    expect(hostCandidates("../other/shot.png", "/work/repo", root)).toEqual(["/work/other/shot.png"]);
+  });
+
+  it("resolves against cwd alone when cwd is outside the workspace", () => {
+    expect(hostCandidates("shot.png", "/tmp", root)).toEqual(["/tmp/shot.png"]);
   });
 });

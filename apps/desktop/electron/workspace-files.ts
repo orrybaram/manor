@@ -64,6 +64,9 @@ const COMMAND_TIMEOUT_MS = 30_000;
 /** How deep the walk outside a git repo goes. */
 const WALK_MAX_DEPTH = 24;
 
+/** At most this many candidate paths are checked in one `resolveHostFiles` call. */
+const MAX_RESOLVE_PATHS = 64;
+
 /** The slice of a host's backend this module runs commands through. */
 export type FilesBackend = { shell: Pick<ShellBackend, "exec" | "writeFile"> };
 
@@ -297,6 +300,12 @@ if [ -e "$src" ] || [ -L "$src" ]; then exit ${EXIT.exists}; fi
 const DELETE_SCRIPT = `${CONTAIN_SOURCE}
 rm -f -- "$src" || exit 1
 `;
+
+/** Print each absolute argument that exists as a regular file, NUL-separated. */
+const RESOLVE_FILES_SCRIPT = `for p in "$@"; do
+  if [ -f "$p" ]; then printf '%s\\0' "$p"; fi
+done
+exit 0`;
 
 /** The host-side scripts, for tests that run them past the shape check. */
 export const HOST_SCRIPTS = {
@@ -657,4 +666,26 @@ find . -mindepth 1 -maxdepth ${WALK_MAX_DEPTH} \\( -type d \\( -name '.*' -o -na
     cutOff,
     "walk",
   );
+}
+
+/**
+ * Which of `paths` (absolute, without control characters) exist as regular
+ * files on the host. Runs in one command so checking a line of terminal paths
+ * over SSH takes a single round trip.
+ */
+export async function resolveHostFiles(
+  backend: FilesBackend,
+  paths: readonly string[],
+): Promise<string[]> {
+  const clean: string[] = [];
+  const seen = new Set<string>();
+  for (const p of paths) {
+    if (clean.length >= MAX_RESOLVE_PATHS) break;
+    if (!p.startsWith("/") || /[\u0000-\u001f\u007f]/.test(p) || seen.has(p)) continue;
+    seen.add(p);
+    clean.push(p);
+  }
+  if (clean.length === 0) return [];
+  const output = await sh(backend, RESOLVE_FILES_SCRIPT, clean);
+  return splitNul(output, false);
 }

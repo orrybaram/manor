@@ -33,6 +33,7 @@ import {
   readWorkspaceFile,
   readWorkspaceFileBytes,
   renameWorkspaceFile,
+  resolveHostFiles,
   writeWorkspaceFile,
   type FileBytesResult,
   type FileListResult,
@@ -66,6 +67,17 @@ function backendFor(ctx: HandlerCtx<FilesDeps>, workspace: HostPath) {
 export function filesList(ctx: HandlerCtx<FilesDeps>, workspace: HostPath): Promise<FileListResult> {
   assertWorkspace(workspace, "workspace");
   return listWorkspaceFiles(backendFor(ctx, workspace), workspace.path);
+}
+
+/** Which of `paths` (absolute on the workspace's host) exist as regular files. */
+export function filesResolve(
+  ctx: HandlerCtx<FilesDeps>,
+  workspace: HostPath,
+  paths: string[],
+): Promise<string[]> {
+  assertWorkspace(workspace, "workspace");
+  assertStringArray(paths, "paths");
+  return resolveHostFiles(backendFor(ctx, workspace), paths);
 }
 
 /** What `files.search` is asked, checked: a malformed one is refused before reaching any host. */
@@ -224,6 +236,7 @@ export function filesUnwatch(ctx: HandlerCtx<FileWatchDeps>): void {
 // reached through its backend, as the diff reads are.
 export const files = {
   list: method(filesList),
+  resolve: method(filesResolve),
   search: method(filesSearch),
   read: method(filesRead),
   readBytes: method(filesReadBytes),

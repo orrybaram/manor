@@ -73,11 +73,12 @@ describe("list_agents", () => {
 describe("start_agent", () => {
   afterEach(() => vi.useRealTimers());
 
-  const launch = (get: Http["get"]) =>
+  const launch = (get: Http["get"], extra: Record<string, unknown> = {}) =>
     agentsModule.handlers.start_agent(
-      { projectId: "p1", workspacePath: "/wt/feat-x" },
+      { projectId: "p1", workspacePath: "/wt/feat-x", ...extra },
       http(get, async () => ({ paneId: "pane-9", tabId: "t" })),
     );
+  const lastLine = (out: string) => out.split("\n").pop();
 
   it("waits for the new agent to register and names it", async () => {
     vi.useFakeTimers();
@@ -87,6 +88,36 @@ describe("start_agent", () => {
     const out = (await result).content[0].text;
     expect(out).toContain("pane pane-9");
     expect(out).toContain("Agent a9 is running");
+  });
+
+  it("names the pane on the last line whether or not the agent registered", async () => {
+    vi.useFakeTimers();
+    const registered = launch(async () => [row("a9", "pane-9", "/wt/feat-x")]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lastLine((await registered).content[0].text!)).toContain("pane-9");
+
+    const unregistered = launch(async () => []);
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(lastLine((await unregistered).content[0].text!)).toContain("pane-9");
+  });
+
+  it("prints one JSON object with json, registered or not", async () => {
+    vi.useFakeTimers();
+    const registered = launch(async () => [row("a9", "pane-9", "/wt/feat-x")], { json: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(JSON.parse((await registered).content[0].text!)).toEqual({
+      paneId: "pane-9",
+      agentId: "a9",
+      registered: true,
+    });
+
+    const unregistered = launch(async () => [], { json: true });
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(JSON.parse((await unregistered).content[0].text!)).toEqual({
+      paneId: "pane-9",
+      agentId: null,
+      registered: false,
+    });
   });
 
   it("passes on the launch's warning: crush opened without its prompt", async () => {

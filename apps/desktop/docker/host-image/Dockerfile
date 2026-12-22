@@ -11,7 +11,7 @@
 # python3, make and g++ are node-gyp's toolchain: node-pty has no Linux
 # prebuilds, so it compiles here (baked package) or on the first connect.
 # iproute2 brings `ss`, which the port list uses on Linux.
-FROM node:26.13.0-bookworm-slim@sha256:bc0a2afd3b74ce12222fc8bab99271e66257f021078f5f4a5d687a77d280c1d9
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \

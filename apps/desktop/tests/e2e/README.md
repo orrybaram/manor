@@ -234,9 +234,8 @@ node scripts/test-remote-e2e.mjs --playwright-only --no-build -- --grep ports
   reads a pane's foreground process, and a shell reads as "agent exited".
 - **Known failures on Linux** (they fail on `main` too): the two
   `read-state.spec.ts` dock-badge tests (`app.dock` is macOS-only),
-  `pr-badge-matrix.spec.ts`, `sidebar-pr-tweaks.spec.ts`'s big test, both
-  failing `bridge.spec.ts` tests (`Meta+t`, and quitting on the last window
-  close), `smoke.spec.ts` "reopening a closed pane", and `remote-host.spec.ts`
+  `pr-badge-matrix.spec.ts`, `sidebar-pr-tweaks.spec.ts`'s big test, and
+  `remote-host.spec.ts`
   "laptop closed … one notification". The list is
   in `docs/remote-hosts.md#testing`.
 - The launched app keeps `MANOR_E2E_SSH_CONFIG` through the fixture's

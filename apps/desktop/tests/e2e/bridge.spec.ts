@@ -138,7 +138,7 @@ test.describe("the desktop on the bridge", () => {
     // A second window, made the way a user makes one: a tab popped out. What
     // it claims is a second tab — the pane below is not the one it draws, it
     // is the one it is about to also hold.
-    await window.keyboard.press("Meta+t");
+    await window.keyboard.press("ControlOrMeta+t");
     await expect.poll(() => tabs(window).count(), { timeout: 30_000 }).toBe(2);
     const popup = await Promise.all([
       app.waitForEvent("window"),
@@ -214,6 +214,7 @@ test.describe("the desktop on the bridge", () => {
     tempHome,
     request,
   }) => {
+    test.skip(process.platform !== "darwin", "off macOS, closing the last window quits the app");
     const film = new Filmstrip("bridge-no-window");
 
     await bootWorkspaceWithTerminal(app, window, tempHome, "cli-no-window");

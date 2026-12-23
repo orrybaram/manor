@@ -33,7 +33,7 @@ test("the selected tab survives a relaunch", async ({ tempHome }) => {
 
     // A second tab, which `new-tab` selects — that is the command's hint,
     // applied because this window is the one that sent it.
-    await window.keyboard.press("Meta+t");
+    await window.keyboard.press("ControlOrMeta+t");
     const tabs = window.locator('[data-testid="tab"]');
     await expect.poll(() => tabs.count(), { timeout: 30_000 }).toBe(2);
 

@@ -41,6 +41,7 @@ test.beforeEach(() => {
 
 const WEB = 45_173;
 const API = 45_301;
+const CALLBACK = 45_871;
 /** Taken on this machine too, by `laptop`. */
 const CLASH = 45_808;
 /** Bound by root on the box, so its scan can't see it (as Docker's are). */
@@ -111,6 +112,15 @@ function listensHere(port: number): Promise<boolean> {
     socket.once("error", () => resolve(false));
   });
 }
+
+// The fixture kills the app, which leaves ssh's shared connection holding the
+// forwards for a minute. A quit gives them back, so the next test finds them free.
+test.afterEach(async ({ app }) => {
+  await app.evaluate(({ app: electron }) => electron.quit()).catch(() => {});
+  for (const port of [WEB, API, CALLBACK]) {
+    await expect.poll(() => listensHere(port), { timeout: 15_000 }).toBe(false);
+  }
+});
 
 test("a link in a remote terminal opens the host's server, and its workspace's with it", async ({
   app,
@@ -227,7 +237,6 @@ test("a port the host's scan can't see is still forwarded, and can be stopped", 
   await expect.poll(() => listensHere(HIDDEN)).toBe(false);
 });
 
-const CALLBACK = 45_871;
 
 const prompt = (window: Page, host = "manor-e2e") =>
   window.getByText(`${host} wants to open a page`, { exact: true });
@@ -338,7 +347,13 @@ http.createServer((q, s) => {
   await expect(prompt(window)).toBeVisible({ timeout: STEP });
   expect(await listensHere(CALLBACK)).toBe(false);
   await window.getByRole("button", { name: "Open", exact: true }).click();
-  await expect.poll(() => openedUrls(app)).toHaveLength(1);
+  const failure = window.getByText("Couldn't open manor-e2e's page").locator("..");
+  await expect
+    .poll(async () => [
+      ...(await openedUrls(app)),
+      ...(await failure.allInnerTexts()),
+    ])
+    .toEqual([expect.stringContaining("https://login.example.com/authorize")]);
   // The login page sends the browser back.
   const back = new URL((await openedUrls(app))[0]).searchParams.get("redirect_uri")!;
   expect(await (await request.get(`${back}?code=XY-9`)).text()).toContain("Signed in");

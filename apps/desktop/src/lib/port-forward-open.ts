@@ -21,9 +21,13 @@ export function portUrl(port: ActivePort): string {
  * `null`: opening the box's URL here instead would reach
  * whatever this machine has on that port.
  */
-export async function forwardedUrl(url: string, hostId: string): Promise<string | null> {
+export async function forwardedUrl(
+  url: string,
+  hostId: string,
+  paneId: string,
+): Promise<string | null> {
   try {
-    return await window.electronAPI.ports.resolveUrl(url, hostId);
+    return await window.electronAPI.ports.resolveUrl(url, hostId, workspaceOfPane(paneId)?.path);
   } catch (err) {
     toastForwardFailure(url, hostId, err);
     return null;

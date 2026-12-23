@@ -50,13 +50,16 @@ function startScanner(): () => void {
       window.electronAPI.ports.updateWorkspaceMetadata(getMeta());
       window.electronAPI.ports.startScanner();
       window.electronAPI.ports.scanNow().then(setPorts);
+    } else if (currentPathsKey !== "") {
+      // The last workspace closed; at launch there are none to stop.
+      window.electronAPI.ports.updateWorkspaces([]);
     }
   };
 
   const initialWorkspaces = getWorkspaces();
+  setup(initialWorkspaces);
   currentPathsKey = JSON.stringify(initialWorkspaces);
   currentMetaKey = JSON.stringify(getMeta());
-  setup(initialWorkspaces);
 
   // Re-setup when paths change; re-push metadata (and rescan, so hostnames
   // are recomputed) when only the metadata changed — e.g. the portless

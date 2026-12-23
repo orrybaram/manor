@@ -12,6 +12,7 @@
  *   `MISSING_RELEASE_MS` is released, which frees its local port. Its
  *   workspace stays opened: the server coming back is forwarded again, on the
  *   same local port if that is still free.
+ * - A workspace that is closed takes its forwards with it.
  * - A forward the user stopped stays stopped until that port is opened again.
  * - A port the scan never reported (one Docker publishes, say) is forwarded
  *   when a link names it, and kept until stopped: the scan can't tell when
@@ -38,8 +39,8 @@ interface HostState {
   opened: Set<string>;
   /** Ports the user stopped. */
   stopped: Set<number>;
-  /** Forwarded ports the scan has reported, with when it first missed each since. */
-  scanned: Map<number, number | null>;
+  /** Forwarded ports the scan has reported. */
+  scanned: Map<number, { workspace: string | null; missingSince: number | null }>;
   /** The workspace a link naming an unreported port was opened from. */
   openedFrom: Map<number, string>;
 }
@@ -74,6 +75,7 @@ export class WorkspaceForwards {
     const scanned = this.scannedPorts(hostId).find((p) => p.port === remotePort);
     if (!scanned && openedFrom) host.openedFrom.set(remotePort, openedFrom);
     const workspace = scanned?.workspacePath ?? openedFrom;
+    if (scanned) host.scanned.set(remotePort, { workspace: workspace ?? null, missingSince: null });
     if (!workspace) return;
     host.opened.add(workspace);
     this.forwardOpened(hostId, host);
@@ -92,34 +94,55 @@ export class WorkspaceForwards {
   stopWorkspace(hostId: string, workspacePath: string): void {
     const host = this.host(hostId);
     host.opened.delete(workspacePath);
-    const ports = new Set(
-      this.scannedPorts(hostId)
-        .filter((p) => p.workspacePath === workspacePath)
-        .map((p) => p.port),
-    );
-    for (const [port, from] of host.openedFrom) if (from === workspacePath) ports.add(port);
-    for (const { remotePort } of this.forwards.forwarded(hostId)) {
-      if (ports.has(remotePort)) this.stop(hostId, remotePort);
+    // By what is tracked, not the last scan or the live forwards: a server may
+    // be restarting, and a forward still being made.
+    const ports = [
+      ...Array.from(host.scanned, ([port, { workspace }]) => ({ port, workspace })),
+      ...Array.from(host.openedFrom, ([port, workspace]) => ({ port, workspace })),
+    ].filter(({ workspace }) => workspace === workspacePath);
+    for (const { port } of ports) {
+      host.scanned.delete(port);
+      host.openedFrom.delete(port);
+      this.forwards.release(hostId, port);
     }
+  }
+
+  /** `hostId` has only the workspaces `paths` now: stop the forwards of any other. */
+  workspacesChanged(hostId: string, paths: ReadonlySet<string>): void {
+    const host = this.hosts.get(hostId);
+    if (!host) return;
+    for (const path of new Set([...host.opened, ...host.openedFrom.values()])) {
+      if (!paths.has(path)) this.stopWorkspace(hostId, path);
+    }
+  }
+
+  /** The hosts a server has been opened on. */
+  hostIds(): string[] {
+    return Array.from(this.hosts.keys());
+  }
+
+  /** Whether the user stopped forwarding `remotePort`, and hasn't opened it since. */
+  isStopped(hostId: string, remotePort: number): boolean {
+    return this.hosts.get(hostId)?.stopped.has(remotePort) ?? false;
   }
 
   /**
    * Forwarded ports `ports` doesn't have, as rows of the ports list: without
-   * one, a forward to a server the scan can't see could not be stopped. Their
-   * `pid` is 0, as no process is known.
+   * one, a forward to a server the scan can't see (or not now) could not be
+   * stopped. Their `pid` is 0, as no process is known, and their workspace
+   * null when that isn't either.
    */
   unlisted(ports: readonly ActivePort[]): ActivePort[] {
     const rows: ActivePort[] = [];
     for (const [hostId, host] of this.hosts) {
       for (const { remotePort } of this.forwards.forwarded(hostId)) {
-        const from = host.openedFrom.get(remotePort);
-        if (from === undefined) continue;
         if (ports.some((p) => p.hostId === hostId && p.port === remotePort)) continue;
         rows.push({
           port: remotePort,
           processName: "",
           pid: 0,
-          workspacePath: from,
+          workspacePath:
+            host.openedFrom.get(remotePort) ?? host.scanned.get(remotePort)?.workspace ?? null,
           hostname: null,
           hostId,
         });
@@ -144,19 +167,22 @@ export class WorkspaceForwards {
   private onHostScanned(hostId: string): void {
     const host = this.hosts.get(hostId);
     if (!host) return;
-    const present = new Set(this.scannedPorts(hostId).map((p) => p.port));
+    const present = new Map(this.scannedPorts(hostId).map((p) => [p.port, p.workspacePath]));
     const now = this.now();
     for (const { remotePort } of this.forwards.forwarded(hostId)) {
       if (present.has(remotePort)) {
-        host.scanned.set(remotePort, null);
+        host.scanned.set(remotePort, {
+          workspace: present.get(remotePort) ?? null,
+          missingSince: null,
+        });
         continue;
       }
+      const tracked = host.scanned.get(remotePort);
       // Never reported: its absence says nothing.
-      if (!host.scanned.has(remotePort)) continue;
-      const missingSince = host.scanned.get(remotePort) ?? null;
-      if (missingSince === null) {
-        host.scanned.set(remotePort, now);
-      } else if (now - missingSince >= MISSING_RELEASE_MS) {
+      if (!tracked) continue;
+      if (tracked.missingSince === null) {
+        tracked.missingSince = now;
+      } else if (now - tracked.missingSince >= MISSING_RELEASE_MS) {
         host.scanned.delete(remotePort);
         this.forwards.release(hostId, remotePort);
       }
@@ -171,6 +197,7 @@ export class WorkspaceForwards {
       // A forward reaches only the host's loopback.
       if (host.stopped.has(port.port) || port.bindAddress) continue;
       if (this.forwards.localPort(hostId, port.port) !== undefined) continue;
+      host.scanned.set(port.port, { workspace: port.workspacePath, missingSince: null });
       this.forwards
         .ensure(hostId, port.port, { remoteHost: port.loopbackHost, alongside: true })
         .catch((err: unknown) => {

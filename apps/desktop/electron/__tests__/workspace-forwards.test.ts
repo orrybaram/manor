@@ -19,6 +19,7 @@ describe("WorkspaceForwards", () => {
   let scan: (ports?: ActivePort[]) => void;
   let workspaces: WorkspaceForwards;
   const ensure = vi.fn();
+  const release = vi.fn((_host: string, p: number) => void live.delete(p));
 
   beforeEach(() => {
     scanned = [];
@@ -40,7 +41,7 @@ describe("WorkspaceForwards", () => {
       },
       {
         ensure,
-        release: (_host, p) => void live.delete(p),
+        release,
         forwarded: () => Array.from(live, ([remotePort, localPort]) => ({ remotePort, localPort })),
         localPort: (_host, p) => live.get(p),
       },
@@ -88,7 +89,7 @@ describe("WorkspaceForwards", () => {
       expect.objectContaining({ port: 8080, pid: 0, workspacePath: "/repo", hostId: "box" }),
     ]);
     // Reported after all: the scan's own row stands.
-    expect(workspaces.unlisted([port(8080)])).toEqual([]);
+    expect(workspaces.unlisted([...scanned, port(8080)])).toEqual([]);
   });
 
   it("releases a forward five minutes after its server goes, not on a restart", () => {
@@ -129,6 +130,35 @@ describe("WorkspaceForwards", () => {
     expect(forwarded()).toEqual([5173]);
     open(3001);
     expect(forwarded()).toEqual([3001, 5173]);
+  });
+
+  it("stops a workspace's ports whose server is restarting, or whose forward is being made", () => {
+    scan([port(5173), port(3001)]);
+    open(5173);
+    scan([port(5173)]);
+    expect(workspaces.unlisted(scanned)).toEqual([
+      expect.objectContaining({ port: 3001, workspacePath: "/repo" }),
+    ]);
+    // Asked for, and not live yet.
+    ensure.mockImplementation(() => new Promise(() => {}));
+    scan([port(5173), port(3002)]);
+    workspaces.stopWorkspace("box", "/repo");
+    expect(forwarded()).toEqual([]);
+    expect(release).toHaveBeenCalledWith("box", 3002);
+    // Opened again, all of it comes back.
+    ensure.mockImplementation(async (_h: string, p: number) => (live.set(p, p), p));
+    open(5173);
+    expect(forwarded()).toEqual([3002, 5173]);
+  });
+
+  it("stops the forwards of a workspace that is closed", () => {
+    scan([port(5173), port(9000, { workspacePath: "/other" })]);
+    open(5173);
+    open(9000);
+    workspaces.workspacesChanged("box", new Set(["/other"]));
+    expect(forwarded()).toEqual([9000]);
+    workspaces.workspacesChanged("box", new Set());
+    expect(forwarded()).toEqual([]);
   });
 
   it("stops a whole workspace, and what starts there later", () => {

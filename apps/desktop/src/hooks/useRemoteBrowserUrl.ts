@@ -119,7 +119,7 @@ export function useRemoteBrowserUrl(
     if (!hostId) return;
     const seq = ++resolveSeqRef.current;
     setWaitingForHost(true);
-    void forwardedUrl(remoteUrl, hostId).then((target) => {
+    void forwardedUrl(remoteUrl, hostId, paneId).then((target) => {
       if (seq !== resolveSeqRef.current) return;
       setWaitingForHost(false);
       const wv = webviewRef.current;
@@ -189,7 +189,9 @@ export function useRemoteBrowserUrl(
     const remembered = selectPaneUrl(useAppStore.getState(), paneId);
     if (!hostId || !remembered || !isLocalhostHttpUrl(remembered)) return;
     const seq = ++resolveSeqRef.current;
-    void forwardedUrl(remembered, hostId).then((target) => {
+    // Stopped by the user: a reconnect alone doesn't start it again.
+    const stopped = window.electronAPI.ports.forwardStopped(remembered, hostId);
+    void stopped.then((is) => (is ? null : forwardedUrl(remembered, hostId, paneId))).then((target) => {
       if (seq !== resolveSeqRef.current) return;
       const wv = webviewRef.current;
       if (!wv || !target || sameHost(target, loadedUrlRef.current)) return;

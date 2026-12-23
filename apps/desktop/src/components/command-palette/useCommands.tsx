@@ -441,7 +441,7 @@ export function useCommands({
         : `http://localhost:${p.port}`;
       const displayName = p.hostname
         ? p.hostname.replace(/\.localhost(:\d+)?$/, "")
-        : p.processName;
+        : p.processName || `localhost:${p.port}`;
       return {
         id: isRemoteHost(p.hostId)
           ? `open-port-${p.hostId}-${p.port}`

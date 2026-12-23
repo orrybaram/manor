@@ -48,8 +48,9 @@ export interface ForwardHosts {
 }
 
 /**
- * The ports links were opened on that no scan of the host reports, kept over
- * a restart: a browser pane restored on one still means the host's.
+ * The ports that were opened on each host, kept over a restart: a browser
+ * pane restored on one still means the host's, though the scan may not report
+ * it (its server is down, or another user's).
  */
 export interface LinkedPorts {
   has(hostId: string, port: number): boolean;
@@ -141,7 +142,8 @@ export class RemoteForwards {
       entries.set(remotePort, entry);
     }
     entry.released = false;
-    entry.alongside = opts?.alongside ?? false;
+    // A scan landing while an opened port is being forwarded doesn't demote it.
+    if (!opts?.alongside || !entry.pending) entry.alongside = opts?.alongside ?? false;
     let changed = false;
     if (opts) {
       const remoteHost = opts.remoteHost === "::1" ? "::1" : undefined;
@@ -223,7 +225,7 @@ export class RemoteForwards {
     return this.remotePortFor(hostId, port);
   }
 
-  /** A link on `hostId` was opened on `port`, which its scan doesn't report. */
+  /** `port` was opened on `hostId`. */
   noteLinked(hostId: string, port: number): void {
     this.linked?.add(hostId, port);
   }
@@ -581,7 +583,12 @@ export class RemoteUrlResolver {
    * rejects if that takes longer. A host that is unregistered meanwhile
    * gets the URL back as is.
    */
-  async resolve(url: string, hostId: string, timeoutMs?: number): Promise<string> {
+  async resolve(
+    url: string,
+    hostId: string,
+    timeoutMs?: number,
+    openedFrom?: string,
+  ): Promise<string> {
     if (hostId === LOCAL_HOST_ID || !isRemoteCandidateUrl(url)) return url;
     const remotePortFor = (port: number) => this.forwards.knownRemotePort(hostId, port);
     const portsOf = (ports: readonly ActivePort[]) => ports.filter((p) => p.hostId === hostId);
@@ -611,7 +618,8 @@ export class RemoteUrlResolver {
               port,
               scanned ? { remoteHost: scanned.loopbackHost } : undefined,
             );
-            this.onOpened(hostId, port);
+            this.forwards.noteLinked(hostId, port);
+            this.onOpened(hostId, port, openedFrom);
             return localPort;
           },
           remotePortFor,
@@ -645,7 +653,7 @@ export class RemoteUrlResolver {
   ): Promise<string> {
     if (hostId === LOCAL_HOST_ID || !isRemoteCandidateUrl(url)) return url;
     const parsed = parseLoopbackUrl(url);
-    if (!parsed) return this.resolve(url, hostId, timeoutMs);
+    if (!parsed) return this.resolve(url, hostId, timeoutMs, openedFrom);
     if (!(await this.whenConnected(hostId, timeoutMs))) {
       throw new Error(`Remote host "${hostId}" is not connected`);
     }
@@ -665,9 +673,32 @@ export class RemoteUrlResolver {
       remotePort,
       scanned ? { remoteHost: scanned.loopbackHost } : undefined,
     );
-    if (!scanned) this.forwards.noteLinked(hostId, remotePort);
+    this.forwards.noteLinked(hostId, remotePort);
     this.onOpened(hostId, remotePort, openedFrom);
     return throughForward(parsed, remotePort, localPort);
+  }
+
+  /**
+   * As `resolveLink`, for a page a program on `hostId` asked for: any other
+   * `*.localhost` name is the host's too, since here it would name this
+   * machine.
+   */
+  async resolvePage(
+    url: string,
+    hostId: string,
+    timeoutMs: number,
+    openedFrom?: string,
+  ): Promise<string> {
+    const parsed = parseHttpUrl(url);
+    if (!parsed?.hostname.toLowerCase().endsWith(".localhost")) {
+      return this.resolveLink(url, hostId, timeoutMs, openedFrom);
+    }
+    const name = parsed.hostname;
+    parsed.hostname = "localhost";
+    const target = new URL(await this.resolveLink(parsed.href, hostId, timeoutMs, openedFrom));
+    // Not `localhost` when that could be a server here (see `throughForward`).
+    if (target.hostname === "localhost") target.hostname = name;
+    return target.href;
   }
 
   /** Whether `hostId` is connected, waiting up to `timeoutMs` for it. */

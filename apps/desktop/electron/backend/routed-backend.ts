@@ -239,6 +239,10 @@ export class RoutedBackend implements WorkspaceBackend {
       // A pid names no host; a pane's caller asks its host's own backend.
       listenersUnder: (rootPid) => local().ports.listenersUnder(rootPid),
       kill: (pid) => {
+        // 0 and below signal process groups, this app's own included.
+        if (!Number.isInteger(pid) || pid <= 0) {
+          return Promise.reject(new Error(`Invalid pid: ${pid}`));
+        }
         const owners = pidHosts(pid);
         if (owners.length > 1) {
           return Promise.reject(

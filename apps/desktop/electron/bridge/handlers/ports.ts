@@ -5,6 +5,7 @@ import {
   portlessHostFor,
   portlessHostname,
 } from "../../../src/lib/portless-hostname";
+import { parseLoopbackUrl, urlPort } from "../../../src/lib/loopback-url";
 import { remoteFormOfUrl } from "../../remote-forwards";
 import { LOCAL_HOST_ID } from "../../backend/types";
 import {
@@ -65,6 +66,11 @@ function enrichPorts(deps: ServerDeps, ports: ActivePort[]): ActivePort[] {
   for (const port of deps.workspaceForwards?.unlisted(ports) ?? []) {
     enriched.push({
       ...port,
+      // The list groups by workspace, so a row needs one of its host's.
+      workspacePath:
+        port.workspacePath ??
+        deps.workspaceMeta.find((m) => m.hostId === port.hostId)?.path ??
+        null,
       forwardedPort: remoteForwards?.localPort(port.hostId, port.port),
     });
   }
@@ -105,7 +111,16 @@ export function portsUpdateWorkspaces(
 ): void {
   const value: unknown = workspaces;
   assertHostPaths(value, "workspaces");
-  ctx.deps.portScanner.updateWorkspaces(value);
+  const { portScanner, workspaceForwards, backendRegistry } = ctx.deps;
+  portScanner.updateWorkspaces(value);
+  for (const hostId of workspaceForwards?.hostIds() ?? []) {
+    // A host that is away may only have its list missing.
+    if (backendRegistry.status(hostId) !== "connected") continue;
+    workspaceForwards?.workspacesChanged(
+      hostId,
+      new Set(value.filter((w) => w.hostId === hostId).map((w) => w.path)),
+    );
+  }
 }
 
 export function portsUpdateWorkspaceMetadata(
@@ -135,10 +150,25 @@ export function portsResolveUrl(
   ctx: HandlerCtx<ServerDeps>,
   url: string,
   hostId: string,
+  workspacePath?: string,
 ): Promise<string> {
   assertString(url, "url");
   assertString(hostId, "hostId");
-  return ctx.deps.remoteUrlResolver.resolve(url, hostId);
+  if (workspacePath !== undefined) assertString(workspacePath, "workspacePath");
+  return ctx.deps.remoteUrlResolver.resolve(url, hostId, undefined, workspacePath);
+}
+
+/** Whether the user stopped forwarding the port of `url`, one of `hostId`'s own. */
+export function portsForwardStopped(
+  ctx: HandlerCtx<ServerDeps>,
+  url: string,
+  hostId: string,
+): boolean {
+  assertString(url, "url");
+  assertString(hostId, "hostId");
+  const parsed = parseLoopbackUrl(url);
+  if (!parsed) return false;
+  return ctx.deps.workspaceForwards?.isStopped(hostId, urlPort(parsed)) ?? false;
 }
 
 /** How long an opened link waits for a host that is reconnecting. */
@@ -238,6 +268,7 @@ export const ports = {
   // if it reaches the host's loopback too. Not `localOnly`; the answer is
   // harmless, and the web app's webview panes are absent anyway.
   resolveUrl: method(portsResolveUrl),
+  forwardStopped: method(portsForwardStopped),
   resolveLink: method(portsResolveLink),
   remoteUrl: method(portsRemoteUrl),
   // A port dying is "moves state the other viewers of this host will see".

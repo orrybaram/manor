@@ -102,6 +102,23 @@ test.describe("agent status", () => {
     await row.screenshot({ path: test.info().outputPath("idle-agent-row.png") });
   });
 
+  // Killed at once: the PTY helper samples the foreground every 500 ms, so it
+  // may never have seen this agent run, and has no exit to report.
+  test("an agent killed as soon as it starts goes idle", async ({
+    app,
+    window,
+    tempHome,
+  }) => {
+    await bootWorkspaceWithTerminal(app, window, tempHome, "agent-status-blink");
+    await startAgent(window, tempHome);
+    const dot = window
+      .locator('[data-testid="sidebar-agent-row"]')
+      .locator('[data-testid="agent-dot"]');
+    await expect(dot).toHaveAttribute("data-status", "requires_input", { timeout: 10_000 });
+    await window.keyboard.press("Control+C");
+    await expect(dot).toHaveAttribute("data-status", "idle", { timeout: 10_000 });
+  });
+
   test("agent exit parks the pane in idle and the agent completed", { tag: "@smoke" }, async ({
     app,
     window,

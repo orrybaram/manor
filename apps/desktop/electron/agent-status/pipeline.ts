@@ -46,6 +46,8 @@ export interface AgentPipelineOptions
   onHook?: (event: AgentHookEvent) => void;
   /** The driver's hook observer (the desktop's stats tap). */
   onHookEvent?: AgentStatusDriverDeps["onHookEvent"];
+  /** What a pane is running, from its daemon (`AgentStatusDriverDeps.inspectPane`). */
+  inspectPane?: AgentStatusDriverDeps["inspectPane"];
   /** Driver clocks and log, injectable so two pipelines can be compared. */
   clocks?: Pick<AgentStatusDriverDeps, "monoClock" | "wallClock" | "log">;
 }
@@ -136,6 +138,7 @@ export function createAgentPipeline(opts: AgentPipelineOptions): AgentPipeline {
     maybeSendNotification: coalescer.send,
     publishPaneStatus: opts.publishPaneStatus,
     ...(opts.onHookEvent ? { onHookEvent: opts.onHookEvent } : {}),
+    ...(opts.inspectPane ? { inspectPane: opts.inspectPane } : {}),
     ...opts.clocks,
   });
   const ingestion = new AgentHookServer();

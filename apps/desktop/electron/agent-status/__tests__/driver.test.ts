@@ -9,11 +9,16 @@
  * published status + reason, user signals, and the reconnect resync.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import type { AgentInfo } from "../../agent-persistence";
 import type { AgentHookEvent } from "../../agent-hook-events";
-import type { AgentKind, PaneFacts } from "../../terminal-host/types";
-import { createAgentStatusDriver, OUTPUT_SIGNAL_MS, type AgentStatusDriverDeps } from "../driver";
+import type { AgentKind, PaneFacts, PaneInspection } from "../../terminal-host/types";
+import {
+  createAgentStatusDriver,
+  OUTPUT_SIGNAL_MS,
+  UNSEEN_AGENT_CHECK_MS,
+  type AgentStatusDriverDeps,
+} from "../driver";
 import { paneContextBackfill, type PaneStatusUpdate } from "../effects";
 import { STALE_ACTIVE_MS, STALE_STOP_MS, STALE_SUBAGENT_MS } from "../reconciler";
 
@@ -99,7 +104,7 @@ function makeFakeAgentManager(calls: string[]) {
 
 // ── Driver builder ──
 
-function build() {
+function build(over: Partial<AgentStatusDriverDeps> = {}) {
   const clock = { mono: 1_000_000, wall: Date.parse("2026-09-26T12:00:00Z") };
   const calls: string[] = [];
   const agentManager = makeFakeAgentManager(calls);
@@ -135,6 +140,7 @@ function build() {
     log: () => {},
     monoClock: () => clock.mono,
     wallClock: () => clock.wall,
+    ...over,
   };
   const driver = createAgentStatusDriver(deps);
 
@@ -1173,5 +1179,85 @@ describe("driver — an Agent records the host its pane runs on", () => {
     t.driver.hook(preToolUse({ sessionId: "s1" }));
 
     expect(t.agentManager.getAgentBySessionId("s1")!.hostId).toBe("box");
+  });
+});
+
+// ── An agent the foreground sample never saw ──
+
+describe("driver — an agent gone before the first foreground sample", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const inFront = (name: string, shell: boolean): PaneInspection => ({
+    alive: true,
+    pid: 10,
+    exitCode: null,
+    foreground: { pid: shell ? 10 : 11, name, command: name, shell },
+    lastCommand: null,
+    screen: "primary",
+    cwd: null,
+    programStatus: [],
+  });
+
+  /** One hook from an agent Pane facts never saw, then the check's answer. */
+  async function afterOneHook(answer: PaneInspection | null | "unsupported") {
+    const inspectPane = vi.fn(async () => answer);
+    const t = build({ inspectPane });
+    t.driver.signal("pane-1", { type: "paneFacts", facts: facts(null) });
+    t.driver.hook(userPromptSubmit({ sessionId: "s1" }));
+    await vi.advanceTimersByTimeAsync(UNSEEN_AGENT_CHECK_MS);
+    expect(inspectPane).toHaveBeenCalledTimes(1);
+    return t;
+  }
+
+  it("goes idle once the daemon says the shell is in front", async () => {
+    const t = await afterOneHook(inFront("zsh", true));
+    expect(t.driver.getPaneState("pane-1")!.status).toBe("idle");
+    expect(t.agentManager.getAgentBySessionId("s1")!).toMatchObject({
+      status: "active",
+      lastAgentStatus: "responded",
+    });
+  });
+
+  it.each([
+    ["a wrapper script runs it", inFront("zsh", false)],
+    ["it took the shell's place (exec)", inFront("claude", true)],
+    ["the foreground could not be read", { ...inFront("zsh", true), foreground: null }],
+    ["the daemon has no such pane", null],
+    ["the daemon predates the request", "unsupported" as const],
+  ])("keeps its status when %s", async (_why, answer) => {
+    const t = await afterOneHook(answer);
+    expect(t.driver.getPaneState("pane-1")!.status).not.toBe("idle");
+  });
+
+  it("does not ask about an agent Pane facts have seen", async () => {
+    const inspectPane = vi.fn(async () => inFront("zsh", true));
+    const t = build({ inspectPane });
+    t.driver.hook(userPromptSubmit({ sessionId: "s1" }));
+    t.driver.signal("pane-1", {
+      type: "paneFacts",
+      facts: facts({ name: "claude", kind: "claude" }),
+    });
+    await vi.advanceTimersByTimeAsync(UNSEEN_AGENT_CHECK_MS * 2);
+    expect(inspectPane).not.toHaveBeenCalled();
+    expect(t.driver.getPaneState("pane-1")!.status).not.toBe("idle");
+  });
+
+  it("asks once after a run of hooks, and drops an answer a newer hook outdates", async () => {
+    let answer!: (inspection: PaneInspection) => void;
+    const inspectPane = vi.fn(() => new Promise<PaneInspection>((resolve) => (answer = resolve)));
+    const t = build({ inspectPane });
+    t.driver.hook(userPromptSubmit({ sessionId: "s1" }));
+    await vi.advanceTimersByTimeAsync(UNSEEN_AGENT_CHECK_MS - 1);
+    t.driver.hook(preToolUse({ sessionId: "s1" }));
+    await vi.advanceTimersByTimeAsync(UNSEEN_AGENT_CHECK_MS - 1);
+    expect(inspectPane).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(inspectPane).toHaveBeenCalledTimes(1);
+
+    t.driver.hook(preToolUse({ sessionId: "s1" }));
+    answer(inFront("zsh", true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.driver.getPaneState("pane-1")!.status).not.toBe("idle");
   });
 });

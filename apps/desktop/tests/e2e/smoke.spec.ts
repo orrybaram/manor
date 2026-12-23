@@ -56,7 +56,7 @@ test("reopening a closed pane reattaches the same shell", { tag: "@smoke" }, asy
   await bootWorkspaceWithTerminal(app, window, tempHome, "reopen-workspace");
   const [firstPaneId] = await visiblePaneIds(window);
 
-  await window.keyboard.press("Meta+d");
+  await window.keyboard.press("ControlOrMeta+d");
   await assertVisiblePaneCount(window, 2);
   const paneId = (await visiblePaneIds(window)).find((id) => id !== firstPaneId);
   expect(paneId).toBeTruthy();
@@ -67,11 +67,11 @@ test("reopening a closed pane reattaches the same shell", { tag: "@smoke" }, asy
     .poll(() => scrollback(tempHome, paneId!), { timeout: 15_000 })
     .toContain("MARK=warm-reopen");
 
-  await window.keyboard.press("Meta+w");
+  await window.keyboard.press("ControlOrMeta+w");
   await assertVisiblePaneCount(window, 1);
 
   // Well inside the 10s grace: the session is still warm on the server.
-  await window.keyboard.press("Meta+Shift+t");
+  await window.keyboard.press("ControlOrMeta+Shift+t");
   await assertVisiblePaneCount(window, 2);
   expect(await visiblePaneIds(window)).toContain(paneId!);
 

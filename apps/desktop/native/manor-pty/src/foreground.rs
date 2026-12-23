@@ -126,10 +126,10 @@ fn mentions_agent(line: &str, name: &str) -> bool {
         return mentions_word(line, name);
     };
     let hay = line.to_ascii_lowercase();
-    if let Some(pkg) = pkg {
-        if hay.contains(&format!("/{pkg}/")) {
-            return true;
-        }
+    if let Some(pkg) = pkg
+        && hay.contains(&format!("/{pkg}/"))
+    {
+        return true;
     }
     hay.split_whitespace().any(|word| {
         let base = word.rsplit('/').next().unwrap_or(word);

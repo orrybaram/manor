@@ -54,6 +54,8 @@
  *  F1  Liveness, every Agent: a live status (active or responded) with no agent
  *      process in the foreground → idle; a root stuck mid-turn is persisted as
  *      responded (the old `notifyAgentDetectorGone` bridge). Ends hook-driven.
+ *      An agent gone before the first foreground sample leaves no fact, so the
+ *      driver asks the daemon after its last hook and signals facts itself.
  *  F2  Hook-driven panes: facts decide nothing else.
  *  F3  Otherwise facts decide every status: foreground kind, then title rules
  *      for the matching Agent kind only, then the output hint.
@@ -153,7 +155,7 @@ export function isActiveStatus(status: string | null | undefined): status is Act
 }
 
 /** Statuses for which the agent process is expected to be alive (F1). */
-function isLiveStatus(status: AgentStatus): boolean {
+export function isLiveStatus(status: AgentStatus): boolean {
   return isActiveStatus(status) || status === "responded";
 }
 
@@ -169,6 +171,11 @@ const KNOWN_SHELLS: ReadonlySet<string> = new Set([
 
 function basename(name: string): string {
   return name.split("/").pop()?.toLowerCase() ?? "";
+}
+
+/** Whether a process name or path is a shell's. */
+export function isShellName(name: string): boolean {
+  return KNOWN_SHELLS.has(basename(name));
 }
 
 /**
@@ -871,7 +878,7 @@ function agentProcessGone(facts: PaneFacts, turnInProgress: boolean): boolean {
   const fg = facts.foreground;
   if (!fg) return true;
   if (fg.kind) return false;
-  if (KNOWN_SHELLS.has(basename(fg.name))) return true;
+  if (isShellName(fg.name)) return true;
   return !turnInProgress;
 }
 

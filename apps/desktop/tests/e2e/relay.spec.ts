@@ -3,6 +3,7 @@ import fs from "fs";
 import type { ElectronApplication, Page } from "@playwright/test";
 import WebSocket from "ws";
 
+import { PHONE_MAX_WIDTH } from "../../src/hooks/useLayoutMode";
 import { SETTLE_MS } from "../../src/hooks/useTerminalResize";
 import {
   OP_DATA,
@@ -336,15 +337,14 @@ test.describe("relay", () => {
 
       // 3. The desktop owns the winsize (follower rule): a narrower browser
       // scales its glyphs and leaves the session's grid alone.
-      await client.page.setViewportSize({ width: 700, height: 800 });
+      // Just above the phone layout, which always follows and so has no label.
+      await client.page.setViewportSize({ width: PHONE_MAX_WIDTH + 33, height: 800 });
       await client.page.waitForTimeout(SETTLE_MS + 600);
       expect((await readSessionMeta(request, tempHome, paneId)).cols).toBe(
         colsBefore,
       );
       await expect(client.page.getByTestId("terminal-follower")).toBeVisible();
       await film.shot(client.page, "browser-follower");
-      // Back to desktop width: 700px is the phone layout, which has
-      // no sidebar, and the steps below look for the project header.
       await client.page.setViewportSize({ width: 1280, height: 800 });
 
       // 4. Turning remote control off stops the relay: the room has no host, says 4404,

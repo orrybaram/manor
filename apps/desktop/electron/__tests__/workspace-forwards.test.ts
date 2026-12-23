@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivePort } from "../backend/types";
-import { MISSING_RELEASE_MS, WorkspaceForwards } from "../workspace-forwards";
+import { CLOSED_GRACE_MS, MISSING_RELEASE_MS, WorkspaceForwards } from "../workspace-forwards";
 
 const port = (n: number, over: Partial<ActivePort> = {}): ActivePort => ({
   port: n,
@@ -145,20 +145,30 @@ describe("WorkspaceForwards", () => {
     workspaces.stopWorkspace("box", "/repo");
     expect(forwarded()).toEqual([]);
     expect(release).toHaveBeenCalledWith("box", 3002);
+    // So a browser pane on one doesn't bring it back when the host reconnects.
+    expect(workspaces.isStopped("box", 5173)).toBe(true);
     // Opened again, all of it comes back.
     ensure.mockImplementation(async (_h: string, p: number) => (live.set(p, p), p));
     open(5173);
     expect(forwarded()).toEqual([3002, 5173]);
+    expect(workspaces.isStopped("box", 3002)).toBe(false);
   });
 
   it("stops the forwards of a workspace that is closed", () => {
     scan([port(5173), port(9000, { workspacePath: "/other" })]);
     open(5173);
     open(9000);
-    workspaces.workspacesChanged("box", new Set(["/other"]));
-    expect(forwarded()).toEqual([9000]);
-    workspaces.workspacesChanged("box", new Set());
-    expect(forwarded()).toEqual([]);
+    vi.useFakeTimers();
+    try {
+      // Missing from the list for a moment, as after a reconnect.
+      workspaces.workspacesChanged("box", new Set());
+      vi.advanceTimersByTime(CLOSED_GRACE_MS - 1);
+      workspaces.workspacesChanged("box", new Set(["/other"]));
+      vi.advanceTimersByTime(CLOSED_GRACE_MS);
+      expect(forwarded()).toEqual([9000]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops a whole workspace, and what starts there later", () => {

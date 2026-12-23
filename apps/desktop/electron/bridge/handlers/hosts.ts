@@ -654,6 +654,7 @@ export function hostsSetOpenUrls(
   assertString(hostId, "hosts:setOpenUrls.hostId");
   if (!OPEN_URL_POLICIES.includes(policy)) throw new Error("hosts:setOpenUrls.policy is unknown");
   ctx.deps.projectManager.setHostOpenUrls(hostId, policy);
+  ctx.deps.remoteOpens?.policySet(hostId, policy);
   publishRendererBroadcast("hosts", "pairingChanged", hostId);
 }
 

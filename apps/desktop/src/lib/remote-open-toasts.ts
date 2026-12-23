@@ -8,8 +8,9 @@ const MAX_PATH = 160;
 
 /** `url` with its whole origin, which says where it goes, and the start of its path. */
 function shownUrl(url: string): string {
-  const { origin } = new URL(url);
-  const path = url.slice(url.indexOf(origin) === 0 ? origin.length : 0);
+  // From its parts: a user name in it (`https://github.com@evil.test`) is left out.
+  const { origin, pathname, search, hash } = new URL(url);
+  const path = pathname + search + hash;
   if (path === "/") return origin;
   return origin + (path.length > MAX_PATH ? `${path.slice(0, MAX_PATH)}…` : path);
 }
@@ -28,7 +29,7 @@ export function toastRemoteOpen(event: RemoteOpenEvent): void {
     return;
   }
   if (event.kind === "failed") {
-    toast.error(`Couldn't open ${host}'s page`, { error: event.error });
+    toast.error(`Couldn't open ${host}'s page`, { detail: event.error, autoExpand: true });
     return;
   }
   const { id } = event;

@@ -141,6 +141,15 @@
   margin-top: 8px;
 }
 
+/* Each answer is as readable as the first: it is a real choice. */
+.choices .secondaryActionButton {
+  color: var(--text-primary);
+}
+
+.choices .secondaryActionButton:hover {
+  color: var(--text-selected);
+}
+
 .detailExpandable {
   cursor: pointer;
 }

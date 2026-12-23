@@ -15,6 +15,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { errorMessage } from "../lib/errors";
 import { createHttp } from "../mcp/http-client";
+import { HttpError } from "../mcp/types";
 import { remoteControlPortFile, remoteOpenUrlFile } from "../paths";
 
 const SCRIPT = `#!/bin/sh
@@ -45,7 +46,9 @@ export async function runOpenUrl(
     await createHttp().post("/open-url", { url, cwd: process.cwd() });
     return 0;
   } catch (err) {
-    print(`Manor could not open this page: ${errorMessage(err)}\n${url}`);
+    const said = err instanceof HttpError ? (err.body as { error?: unknown } | null)?.error : null;
+    const why = typeof said === "string" ? said : errorMessage(err);
+    print(`Manor didn't open this page: ${why}\n${url}`);
     return 1;
   }
 }

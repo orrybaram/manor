@@ -27,6 +27,9 @@ import type { RemoteForwards } from "./remote-forwards";
 /** Long enough for a dev server to restart without losing its forward. */
 export const MISSING_RELEASE_MS = 5 * 60_000;
 
+/** Long enough for a reconnected host's workspaces to be listed again. */
+export const CLOSED_GRACE_MS = 30_000;
+
 /** The slice of `PortScanner` this needs. */
 export interface ForwardedPorts {
   /** Every host's latest ports. */
@@ -39,6 +42,10 @@ interface HostState {
   opened: Set<string>;
   /** Ports the user stopped. */
   stopped: Set<number>;
+  /** Ports stopped with their workspace; it being opened again brings them back. */
+  stoppedAlong: Set<number>;
+  /** The workspaces the host has, once told. */
+  known: ReadonlySet<string> | null;
   /** Forwarded ports the scan has reported. */
   scanned: Map<number, { workspace: string | null; missingSince: number | null }>;
   /** The workspace a link naming an unreported port was opened from. */
@@ -72,6 +79,7 @@ export class WorkspaceForwards {
   opened(hostId: string, remotePort: number, openedFrom?: string): void {
     const host = this.host(hostId);
     host.stopped.delete(remotePort);
+    host.stoppedAlong.delete(remotePort);
     const scanned = this.scannedPorts(hostId).find((p) => p.port === remotePort);
     if (!scanned && openedFrom) host.openedFrom.set(remotePort, openedFrom);
     const workspace = scanned?.workspacePath ?? openedFrom;
@@ -109,16 +117,25 @@ export class WorkspaceForwards {
     for (const { port } of ports) {
       host.scanned.delete(port);
       host.openedFrom.delete(port);
+      host.stoppedAlong.add(port);
       this.forwards.release(hostId, port);
     }
   }
 
-  /** `hostId` has only the workspaces `paths` now: stop the forwards of any other. */
+  /**
+   * `hostId` has only the workspaces `paths` now: stop the forwards of any
+   * other, unless it is back within `CLOSED_GRACE_MS`. The list right after a
+   * reconnect can be short of some.
+   */
   workspacesChanged(hostId: string, paths: ReadonlySet<string>): void {
     const host = this.hosts.get(hostId);
     if (!host) return;
+    host.known = paths;
     for (const path of new Set([...host.opened, ...host.openedFrom.values()])) {
-      if (!paths.has(path)) this.stopWorkspace(hostId, path);
+      if (paths.has(path)) continue;
+      setTimeout(() => {
+        if (!host.known?.has(path)) this.stopWorkspace(hostId, path);
+      }, CLOSED_GRACE_MS).unref();
     }
   }
 
@@ -129,7 +146,8 @@ export class WorkspaceForwards {
 
   /** Whether the user stopped forwarding `remotePort`, and hasn't opened it since. */
   isStopped(hostId: string, remotePort: number): boolean {
-    return this.hosts.get(hostId)?.stopped.has(remotePort) ?? false;
+    const host = this.hosts.get(hostId);
+    return !!host && (host.stopped.has(remotePort) || host.stoppedAlong.has(remotePort));
   }
 
   /**
@@ -160,7 +178,7 @@ export class WorkspaceForwards {
   private host(hostId: string): HostState {
     let host = this.hosts.get(hostId);
     if (!host) {
-      host = { opened: new Set(), stopped: new Set(), scanned: new Map(), openedFrom: new Map() };
+      host = { opened: new Set(), stopped: new Set(), stoppedAlong: new Set(), known: null, scanned: new Map(), openedFrom: new Map() };
       this.hosts.set(hostId, host);
     }
     return host;
@@ -203,6 +221,7 @@ export class WorkspaceForwards {
       // A forward reaches only the host's loopback.
       if (host.stopped.has(port.port) || port.bindAddress) continue;
       if (this.forwards.localPort(hostId, port.port) !== undefined) continue;
+      host.stoppedAlong.delete(port.port);
       host.scanned.set(port.port, { workspace: port.workspacePath, missingSince: null });
       this.forwards
         .ensure(hostId, port.port, { remoteHost: port.loopbackHost, alongside: true })

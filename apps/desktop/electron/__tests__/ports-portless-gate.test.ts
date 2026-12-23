@@ -505,6 +505,18 @@ describe("links printed on a remote host", () => {
     ).rejects.toThrow(/not connected/);
   });
 
+  it("takes any *.localhost name in a page a program opens to be the host's", async () => {
+    const deps = makeDeps([], []);
+    register(deps as never);
+    const page = (url: string) => deps.remoteUrlResolver.resolvePage(url, "box", 1_000);
+    for (const name of ["foo.localhost", "foo.localhost."]) {
+      const target = new URL(await page(`http://${name}:8080/x`));
+      expect(target.port).toBe("58080");
+    }
+    expect(new URL(await page("http://ip6-localhost:8080/")).port).toBe("58080");
+    expect(await page("https://example.com/")).toBe("https://example.com/");
+  });
+
   it("waits for a reconnecting host", async () => {
     const deps = makeDeps([], []);
     register(deps as never);

@@ -314,8 +314,7 @@ export function initApp(devTitle: string | null): void {
       remoteForwards,
       workspaceForwards,
       async (hostId, port) =>
-        (await portScanner.scanHost(hostId))?.find((p) => p.hostId === hostId && p.port === port)
-          ?.loopbackHost,
+        (await portScanner.scanHost(hostId))?.find((p) => p.hostId === hostId && p.port === port),
     );
     // Which host each pane's workspace lives on, and the resolver that turns a
     // URL opened in that host's context into the one to load. Built here, once,
@@ -356,6 +355,9 @@ export function initApp(devTitle: string | null): void {
         return true;
       },
     });
+    backendRegistry.onStatusChange((hosts) =>
+      remoteOpens.hostsChanged(new Set(hosts.map((h) => h.hostId))),
+    );
     /**
      * The URL to actually load for a `navigate` in `paneId`'s webview
      * (`HostDeps.resolvePaneUrl`): itself, or rewritten through the pane's

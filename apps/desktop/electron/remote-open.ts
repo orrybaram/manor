@@ -45,6 +45,15 @@ interface Origin {
   name: string;
 }
 
+/**
+ * A name the host chose, as one short plain line: it must not pass for
+ * another address, or push the answers off the screen.
+ */
+function plainName(name: string): string {
+  // Control and format characters, bidi overrides among them.
+  return name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").slice(0, 80);
+}
+
 export interface RemoteOpensDeps {
   policy(hostId: string): OpenUrlPolicy;
   setPolicy(hostId: string, policy: OpenUrlPolicy): void;
@@ -76,9 +85,10 @@ export class RemoteOpens {
   /** A program on `hostId` asks for `url`. Resolves null once taken up, or why not. */
   async request(hostId: string, url: string, cwd: string): Promise<string | null> {
     const policy = this.deps.policy(hostId);
-    if (policy === "block") return "this host is blocked from opening pages, in Manor's host settings";
+    if (policy === "block") return "this host is set to never open pages, in Manor's host settings";
     if (url.length > MAX_URL_LENGTH) return "the URL is too long";
     const parsed = parseHttpUrl(url);
+    if (parsed && parsed.href.length > MAX_URL_LENGTH) return "the URL is too long";
     if (!parsed) return "only http and https URLs can be opened";
     if (!this.admit(hostId)) return "too many pages were opened in the last minute";
 
@@ -88,7 +98,9 @@ export class RemoteOpens {
       try {
         await this.open(open);
       } catch (err) {
-        return errorMessage(err);
+        const error = errorMessage(err);
+        this.deps.notify({ kind: "failed", hostId, url: open.url, error });
+        return error;
       }
       this.deps.notify({ kind: "opened", hostId, url: open.url });
       return null;
@@ -99,7 +111,7 @@ export class RemoteOpens {
       id: open.id,
       hostId,
       url: open.url,
-      workspace: workspace?.name ?? null,
+      workspace: workspace && plainName(workspace.name),
     });
     if (!asked) return "Manor has no window open to ask in";
     this.pending.set(open.id, open);
@@ -133,6 +145,19 @@ export class RemoteOpens {
           error: errorMessage(err),
         });
       }
+    }
+  }
+
+  /** The user set `hostId`'s policy in Settings: its open questions are answered. */
+  policySet(hostId: string, policy: OpenUrlPolicy): void {
+    if (policy === "ask") return;
+    for (const open of this.pendingOn(hostId)) this.withdraw(open);
+  }
+
+  /** Only `hostIds` are registered now: a removed host's questions go. */
+  hostsChanged(hostIds: ReadonlySet<string>): void {
+    for (const open of Array.from(this.pending.values())) {
+      if (!hostIds.has(open.hostId)) this.withdraw(open);
     }
   }
 

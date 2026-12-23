@@ -91,8 +91,10 @@ function openedUrls(app: ElectronApplication): Promise<string[]> {
   );
 }
 
-function shot(testInfo: TestInfo, name: string): string {
-  return testInfo.outputPath(`${name}.png`);
+/** Once toasts and theme colours have settled. */
+async function shoot(window: Page, testInfo: TestInfo, name: string): Promise<void> {
+  await window.waitForTimeout(500);
+  await window.screenshot({ path: testInfo.outputPath(`${name}.png`) });
 }
 
 const useDarkTheme = (window: Page) =>
@@ -147,7 +149,7 @@ test("a link in a remote terminal opens the host's server, and its workspace's w
     "this machine's own server",
   );
   await expect(window.getByText(`Port ${CLASH} is in use here`)).toBeVisible();
-  await window.screenshot({ path: shot(testInfo, "forwarded-dark") });
+  await shoot(window, testInfo, "forwarded-dark");
 
   // 0.0.0.0 is the box's too, and the link goes to the port it moved to.
   await modifierClickText(window, paneId, `http://0.0.0.0:${CLASH}/`);
@@ -156,7 +158,7 @@ test("a link in a remote terminal opens the host's server, and its workspace's w
   // Stop one forward: its port here is free again, and a rescan leaves it so.
   await badge(window, API).click({ button: "right" });
   await expect(window.getByRole("menuitem", { name: "Stop Forwarding", exact: true })).toBeVisible();
-  await window.screenshot({ path: shot(testInfo, "stop-menu-dark") });
+  await shoot(window, testInfo, "stop-menu-dark");
   await window.getByRole("menuitem", { name: "Stop Forwarding", exact: true }).click();
   await expect(window.getByTestId("port-forward-mark")).toHaveCount(2);
   await expect.poll(() => listensHere(API)).toBe(false);
@@ -164,9 +166,9 @@ test("a link in a remote terminal opens the host's server, and its workspace's w
   await expect(window.getByTestId("port-forward-mark")).toHaveCount(2);
 
   await useLightTheme(window);
-  await window.screenshot({ path: shot(testInfo, "forwarded-light") });
+  await shoot(window, testInfo, "forwarded-light");
   await badge(window, WEB).click({ button: "right" });
-  await window.screenshot({ path: shot(testInfo, "stop-menu-light") });
+  await shoot(window, testInfo, "stop-menu-light");
   await window.getByRole("menuitem", { name: "Stop Forwarding Workspace" }).click();
   await expect(window.getByTestId("port-forward-mark")).toHaveCount(0);
   await expect.poll(() => listensHere(WEB)).toBe(false);
@@ -196,8 +198,7 @@ test("a page that calls a second server works in a Manor browser split", async (
       )
       .catch(() => "");
   await expect.poll(text, { timeout: STEP }).toContain("API says hello from the box");
-  await window.waitForTimeout(1_000);
-  await window.screenshot({ path: shot(testInfo, "page-with-api-dark") });
+  await shoot(window, testInfo, "page-with-api-dark");
 });
 
 test("a port the host's scan can't see is still forwarded, and can be stopped", async ({
@@ -220,7 +221,7 @@ test("a port the host's scan can't see is still forwarded, and can be stopped", 
   await expect.poll(() => openedUrls(app), { timeout: STEP }).toEqual([url]);
   expect(await (await request.get(url)).text()).toBe("hidden server");
   await expect(badge(window, HIDDEN)).toBeVisible();
-  await window.screenshot({ path: shot(testInfo, "unlisted-dark") });
+  await shoot(window, testInfo, "unlisted-dark");
   await badge(window, HIDDEN).click({ button: "right" });
   await window.getByRole("menuitem", { name: "Stop Forwarding", exact: true }).click();
   await expect.poll(() => listensHere(HIDDEN)).toBe(false);
@@ -254,10 +255,9 @@ test("a program on the host opens a page here, once the user allows it", async (
   await expect(prompt(window)).toBeVisible();
   await expect(window.getByText("https://example.com/device?code=AB-12")).toBeVisible();
   expect(await openedUrls(app)).toEqual([]);
-  await window.waitForTimeout(500);
-  await window.screenshot({ path: shot(testInfo, "prompt-dark") });
+  await shoot(window, testInfo, "prompt-dark");
   await useLightTheme(window);
-  await window.screenshot({ path: shot(testInfo, "prompt-light") });
+  await shoot(window, testInfo, "prompt-light");
   await useDarkTheme(window);
   await window.getByRole("button", { name: "Open", exact: true }).click();
   await expect.poll(() => openedUrls(app)).toEqual(["https://example.com/device?code=AB-12"]);
@@ -271,7 +271,7 @@ test("a program on the host opens a page here, once the user allows it", async (
   await expect.poll(() => openedUrls(app)).toHaveLength(3);
   await expect(window.getByText("manor-e2e opened a page")).toBeVisible();
   await expect(prompt(window)).toBeHidden();
-  await window.screenshot({ path: shot(testInfo, "always-dark") });
+  await shoot(window, testInfo, "always-dark");
 
   // Its loopback is the host's, through a forward.
   onRemote("cat > /tmp/manor-e2e-servers.js", { stdin: SERVERS });
@@ -289,14 +289,14 @@ test("a program on the host opens a page here, once the user allows it", async (
   await expect(policy).toHaveValue("always");
   await policy.selectOption("block");
   await policy.scrollIntoViewIfNeeded();
-  await window.screenshot({ path: shot(testInfo, "settings-dark") });
+  await shoot(window, testInfo, "settings-dark");
   await useLightTheme(window);
-  await window.screenshot({ path: shot(testInfo, "settings-light") });
+  await shoot(window, testInfo, "settings-light");
   await useDarkTheme(window);
   await closeSettings(window);
   expect(await openPage("https://example.com/four", "FOUR")).toBe("1");
   expect(await paneText(window, paneId)).toContain("https://example.com/four");
-  await window.screenshot({ path: shot(testInfo, "blocked-dark") });
+  await shoot(window, testInfo, "blocked-dark");
   expect(await openedUrls(app)).toHaveLength(4);
 
   // No desktop connected: the program is told, with the URL.
@@ -343,7 +343,7 @@ http.createServer((q, s) => {
   const back = new URL((await openedUrls(app))[0]).searchParams.get("redirect_uri")!;
   expect(await (await request.get(`${back}?code=XY-9`)).text()).toContain("Signed in");
   await expect.poll(() => paneText(window, paneId)).toContain("Logged in with XY-9");
-  await window.screenshot({ path: shot(testInfo, "login-dark") });
+  await shoot(window, testInfo, "login-dark");
 
   // Its port is taken here: nothing opens, and the error names it.
   await window.locator('[data-testid="terminal-pane"]:visible').first().click();
@@ -352,6 +352,6 @@ http.createServer((q, s) => {
   await expect(prompt(window)).toBeVisible({ timeout: STEP });
   await window.getByRole("button", { name: "Open", exact: true }).click();
   await expect(window.getByText(`This login comes back to port ${CLASH}`)).toBeVisible();
-  await window.screenshot({ path: shot(testInfo, "login-port-taken-dark") });
+  await shoot(window, testInfo, "login-port-taken-dark");
   expect(await openedUrls(app)).toHaveLength(1);
 });

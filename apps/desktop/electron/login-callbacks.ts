@@ -12,7 +12,7 @@
  * The forward goes after `CALLBACK_MS`, unless the port is opened meanwhile.
  */
 
-import { answers } from "./backend/providers/connect-and-forward";
+import { answers, isLocalPortFree } from "./backend/providers/connect-and-forward";
 import type { RemoteForwards } from "./remote-forwards";
 import type { WorkspaceForwards } from "./workspace-forwards";
 import { loopbackCallback, urlPort } from "../src/lib/loopback-url";
@@ -26,8 +26,12 @@ export class LoginCallbacks {
   constructor(
     private readonly forwards: Pick<RemoteForwards, "ensure" | "localPort" | "release">,
     private readonly workspaces: Pick<WorkspaceForwards, "placed">,
-    /** The box's loopback `port` listens on, from a fresh scan. */
-    private readonly loopbackOf: (hostId: string, port: number) => Promise<string | undefined>,
+    /** `port` in a fresh scan of the host, for the loopback it listens on. */
+    private readonly scan: (
+      hostId: string,
+      port: number,
+    ) => Promise<{ loopbackHost?: string } | undefined>,
+    private readonly isPortFree: (port: number) => Promise<boolean> = isLocalPortFree,
   ) {}
 
   /**
@@ -43,8 +47,14 @@ export class LoginCallbacks {
     const taken = new Error(
       `This login comes back to port ${port}, which is in use on this machine. Free it, then start the login again.`,
     );
+    const scanned = await this.scan(hostId, port);
+    // Forwarded to another port because this one was taken: it may be free now.
+    const current = this.forwards.localPort(hostId, port);
+    if (current !== undefined && current !== port && (await this.isPortFree(port))) {
+      this.forwards.release(hostId, port);
+    }
     const localPort = await this.forwards.ensure(hostId, port, {
-      remoteHost: await this.loopbackOf(hostId, port),
+      ...(scanned ? { remoteHost: scanned.loopbackHost } : {}),
       exact: taken,
     });
     // A forward that was already there may be on another port, or behind a

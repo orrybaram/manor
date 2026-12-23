@@ -17,6 +17,9 @@ export function isLoopbackHostname(hostname: string): boolean {
   const name = hostname.toLowerCase().replace(/\.$/, "");
   return (
     name === "localhost" ||
+    // What Debian's and Ubuntu's /etc/hosts call ::1.
+    name === "ip6-localhost" ||
+    name === "ip6-loopback" ||
     name === "0.0.0.0" ||
     /^127\.\d+\.\d+\.\d+$/.test(name) ||
     name === "[::]" ||
@@ -25,6 +28,11 @@ export function isLoopbackHostname(hostname: string): boolean {
     name === "[::ffff:0:0]" ||
     /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(name)
   );
+}
+
+/** Whether `hostname` is a `*.localhost` name, which browsers take to loopback. */
+export function isLocalhostSubdomain(hostname: string): boolean {
+  return hostname.toLowerCase().replace(/\.$/, "").endsWith(".localhost");
 }
 
 /** `url` parsed, when it is an http(s) URL on loopback; null for anything else. */
@@ -42,5 +50,8 @@ export function urlPort(parsed: URL): number {
 /** Where login page `url` sends the browser back to, when that is loopback. */
 export function loopbackCallback(url: string): URL | null {
   const redirect = parseHttpUrl(url)?.searchParams.get("redirect_uri");
-  return redirect ? parseLoopbackUrl(redirect) : null;
+  const parsed = redirect ? parseHttpUrl(redirect) : null;
+  if (!parsed) return null;
+  const { hostname } = parsed;
+  return isLoopbackHostname(hostname) || isLocalhostSubdomain(hostname) ? parsed : null;
 }

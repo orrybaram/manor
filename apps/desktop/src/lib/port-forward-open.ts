@@ -60,6 +60,7 @@ function toastForwardFailure(url: string, hostId: string, err: unknown): void {
   toast.error(`Couldn't forward ${where} from ${host}`, {
     id: `port-forward-${hostId}-${where}`,
     error: err,
+    autoExpand: true,
   });
 }
 

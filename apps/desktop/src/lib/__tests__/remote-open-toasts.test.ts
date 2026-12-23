@@ -41,7 +41,7 @@ describe("toastRemoteOpen", () => {
 
   it("shows the real host of a URL that carries a user name", () => {
     ask("https://github.com@evil.test/login");
-    expect(toasts()[0].detail).toMatch(/^https:\/\/evil\.test/);
+    expect(toasts()[0].detail).toBe("https://evil.test/login\nfrom feat/x");
   });
 
   it("takes a withdrawn question down, and closing one dismisses it", () => {

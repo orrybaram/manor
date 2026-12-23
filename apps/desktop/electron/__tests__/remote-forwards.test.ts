@@ -335,7 +335,7 @@ describe("RemoteForwards", () => {
     await forwards.ensure("box", 3000);
     expect(box.calls).toHaveLength(1);
     // The server moved to 127.0.0.1: the old forward is replaced.
-    await forwards.ensure("box", 3000, {});
+    await forwards.ensure("box", 3000, { remoteHost: undefined });
     expect(box.calls).toHaveLength(2);
     expect(box.calls[1]).toEqual({ remotePort: 3000, preferredLocalPort: 60000 });
     expect(box.live.size).toBe(1);

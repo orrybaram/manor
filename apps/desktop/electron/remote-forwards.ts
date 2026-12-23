@@ -26,7 +26,13 @@ import { answers } from "./backend/providers/connect-and-forward";
 import type { HostStatus, HostStatusInfo } from "./backend/registry";
 import { LOCAL_HOST_ID, type ActivePort } from "./backend/types";
 import { parseHttpUrl } from "../src/lib/http-url";
-import { isLoopbackHostname, loopbackCallback, parseLoopbackUrl, urlPort } from "../src/lib/loopback-url";
+import {
+  isLocalhostSubdomain,
+  isLoopbackHostname,
+  loopbackCallback,
+  parseLoopbackUrl,
+  urlPort,
+} from "../src/lib/loopback-url";
 
 /** Ports below this need privileges to listen on, so no forward asks for one. */
 const FIRST_UNPRIVILEGED_PORT = 1024;
@@ -81,8 +87,8 @@ interface ForwardEntry {
 export interface EnsureOptions {
   /**
    * The box's loopback the port listens on, from its scan: `"::1"` when
-   * only there, anything else (or absent) for 127.0.0.1. Leave `opts` out
-   * entirely to keep what an earlier call said.
+   * only there, anything else (or undefined) for 127.0.0.1. Leave the key
+   * out to keep what an earlier call said.
    */
   remoteHost?: string;
   /** The local port must be the remote one's number; reject with this otherwise. */
@@ -147,7 +153,7 @@ export class RemoteForwards {
     // A scan landing while an opened port is being forwarded doesn't demote it.
     if (!opts?.alongside || !entry.pending) entry.alongside = opts?.alongside ?? false;
     let changed = false;
-    if (opts) {
+    if (opts && "remoteHost" in opts) {
       const remoteHost = opts.remoteHost === "::1" ? "::1" : undefined;
       if (remoteHost !== entry.remoteHost) {
         // The server moved to (or off) the IPv6 loopback: the old forward
@@ -711,7 +717,11 @@ export class RemoteUrlResolver {
     openedFrom?: string,
   ): Promise<string> {
     const parsed = parseHttpUrl(url);
-    if (!parsed?.hostname.toLowerCase().endsWith(".localhost")) {
+    const isOwnRoute = this.ports
+      .latest()
+      .some((p) => p.hostId === hostId && p.hostname?.toLowerCase() === parsed?.host.toLowerCase());
+    // A portless name of one of the host's ports resolves as a link's does.
+    if (!parsed || !isLocalhostSubdomain(parsed.hostname) || isOwnRoute) {
       return this.resolveLink(url, hostId, timeoutMs, openedFrom);
     }
     const name = parsed.hostname;

@@ -30,7 +30,8 @@ describe("LoginCallbacks", () => {
         release: (_h, p) => void live.delete(p),
       },
       { placed },
-      async () => "::1",
+      async () => ({ loopbackHost: "::1" }),
+      async (port) => !taken.has(port),
     );
   });
   afterEach(() => void vi.useRealTimers());
@@ -56,8 +57,13 @@ describe("LoginCallbacks", () => {
     await expect(callbacks.prepare(login("http://127.0.0.1:45871/"), "box")).rejects.toThrow(/45871/);
     // Already forwarded elsewhere: refused, and left alone.
     live.set(45872, 50000);
+    taken.add(45872);
     await expect(callbacks.prepare(login("http://localhost:45872/"), "box")).rejects.toThrow(/45872/);
     expect(live.get(45872)).toBe(50000);
+    // Freed since: it takes the login's port.
+    taken.delete(45872);
+    await callbacks.prepare(login("http://localhost:45872/"), "box");
+    expect(live.get(45872)).toBe(45872);
     // A forward doesn't listen on ::1.
     await expect(callbacks.prepare(login("http://[::1]:45873/"), "box")).rejects.toThrow(/45873/);
     expect(live.has(45873)).toBe(false);

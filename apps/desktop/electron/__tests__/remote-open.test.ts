@@ -14,6 +14,7 @@ describe("RemoteOpens", () => {
   let window: boolean;
   let now: number;
   let opens: RemoteOpens;
+  let name: string;
   const open = vi.fn(async (_url: string) => {});
   const resolve = vi.fn(async (url: string, _hostId: string, _openedFrom?: string) => url);
 
@@ -22,13 +23,14 @@ describe("RemoteOpens", () => {
     events = [];
     window = true;
     now = 0;
+    name = "feat/x";
     open.mockClear();
     resolve.mockReset();
     resolve.mockImplementation(async (url) => url);
     opens = new RemoteOpens({
       policy: (h) => policies.get(h) ?? "ask",
       setPolicy: (h, p) => void policies.set(h, p),
-      workspaceAt: (_h, cwd) => (cwd === "/repo/src" ? { path: "/repo", name: "feat/x" } : null),
+      workspaceAt: (_h, cwd) => (cwd === "/repo/src" ? { path: "/repo", name } : null),
       resolve,
       open,
       notify: (event) => {
@@ -74,7 +76,7 @@ describe("RemoteOpens", () => {
     await opens.answer(a.id, "block");
     expect(events[events.length - 1]).toEqual({ kind: "withdrawn", id: b.id });
     await opens.answer(b.id, "once");
-    expect(await opens.request("box", "https://c.test/", "")).toMatch(/blocked/);
+    expect(await opens.request("box", "https://c.test/", "")).toMatch(/never open/);
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -99,6 +101,29 @@ describe("RemoteOpens", () => {
   it("shows the address without characters that could disguise it", async () => {
     await opens.request("box", "https://ex\u0430mple.com/\u202egpj.\u0007exe\n?q=\u2066x", "");
     expect(asked()[0].url).toMatch(/^https:\/\/xn--[\x21-\x7e]+$/);
+  });
+
+  it("drops a host's questions when it is removed, or its setting answers them", async () => {
+    await opens.request("box", "https://a.test/", "");
+    await opens.request("other", "https://b.test/", "");
+    await opens.request("third", "https://c.test/", "");
+    opens.hostsChanged(new Set(["other", "third"]));
+    opens.policySet("other", "block");
+    opens.policySet("third", "ask");
+    const [a, b, c] = asked();
+    expect(events.slice(3)).toEqual([
+      { kind: "withdrawn", id: a.id },
+      { kind: "withdrawn", id: b.id },
+    ]);
+    for (const { id } of [a, b, c]) await opens.answer(id, "once");
+    expect(open.mock.calls).toEqual([["https://c.test/"]]);
+  });
+
+  it("shows a workspace's name as one plain line", async () => {
+    name = `a\nhttps://github.com/\u202e${"x".repeat(200)}`;
+    await opens.request("box", "https://a.test/", "/repo/src");
+    expect(asked()[0].workspace).toMatch(/^ahttps:\/\/github\.com\/x{1,80}$/);
+    expect(asked()[0].workspace!.length).toBe(80);
   });
 
   it("limits how often one host can ask", async () => {
@@ -127,7 +152,9 @@ describe("RemoteOpens", () => {
     await opens.answer(asked()[0].id, "once");
     expect(events[events.length - 1]).toMatchObject({ kind: "failed", error: "not connected" });
     policies.set("box", "always");
+    events = [];
     expect(await opens.request("box", "http://localhost:3000/", "")).toBe("not connected");
+    expect(events).toEqual([expect.objectContaining({ kind: "failed" })]);
     expect(open).not.toHaveBeenCalled();
   });
 });

@@ -36,6 +36,7 @@ import {
   registerAllAgents,
   type BootstrapHostResult,
 } from "./bootstrap-host";
+import { ensureOpenUrlScript } from "./open-url";
 import { HookJournal } from "./hook-journal";
 import { HookListener } from "./hook-listener";
 import { ControlRelayListener, type ControlRelay } from "./control-relay-listener";
@@ -222,6 +223,11 @@ export function remoteRole(log: Log): DaemonRole {
       } catch (err) {
         log(`bootstrap failed: ${errorMessage(err)}`);
       }
+      try {
+        ensureOpenUrlScript();
+      } catch (err) {
+        log(`browser script could not be written: ${errorMessage(err)}`);
+      }
       // Before the hook journal, which returns early when it can't open: the
       // CLI relay doesn't depend on it. Published in the remote namespace's
       // own port file, which every PTY spawned from here on gets as
@@ -269,6 +275,7 @@ export function remoteRole(log: Log): DaemonRole {
       // it on every connect, so agents run the updated hook.
       try {
         ensureHookScript();
+        ensureOpenUrlScript();
       } catch (err) {
         report.warnings.push(`agent hook scripts could not be refreshed: ${errorMessage(err)}`);
       }

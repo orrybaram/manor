@@ -42,6 +42,7 @@
  * pushed any more.
  */
 
+import type { OpenUrlRequest } from "../host-server/open-url";
 import type { LayoutEntry } from "../../src/lib/layout/protocol";
 import type { PromptOverrides } from "../../src/lib/prompts/catalog";
 import { parseWorkspaceKey } from "../../src/lib/workspace-key";
@@ -172,6 +173,8 @@ export interface HostServerSyncOptions {
   reconcileLinks?: (hostId: string) => Promise<void>;
   /** Installs supervision on connect where it is wanted and missing. */
   supervision?: HostSupervision;
+  /** A program on the host asks for a page here. Resolves null once taken up, else why not. */
+  openUrl?: (hostId: string, url: string, cwd: string) => Promise<string | null>;
   log?: Pick<Console, "warn">;
 }
 
@@ -184,10 +187,11 @@ export class HostServerSync {
   private readonly mints: PendingMints | undefined;
   private readonly supervision: HostSupervision | undefined;
   private readonly reconcileLinksFn: ((hostId: string) => Promise<void>) | undefined;
+  private readonly openUrl: HostServerSyncOptions["openUrl"];
   private readonly log: Pick<Console, "warn">;
   private unsubscribe: (() => void) | null = null;
-  /** Clients whose `busyChanged` is already listened to (subscriptions outlive channels). */
-  private readonly busyWatched = new WeakSet<HostServerClient>();
+  /** Clients already listened to (subscriptions outlive channels). */
+  private readonly watched = new WeakSet<HostServerClient>();
   private readonly idleStop: HostIdleStop;
   /** The push endpoints each host's server sends to. */
   private readonly endpoints: HostPushEndpoints;
@@ -201,6 +205,7 @@ export class HostServerSync {
     this.mints = opts.pendingMints;
     this.supervision = opts.supervision;
     this.reconcileLinksFn = opts.reconcileLinks;
+    this.openUrl = opts.openUrl;
     this.endpoints = new HostPushEndpoints({
       // The one status read per connect and pairing change: its room and
       // capabilities are recorded for `hosts.list` on the way past.
@@ -237,15 +242,28 @@ export class HostServerSync {
     else this.idleStop.idle(hostId, Date.now() - (state.idleForMs ?? 0));
   }
 
-  /** Listen to `client`'s `busyChanged`, once; the subscription outlives its channels. */
-  private watchBusy(client: HostServerClient): void {
-    if (this.busyWatched.has(client)) return;
-    this.busyWatched.add(client);
+  /** Listen to `client`'s events, once; the subscriptions outlive its channels. */
+  private watch(client: HostServerClient): void {
+    if (this.watched.has(client)) return;
+    this.watched.add(client);
     client.subscribe("hostServer", "busyChanged", undefined, (info) => {
       const busy = (info as { busy?: unknown } | null)?.busy;
       if (typeof busy !== "boolean") return;
       // The server debounces, so the transition is now.
       this.noteBusy(client.hostId, { busy, idleForMs: 0 });
+    });
+    const { openUrl } = this;
+    if (!openUrl) return;
+    client.subscribe("hostServer", "openUrl", undefined, (request) => {
+      const { id, url, cwd } = (request ?? {}) as Partial<OpenUrlRequest>;
+      if (typeof id !== "string" || typeof url !== "string" || typeof cwd !== "string") return;
+      // The host is the one this channel is to, whatever the request says.
+      openUrl(client.hostId, url, cwd)
+        .catch((err: unknown) => errorMessage(err))
+        .then((error) => client.api.hostServer.answerOpenUrl(id, error))
+        .catch((err: unknown) =>
+          this.log.warn(`[host-server-sync] answering ${client.hostId} failed: ${errorMessage(err)}`),
+        );
     });
   }
 
@@ -257,7 +275,7 @@ export class HostServerSync {
     this.unsubscribe?.();
     this.unsubscribe = this.registry.onHostServerStateChange((hostId, state) => {
       const client = this.registry.hostServer(hostId);
-      if (client) this.watchBusy(client);
+      if (client) this.watch(client);
       if (state !== "connected") this.idleStop.forget(hostId);
       if (state === "connected") void this.sendAll(hostId);
       else if (state === "unsupported") {
@@ -267,7 +285,7 @@ export class HostServerSync {
       }
     });
     for (const client of this.registry.hostServers()) {
-      this.watchBusy(client);
+      this.watch(client);
       if (client.state === "connected") void this.sendAll(client.hostId);
     }
   }

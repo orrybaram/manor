@@ -33,7 +33,7 @@ export function ToastItem(props: ToastItemProps) {
   // changes — so they can collapse a noisy error.
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
 
-  const expandable = isExpandable(toast.detail);
+  const expandable = !toast.choices && isExpandable(toast.detail);
   const expanded =
     userExpanded === null ? (toast.autoExpand ?? false) : userExpanded;
 
@@ -43,7 +43,10 @@ export function ToastItem(props: ToastItemProps) {
   }
 
   return (
-    <div ref={props.measureRef} className={styles.toast}>
+    <div
+      ref={props.measureRef}
+      className={`${styles.toast} ${toast.choices ? styles.question : ""}`}
+    >
       {toast.status === "loading" && <div className={styles.spinner} />}
       {toast.status === "success" && (
         <span className={`${styles.icon} ${styles.iconSuccess}`}>
@@ -83,7 +86,11 @@ export function ToastItem(props: ToastItemProps) {
         {toast.detail && (
           <div
             className={
-              expanded ? styles.detailExpanded : styles.detailCollapsed
+              toast.choices
+                ? styles.detailFull
+                : expanded
+                  ? styles.detailExpanded
+                  : styles.detailCollapsed
             }
           >
             {toast.detail}
@@ -92,6 +99,20 @@ export function ToastItem(props: ToastItemProps) {
         {expandable && (
           <div className={styles.chevron}>
             {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </div>
+        )}
+        {toast.choices && (
+          <div className={styles.choices}>
+            {toast.choices.map((choice, i) => (
+              <button
+                key={choice.label}
+                className={i === 0 ? styles.actionButton : styles.secondaryActionButton}
+                onClick={choice.onClick}
+                type="button"
+              >
+                {choice.label}
+              </button>
+            ))}
           </div>
         )}
       </div>

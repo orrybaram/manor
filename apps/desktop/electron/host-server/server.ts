@@ -69,6 +69,7 @@ import { createBusyTracker, createHookRunner } from "./busy";
 import { serveCliRelay } from "./cli-relay";
 import { HOST_TABLE, type HostServerDeps } from "./handlers";
 import { createHostWinsize, type HostWinsize } from "./winsize";
+import { OpenUrlRelay } from "./open-url";
 import { reportedCapabilities } from "./capabilities";
 import {
   checkInstanceIdentity,
@@ -246,6 +247,14 @@ export function createHostServer(opts: HostServerOptions): HostServer {
   // Set by the start-up identity check, until the owner has read it.
   let identityReset: IdentityReset | null = null;
 
+  // Pages the box's programs open, on the connected desktop.
+  const openUrl = new OpenUrlRelay((request) => {
+    const owner = server.bridge.ownerSubscriber("hostServer", "openUrl");
+    if (owner === null) return false;
+    server.bus.publishTo(owner, "hostServer", "openUrl", request);
+    return true;
+  });
+
   // Built with the deps, over the server's relay stores.
   let relay!: HostRelay;
   let winsize!: HostWinsize;
@@ -339,6 +348,7 @@ export function createHostServer(opts: HostServerOptions): HostServer {
           identityReset = null;
         },
         hostName: () => hostPlatform.hostName(),
+        answerOpenUrl: (id, error) => openUrl.answer(id, error),
       };
     },
   });
@@ -370,7 +380,7 @@ export function createHostServer(opts: HostServerOptions): HostServer {
 
   // The box's `manor` CLI is this server's to answer: it asks
   // the daemon for its requests on every stream (re)connect.
-  const releaseCliRelay = serveCliRelay(client, { routes: deps, ownership });
+  const releaseCliRelay = serveCliRelay(client, { routes: deps, ownership, openUrl });
   // The local daemon reconnects quietly on the desktop; a server that has to
   // stay up keeps trying, like a remote host's connection does.
   client.setReconnectPolicy(daemonRetryDelayMs);

@@ -132,6 +132,7 @@ import { FallbackScreen } from "./components/ui/ErrorBoundary/FallbackScreen";
 import { DetachedWindowPending } from "./components/DetachedWindowPending";
 import { Button } from "./components/ui/Button/Button";
 import { installUnhandledRejectionToasts } from "./lib/unhandled-rejection";
+import { toastRemoteOpen } from "./lib/remote-open-toasts";
 import { wireToastSubjects } from "./store/toast-subjects";
 import "./App.css";
 import "./chat-fonts.css";
@@ -160,6 +161,11 @@ function App() {
   useMountEffect(() => {
     if (OWN_CLAIM || isWebApp()) return;
     return window.electronAPI.ports.onForwardMoved(toastForwardMoved);
+  });
+  // A program on a remote host opens a page in this machine's browser.
+  useMountEffect(() => {
+    if (OWN_CLAIM || isWebApp()) return;
+    return window.electronAPI.hosts.onOpenUrl(toastRemoteOpen);
   });
 
   // The host profiles "In a new pod" offers; kept current by

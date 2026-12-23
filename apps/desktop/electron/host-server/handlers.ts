@@ -258,6 +258,8 @@ export interface HostServerDeps
   acknowledgeIdentityReset(): void;
   /** This box's name, for the messages that say which host refused. */
   hostName(): string;
+  /** The desktop took (null) or refused a page a program here asked for. */
+  answerOpenUrl(id: string, error: string | null): void;
 }
 
 type Ctx = HandlerCtx<HostServerDeps>;
@@ -463,6 +465,13 @@ function remoteControlRevoke(
 }
 
 // ── the owner's view of this server ──
+
+/** What became of an `openUrl` event's request: null once taken up, else why not. */
+function hostServerAnswerOpenUrl(ctx: Ctx, id: string, error: string | null): void {
+  assertString(id, "hostServer.answerOpenUrl.id");
+  if (error !== null) assertString(error, "hostServer.answerOpenUrl.error");
+  ctx.deps.answerOpenUrl(id, error);
+}
 
 function hostServerStatus(ctx: Ctx): HostServerStatus {
   const status = ctx.deps.serverStatus();
@@ -802,6 +811,7 @@ const METHODS = flatten({
     setLinearToken: method(hostServerSetLinearToken, { localOnly: true, secretFirstArg: true }),
     adopt: method(hostServerAdopt, { localOnly: true }),
     control: method(hostServerControl, { localOnly: true, mutating: true }),
+    answerOpenUrl: method(hostServerAnswerOpenUrl, { localOnly: true }),
   },
 });
 

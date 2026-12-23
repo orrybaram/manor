@@ -12,6 +12,7 @@
  * (`SERVER_METHODS`) are typed over. `DesktopDeps` is what only the desktop
  * adds — its windows, its menu, its webview server. `HostDeps` is both.
  */
+import type { RemoteOpens } from "../remote-open";
 import type { ProgramStatusStore } from "../program-status/store";
 import type { PrBriefStore } from "../pr-briefs/store";
 import type { HostServerSync } from "../backend/host-server-sync";
@@ -103,6 +104,8 @@ export interface ServerDeps {
    * server with no remote hosts.
    */
   remoteForwards?: RemoteForwards;
+  /** Pages remote hosts' programs ask to open here; absent where there are none. */
+  remoteOpens?: RemoteOpens;
   /** Which ports are forwarded beside the ones opened; set with `remoteForwards`. */
   workspaceForwards?: WorkspaceForwards;
   /**

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, powerMonitor } from "electron";
+import { app, BrowserWindow, nativeImage, powerMonitor, shell } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { layoutFile, manorDataDir, sessionHintsFile } from "./paths";
 import { writeSessionHints } from "./session-hints";
 import { RemoteForwards, RemoteUrlResolver } from "./remote-forwards";
 import { WorkspaceForwards } from "./workspace-forwards";
+import { RemoteOpens } from "./remote-open";
 import { electronSecretBox } from "./platform/electron-secret-box";
 import { JevClient } from "./jev";
 import { bootstrapHost } from "./terminal-host/bootstrap-host";
@@ -19,7 +20,12 @@ import { HostServerSync } from "./backend/host-server-sync";
 import { runHostSupervisor } from "./backend/host-supervisor";
 import { HostPairingLinks } from "./remote-control/host-links";
 import { PrewarmManager } from "./prewarm-manager";
-import { publishRendererBroadcast, rendererBus } from "./renderer-broadcast";
+import {
+  connectionIdForWindow,
+  publishRendererBroadcast,
+  publishToRenderer,
+  rendererBus,
+} from "./renderer-broadcast";
 import { DESKTOP_TABLE } from "./bridge/handlers";
 import type { WsBridgeServer } from "./bridge/transports/ws";
 import { IpcBridgeTransport } from "./bridge/transports/ipc";
@@ -315,6 +321,29 @@ export function initApp(devTitle: string | null): void {
       (hostId, remotePort, openedFrom) =>
         workspaceForwards.opened(hostId, remotePort, openedFrom),
     );
+    // Pages the hosts' programs open in this machine's browser.
+    const remoteOpens = new RemoteOpens({
+      policy: (hostId) => shared.projectManager.hostOpenUrls(hostId),
+      setPolicy: (hostId, policy) => {
+        shared.projectManager.setHostOpenUrls(hostId, policy);
+        publishRendererBroadcast("hosts", "pairingChanged", hostId);
+      },
+      workspaceAt: (hostId, cwd) => {
+        const inside = server.deps.workspaceMeta
+          .filter((m) => m.hostId === hostId && (cwd === m.path || cwd.startsWith(`${m.path}/`)))
+          .sort((a, b) => b.path.length - a.path.length)[0];
+        return inside ? { path: inside.path, name: inside.branch ?? path.basename(inside.path) } : null;
+      },
+      resolve: (url, hostId, openedFrom) =>
+        remoteUrlResolver.resolvePage(url, hostId, 10_000, openedFrom),
+      open: (url) => shell.openExternal(url),
+      notify: (event) => {
+        const to = connectionIdForWindow(mainWindow);
+        if (to === null) return false;
+        publishToRenderer(to, "hosts", "openUrl", event);
+        return true;
+      },
+    });
     /**
      * The URL to actually load for a `navigate` in `paneId`'s webview
      * (`HostDeps.resolvePaneUrl`): itself, or rewritten through the pane's
@@ -387,6 +416,7 @@ export function initApp(devTitle: string | null): void {
       pendingMints: hostLinks.pendingMints(),
       // Linked pairings revoked on the host, or lost to a reset there.
       reconcileLinks: (hostId) => hostLinks.reconcileLinks(hostId),
+      openUrl: (hostId, url, cwd) => remoteOpens.request(hostId, url, cwd),
       // "Keep Manor running when <host> restarts", installed on connect
       // where it is on and the host has none.
       supervision: {
@@ -458,6 +488,7 @@ export function initApp(devTitle: string | null): void {
       remoteForwards,
       remoteUrlResolver,
       workspaceForwards,
+      remoteOpens,
       paneHosts,
       jevClient,
       webviewServer,

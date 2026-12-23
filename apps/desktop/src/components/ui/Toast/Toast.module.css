@@ -122,6 +122,25 @@
   font-family: var(--font-mono);
 }
 
+.detailFull {
+  color: var(--text-primary);
+  font-size: 11px;
+  margin-top: 2px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.question {
+  align-items: flex-start;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
 .detailExpandable {
   cursor: pointer;
 }

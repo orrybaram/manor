@@ -41,6 +41,8 @@ export const LOCAL_ONLY_METHODS = [
   "hosts.resetPairingKeys",
   "hosts.setLinearOnHost",
   "hosts.setLinkPhones",
+  "hosts.setOpenUrls",
+  "hosts.answerOpenUrl",
   "hosts.stop",
   "hosts.addRecipeHost",
   "hosts.createRecipe",

@@ -6,7 +6,7 @@ import Shield from "lucide-react/dist/esm/icons/shield";
 import ShieldAlert from "lucide-react/dist/esm/icons/shield-alert";
 import ShieldCheck from "lucide-react/dist/esm/icons/shield-check";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2";
-import type { HostServerStatus, HostServerView } from "../../../electron.d";
+import type { HostServerStatus, HostServerView, OpenUrlPolicy } from "../../../electron.d";
 import { useHostDisplay } from "../../../hooks/useHostDisplay";
 import { pendingDisplay, type HostTone } from "../../../lib/host-status";
 import { useHostStore, type HostStatusInfo } from "../../../store/host-store";
@@ -15,6 +15,7 @@ import { Button } from "../../ui/Button/Button";
 import { Collapse } from "../../ui/Collapse/Collapse";
 import { SpinnerLoader } from "../../ui/SpinnerLoader/SpinnerLoader";
 import { Link } from "../../ui/Link/Link";
+import { Select } from "../../ui/Input";
 import { Switch } from "../../ui/Switch/Switch";
 import { CopySshCommand } from "../../hosts/CopySshCommand";
 import { HostStateIcon } from "../../hosts/HostStateIcon";
@@ -306,6 +307,27 @@ export function HostDeviceAccess(props: HostDeviceAccessProps) {
             disabled={!connected || busy || view === null || inContainer}
             onCheckedChange={(on) => run(() => useHostStore.getState().setSupervised(hostId, on))}
           />
+        </SettingRow>
+      )}
+      {!readOnly && view !== null && (
+        <SettingRow
+          label={`Programs on ${name} can open pages`}
+          hint={`A command there, like a login, opens its page in ${DESKTOP_NAME}'s browser.`}
+        >
+          <Select
+            data-testid="host-open-urls"
+            aria-label={`Programs on ${name} can open pages`}
+            value={view.openUrls}
+            disabled={busy}
+            onChange={(e) => {
+              const policy = e.target.value as OpenUrlPolicy;
+              run(() => useHostStore.getState().setOpenUrls(hostId, policy));
+            }}
+          >
+            <option value="ask">Ask each time</option>
+            <option value="always">Always</option>
+            <option value="block">Never</option>
+          </Select>
         </SettingRow>
       )}
       {status && (

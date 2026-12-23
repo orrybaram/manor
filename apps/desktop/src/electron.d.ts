@@ -606,6 +606,7 @@ export type { PreviewTurn, SessionPreview, SessionRef } from "../electron/sessio
 
 /** Phone access through a host's server. */
 export type { HostServerView } from "../electron/bridge/handlers/hosts";
+export type { OpenUrlPolicy, RemoteOpenEvent } from "../electron/remote-open";
 export type { HostServerStatus } from "../electron/host-server/relay";
 /** A saved recipe template plus answers. */
 export type { HostProfile } from "../electron/projects/types";

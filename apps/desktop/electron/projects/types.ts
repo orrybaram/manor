@@ -312,8 +312,12 @@ export interface PersistedHost {
    */
   supervise?: boolean;
   /**
-   * Ports of the host that links were opened on and its scan doesn't report
-   * (`LinkedPorts`), most recent last. Absent when there are none.
+   * Whether programs on the host may open pages in this machine's browser
+   * (`OpenUrlPolicy`). Absent is "ask".
+   */
+  openUrls?: "always" | "block";
+  /**
+   * Ports of the host that were opened here (`LinkedPorts`), oldest first. Absent when there are none.
    */
   linkedPorts?: number[];
   /**

@@ -62,6 +62,7 @@ function view(over: Partial<HostServerView> = {}): HostServerView {
     status: null,
     devices: [],
     linkPhones: true,
+    openUrls: "ask",
     linkedDeviceIds: [],
     blockedDevices: [],
     supervisor: null,

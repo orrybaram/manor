@@ -3,6 +3,7 @@
  * whether it has adopted its records.
  */
 
+import type { OpenUrlPolicy } from "../remote-open";
 import { hostSpecLabel } from "../backend/providers/recipes";
 import { isHostSpec, LOCAL_HOST_ID, type HostSpec } from "../backend/types";
 import type { StateStore } from "./state-store";
@@ -18,7 +19,7 @@ export function hostDisplayName(
   return hostId === LOCAL_HOST_ID ? "This machine" : hosts.hostLabel(hostId);
 }
 
-/** Enough for every published port in use; the oldest go first. */
+/** Enough for every port in use; the oldest go first. */
 const MAX_LINKED_PORTS = 50;
 
 export class HostRecords {
@@ -135,7 +136,20 @@ export class HostRecords {
     this.store.save();
   }
 
-  /** Whether a link was opened on `hostId`'s `port` that its scan doesn't report. */
+  /** Whether `hostId`'s programs may open pages here. */
+  openUrls(hostId: string): OpenUrlPolicy {
+    return this.store.state.hosts?.[hostId]?.openUrls ?? "ask";
+  }
+
+  setOpenUrls(hostId: string, policy: OpenUrlPolicy): void {
+    const host = this.store.state.hosts?.[hostId];
+    if (!host || this.openUrls(hostId) === policy) return;
+    if (policy === "ask") delete host.openUrls;
+    else host.openUrls = policy;
+    this.store.save();
+  }
+
+  /** Whether `hostId`'s `port` was ever opened here. */
   hasLinkedPort(hostId: string, port: number): boolean {
     return this.store.state.hosts?.[hostId]?.linkedPorts?.includes(port) ?? false;
   }

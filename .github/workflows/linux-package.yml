@@ -83,6 +83,21 @@ jobs:
           if dpkg-deb -c dist/*.deb | grep -v '^l' | grep -E '^.{5}w|^.{8}w'; then exit 1; fi
           dpkg-deb -c dist/*.deb | grep -c 'app.asar.unpacked/dist-electron/manor-pty-' | grep -qx 1
 
+      # Runners come with most libraries, so a dependency the .deb forgets to
+      # name only shows on a bare system. The oldest two the README promises.
+      - name: The .deb names every library it needs
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          for image in ubuntu:22.04 debian:12; do
+            docker run --rm -v "$PWD/dist:/dist:ro" "$image" bash -c '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq && apt-get install -yqq /dist/*.deb >/dev/null 2>&1
+              ldd /opt/Manor/manor-desktop > /tmp/libs
+              ! grep "not found" /tmp/libs
+            '
+          done
+
       - name: Install the .deb
         working-directory: apps/desktop
         run: |

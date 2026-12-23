@@ -39,13 +39,15 @@ test.beforeEach(() => {
   seedRemoteRepo();
 });
 
-const WEB = 45_173;
-const API = 45_301;
-const CALLBACK = 45_871;
+// Below what systems lend to outgoing connections: one of those holds its port
+// for a minute after closing, and Manor then rightly finds it taken.
+const WEB = 25_173;
+const API = 25_301;
+const CALLBACK = 25_871;
 /** Taken on this machine too, by `laptop`. */
-const CLASH = 45_808;
+const CLASH = 25_808;
 /** Bound by root on the box, so its scan can't see it (as Docker's are). */
-const HIDDEN = 45_990;
+const HIDDEN = 25_990;
 
 const SERVERS = `
 const http = require("http");

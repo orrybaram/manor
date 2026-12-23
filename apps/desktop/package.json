@@ -2,6 +2,9 @@
   "name": "manor",
   "private": true,
   "version": "0.28.6",
+  "description": "The workspace for parallel coding agents",
+  "homepage": "https://manor.sh",
+  "desktopName": "manor-desktop.desktop",
   "repository": "github:orrybaram/manor",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -117,6 +120,7 @@
   "build": {
     "appId": "com.manor.app",
     "productName": "Manor",
+    "afterPack": "scripts/after-pack.mjs",
     "publish": {
       "provider": "github"
     },
@@ -142,9 +146,12 @@
     "files": [
       "dist/**/*",
       "!dist/mac-arm64",
-      "!dist/builder-effective-config.yaml",
+      "!dist/linux*-unpacked",
+      "!dist/*.{AppImage,deb,yml,yaml}",
       "dist-electron/**/*",
-      "!dist-electron/manor-pty-linux-*"
+      "!dist-electron/manor-pty-*",
+      "dist-electron/manor-pty-${platform}-${arch}",
+      "dist-electron/manor-pty-${platform}-universal"
     ],
     "extraResources": [
       {
@@ -156,7 +163,22 @@
       "dist-electron/mcp-webview-server.js",
       "dist-electron/agent-hook.js",
       "dist-electron/manor-cli.js",
-      "dist-electron/manor-pty-darwin-*"
-    ]
+      "dist-electron/manor-pty-darwin-*",
+      "dist-electron/manor-pty-linux-*"
+    ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development",
+      "executableName": "manor-desktop",
+      "syncDesktopName": true,
+      "maintainer": "Orry Baram <723579+orrybaram@users.noreply.github.com>",
+      "artifactName": "${productName}-${arch}.${ext}"
+    }
   }
 }

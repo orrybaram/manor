@@ -3,7 +3,15 @@ import * as ContextMenu from "@radix-ui/react-context-menu";
 import ExternalLink from "lucide-react/dist/esm/icons/external-link";
 import { Link } from "../ui/Link/Link";
 import { isRemoteHost } from "../../lib/hosts";
-import { killPortWithToast, forwardedPortUrl, portUrl } from "../../lib/port-forward-open";
+import ArrowRightLeft from "lucide-react/dist/esm/icons/arrow-right-left";
+import {
+  forwardedPortUrl,
+  killPortWithToast,
+  portUrl,
+  stopForwardWithToast,
+  stopWorkspaceForwardsWithToast,
+} from "../../lib/port-forward-open";
+import { isWebApp } from "../../lib/platform";
 import { openExternal } from "../../lib/open-external";
 import { useAppStore } from "../../store/app-store";
 import { isHomePath } from "../../lib/home-path";
@@ -15,10 +23,12 @@ import styles from "./Ports.module.css";
 
 type PortBadgeProps = {
   port: import("../../electron.d.ts").ActivePort;
+  /** Another port of its workspace is forwarded too, so both can be stopped at once. */
+  canStopWorkspace?: boolean;
 };
 
 export function PortBadge(props: PortBadgeProps) {
-  const { port } = props;
+  const { port, canStopWorkspace = false } = props;
 
   const addBrowserTab = useAppStore((s) => s.addBrowserTab);
   // The Dashboard has no tabs to open a browser in.
@@ -72,6 +82,13 @@ export function PortBadge(props: PortBadgeProps) {
     ? port.hostname.replace(/\.localhost(:\d+)?$/, "")
     : null;
 
+  // The forward ends on the desktop's machine, which the web app isn't on.
+  const forwardedPort = isWebApp() ? undefined : port.forwardedPort;
+  const moved = forwardedPort !== undefined && forwardedPort !== port.port;
+  const forwardLabel = moved
+    ? `Forwarded to port ${forwardedPort} on this machine`
+    : "Forwarded to this machine";
+
   // Determine title and display labels
   const titleText = port.hostname
     ? `Open ${port.hostname}`
@@ -113,6 +130,16 @@ export function PortBadge(props: PortBadgeProps) {
         >
           <span className={styles.portNumber}>{port.port}</span>
           <span className={styles.portProcess}>{displayProcess}</span>
+          {forwardedPort !== undefined && (
+            <span
+              className={`${styles.portForward} ${moved ? styles.portForwardMoved : ""}`}
+              title={forwardLabel}
+              data-testid="port-forward-mark"
+            >
+              <ArrowRightLeft size={11} aria-label={forwardLabel} />
+              {moved && `${forwardedPort} here`}
+            </span>
+          )}
           <Link
             variant="plain"
             href={url}
@@ -155,13 +182,38 @@ export function PortBadge(props: PortBadgeProps) {
           >
             Open in Default Browser
           </ContextMenu.Item>
-          <ContextMenu.Separator className={styles.contextMenuSeparator} />
-          <ContextMenu.Item
-            className={`${styles.contextMenuItem} ${styles.contextMenuItemDanger}`}
-            onSelect={handleKillPort}
-          >
-            Kill Port
-          </ContextMenu.Item>
+          {forwardedPort !== undefined && (
+            <>
+              <ContextMenu.Separator className={styles.contextMenuSeparator} />
+              <ContextMenu.Item
+                className={styles.contextMenuItem}
+                onSelect={() => void stopForwardWithToast(hostId, port.port)}
+              >
+                Stop Forwarding
+              </ContextMenu.Item>
+              {canStopWorkspace && port.workspacePath !== null && (
+                <ContextMenu.Item
+                  className={styles.contextMenuItem}
+                  onSelect={() =>
+                    void stopWorkspaceForwardsWithToast(hostId, port.workspacePath!)
+                  }
+                >
+                  Stop Forwarding Workspace
+                </ContextMenu.Item>
+              )}
+            </>
+          )}
+          {port.pid !== 0 && (
+            <>
+              <ContextMenu.Separator className={styles.contextMenuSeparator} />
+              <ContextMenu.Item
+                className={`${styles.contextMenuItem} ${styles.contextMenuItemDanger}`}
+                onSelect={handleKillPort}
+              >
+                Kill Port
+              </ContextMenu.Item>
+            </>
+          )}
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>

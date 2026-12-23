@@ -6,6 +6,7 @@ import { performance } from "node:perf_hooks";
 import { layoutFile, manorDataDir, sessionHintsFile } from "./paths";
 import { writeSessionHints } from "./session-hints";
 import { RemoteForwards, RemoteUrlResolver } from "./remote-forwards";
+import { WorkspaceForwards } from "./workspace-forwards";
 import { electronSecretBox } from "./platform/electron-secret-box";
 import { JevClient } from "./jev";
 import { bootstrapHost } from "./terminal-host/bootstrap-host";
@@ -296,13 +297,21 @@ export function initApp(devTitle: string | null): void {
     const { backendRegistry, portScanner } = shared;
     // Remote dev servers opened from Manor go through these.
     const remoteForwards = new RemoteForwards(backendRegistry);
+    // Opening one server forwards the rest of its workspace.
+    const workspaceForwards = new WorkspaceForwards(portScanner, remoteForwards);
     // Which host each pane's workspace lives on, and the resolver that turns a
     // URL opened in that host's context into the one to load. Built here, once,
     // so `resolvePaneUrl` below is wired into `HostDeps` before any IPC
     // module registers — no more racing a setter installed as a side effect of
     // `ports.register`.
     const paneHosts = new Map<string, string>();
-    const remoteUrlResolver = new RemoteUrlResolver(portScanner, backendRegistry, remoteForwards);
+    const remoteUrlResolver = new RemoteUrlResolver(
+      portScanner,
+      backendRegistry,
+      remoteForwards,
+      (hostId, remotePort, openedFrom) =>
+        workspaceForwards.opened(hostId, remotePort, openedFrom),
+    );
     /**
      * The URL to actually load for a `navigate` in `paneId`'s webview
      * (`HostDeps.resolvePaneUrl`): itself, or rewritten through the pane's
@@ -445,6 +454,7 @@ export function initApp(devTitle: string | null): void {
       hostLinks,
       remoteForwards,
       remoteUrlResolver,
+      workspaceForwards,
       paneHosts,
       jevClient,
       webviewServer,

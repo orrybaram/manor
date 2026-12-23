@@ -38,7 +38,12 @@ function enrichPorts(deps: ServerDeps, ports: ActivePort[]): ActivePort[] {
   const proxyPort = portlessManager.proxyPort;
   const routes: { hostname: string; port: number }[] = [];
   const segments = hostSegments(backendRegistry.remoteHostIds());
-  const enriched = ports.map((port) => {
+  const enriched = ports.map((scanned) => {
+    const forwardedPort =
+      scanned.hostId === LOCAL_HOST_ID
+        ? undefined
+        : remoteForwards?.localPort(scanned.hostId, scanned.port);
+    const port = forwardedPort === undefined ? scanned : { ...scanned, forwardedPort };
     // By host and path: a local and a remote workspace can share a path.
     const meta = deps.workspaceMeta.find(
       (m) => m.path === port.workspacePath && m.hostId === port.hostId,
@@ -51,15 +56,18 @@ function enrichPorts(deps: ServerDeps, ports: ActivePort[]): ActivePort[] {
     const hostname = portlessHostname(meta, host);
     // A remote port is only reachable through its forward: the route
     // exists once the port has been opened (see `portsResolveUrl`).
-    const target =
-      host.kind === "local"
-        ? port.port
-        : remoteForwards?.localPort(port.hostId, port.port);
+    const target = host.kind === "local" ? port.port : forwardedPort;
     if (target !== undefined) routes.push({ hostname, port: target });
     // Include proxy port in hostname so renderer can build correct URLs
     return { ...port, hostname: `${hostname}:${proxyPort}` };
   });
   portlessManager.updateRoutes(routes);
+  for (const port of deps.workspaceForwards?.unlisted(ports) ?? []) {
+    enriched.push({
+      ...port,
+      forwardedPort: remoteForwards?.localPort(port.hostId, port.port),
+    });
+  }
   return enriched;
 }
 
@@ -138,16 +146,19 @@ const LINK_HOST_WAIT_MS = 10_000;
 
 /**
  * The URL to open for `url`, a link printed on `hostId`. Its loopback always
- * means the host's: the port is forwarded, or this rejects.
+ * means the host's: the port is forwarded, or this rejects. `workspacePath` is
+ * the workspace on that host whose terminal had it.
  */
 export function portsResolveLink(
   ctx: HandlerCtx<ServerDeps>,
   url: string,
   hostId: string,
+  workspacePath?: string,
 ): Promise<string> {
   assertString(url, "url");
   assertString(hostId, "hostId");
-  return ctx.deps.remoteUrlResolver.resolveLink(url, hostId, LINK_HOST_WAIT_MS);
+  if (workspacePath !== undefined) assertString(workspacePath, "workspacePath");
+  return ctx.deps.remoteUrlResolver.resolveLink(url, hostId, LINK_HOST_WAIT_MS, workspacePath);
 }
 
 /**
@@ -192,6 +203,28 @@ export async function portsKillPort(
   publishRendererBroadcast("ports", "changed", ports);
 }
 
+/** Stop forwarding one of a remote host's ports, until it is opened again. */
+export function portsStopForward(
+  ctx: HandlerCtx<ServerDeps>,
+  hostId: string,
+  remotePort: number,
+): void {
+  assertString(hostId, "hostId");
+  assertPositiveInt(remotePort, "remotePort");
+  ctx.deps.workspaceForwards?.stop(hostId, remotePort);
+}
+
+/** Stop forwarding every port of a remote workspace, and what starts there later. */
+export function portsStopWorkspaceForwards(
+  ctx: HandlerCtx<ServerDeps>,
+  hostId: string,
+  workspacePath: string,
+): void {
+  assertString(hostId, "hostId");
+  assertString(workspacePath, "workspacePath");
+  ctx.deps.workspaceForwards?.stopWorkspace(hostId, workspacePath);
+}
+
 export const ports = {
   // The scanner lifecycle is what a viewer does to its own view.
   startScanner: method(portsStartScanner),
@@ -209,4 +242,6 @@ export const ports = {
   remoteUrl: method(portsRemoteUrl),
   // A port dying is "moves state the other viewers of this host will see".
   killPort: method(portsKillPort, { mutating: true }),
+  stopForward: method(portsStopForward, { mutating: true }),
+  stopWorkspaceForwards: method(portsStopWorkspaceForwards, { mutating: true }),
 };

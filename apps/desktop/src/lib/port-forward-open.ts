@@ -79,13 +79,14 @@ async function withLinkFromPane(
   url: string,
   open: (target: string) => void,
 ): Promise<void> {
-  const hostId = workspaceOfPane(paneId)?.hostId;
-  if (!hostId || !linkNeedsForward(paneId, url)) {
+  const workspace = workspaceOfPane(paneId);
+  if (!workspace || !linkNeedsForward(paneId, url)) {
     open(url);
     return;
   }
+  const { hostId, path } = workspace;
   try {
-    open(await window.electronAPI.ports.resolveLink(url, hostId));
+    open(await window.electronAPI.ports.resolveLink(url, hostId, path));
   } catch (err) {
     toastForwardFailure(url, hostId, err);
   }
@@ -110,17 +111,21 @@ export function toastForwardMoved({
   hostId,
   remotePort,
   localPort,
+  alongside,
 }: {
   hostId: string;
   remotePort: number;
   localPort: number;
+  alongside: boolean;
 }): void {
   const host = hostLabel(hostId, useHostStore.getState().hosts);
   // Below 1024 a port needs privileges, whether or not it is in use.
   const why = remotePort < 1024 ? "can't be used" : "is in use";
   toast.info(`Port ${remotePort} ${why} here, so ${host}'s is on ${localPort}`, {
     id: `port-forward-moved-${hostId}-${remotePort}`,
-    detail: `http://127.0.0.1:${localPort} reaches port ${remotePort} on ${host}.`,
+    detail: alongside
+      ? `A page from ${host} that uses port ${remotePort} reaches this machine's server instead.`
+      : `Opened at http://127.0.0.1:${localPort}.`,
   });
 }
 
@@ -131,6 +136,33 @@ export async function killPortWithToast(pid: number, port: number): Promise<void
   } catch (err) {
     toast.error(`Couldn't stop the process on port ${port}`, {
       id: `kill-port-${pid}`,
+      error: err,
+    });
+  }
+}
+
+/** Stop forwarding a remote host's port, toasting a failure. */
+export async function stopForwardWithToast(hostId: string, port: number): Promise<void> {
+  try {
+    await window.electronAPI.ports.stopForward(hostId, port);
+  } catch (err) {
+    toast.error(`Couldn't stop forwarding port ${port}`, {
+      id: `stop-forward-${hostId}-${port}`,
+      error: err,
+    });
+  }
+}
+
+/** Stop forwarding every port of a remote workspace, toasting a failure. */
+export async function stopWorkspaceForwardsWithToast(
+  hostId: string,
+  workspacePath: string,
+): Promise<void> {
+  try {
+    await window.electronAPI.ports.stopWorkspaceForwards(hostId, workspacePath);
+  } catch (err) {
+    toast.error("Couldn't stop forwarding the workspace", {
+      id: `stop-forwards-${hostId}-${workspacePath}`,
       error: err,
     });
   }

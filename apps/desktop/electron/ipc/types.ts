@@ -27,6 +27,7 @@ import type { ProjectManager } from "../persistence";
 import type { ThemeManager } from "../theme";
 import type { PortScanner } from "../ports";
 import type { RemoteForwards, RemoteUrlResolver } from "../remote-forwards";
+import type { WorkspaceForwards } from "../workspace-forwards";
 import type { BranchWatcher } from "../branch-watcher";
 import type { DiffWatcher } from "../diff-watcher";
 import type { OpenFileWatcher } from "../open-file-watcher";
@@ -102,6 +103,8 @@ export interface ServerDeps {
    * server with no remote hosts.
    */
   remoteForwards?: RemoteForwards;
+  /** Which ports are forwarded beside the ones opened; set with `remoteForwards`. */
+  workspaceForwards?: WorkspaceForwards;
   /**
    * Turns a URL opened in a remote host's context into the one to load.
    * Built once in `app-lifecycle.ts` alongside `paneHosts` so
@@ -303,6 +306,7 @@ export interface DesktopDeps {
   /** The desktop always has remote hosts, so always these (`ServerDeps`). */
   hostServerSync: HostServerSync;
   remoteForwards: RemoteForwards;
+  workspaceForwards: WorkspaceForwards;
   hostLinks: HostPairingLinks;
 }
 

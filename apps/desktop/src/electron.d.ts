@@ -309,6 +309,7 @@ export interface GitHubIssueDetail extends GitHubIssue {
 export interface ActivePort {
   port: number;
   processName: string;
+  /** 0 for a forwarded port whose process the host's scan can't see. */
   pid: number;
   workspacePath: string | null;
   hostname: string | null;
@@ -316,6 +317,8 @@ export interface ActivePort {
   hostId: string;
   /** `"::1"` when listened on only at the IPv6 loopback. */
   loopbackHost?: "::1";
+  /** The port here that reaches a remote host's port, while it is forwarded. */
+  forwardedPort?: number;
 }
 
 export interface ManorProcessInfo {

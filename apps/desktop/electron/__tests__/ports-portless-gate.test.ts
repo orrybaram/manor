@@ -149,10 +149,12 @@ function makeDeps(
 
   // Built once here rather than by `bridge/handlers/ports.ts` (that construction
   // lives in app-lifecycle.ts, alongside `paneHosts`).
+  const onOpened = vi.fn();
   const remoteUrlResolver = new RemoteUrlResolver(
     portScanner as never,
     backendRegistry as never,
     remoteForwards as never,
+    onOpened,
   );
 
   return {
@@ -171,6 +173,7 @@ function makeDeps(
       },
     },
     remoteUrlResolver,
+    onOpened,
     remoteForwards,
     portScanner,
     /** The scan result, mutable so a test can start a server "later". */
@@ -467,7 +470,14 @@ describe("links printed on a remote host", () => {
   it("forwards a port the scan doesn't report, instead of opening it here", async () => {
     const deps = makeDeps([], []);
     register(deps as never);
-    expect(await link(deps, "http://localhost:8080/x")).toBe("http://127.0.0.1:58080/x");
+    const opened = await deps.remoteUrlResolver.resolveLink(
+      "http://localhost:8080/x",
+      "box",
+      1_000,
+      "/repo",
+    );
+    expect(opened).toBe("http://127.0.0.1:58080/x");
+    expect(deps.onOpened).toHaveBeenCalledWith("box", 8080, "/repo");
     expect(deps.portScanner.scanHost).toHaveBeenCalledTimes(1);
     // A browser pane opening the same link afterwards finds that forward.
     expect(await deps.remoteUrlResolver.resolve("http://localhost:8080/x", "box")).toBe(

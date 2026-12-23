@@ -123,8 +123,8 @@ describe("RemoteForwards", () => {
     expect(await forwards.ensure("box", 3000)).toBe(60000);
     expect(await forwards.ensure("box", 80)).toBe(60001);
     expect(onMoved.mock.calls).toEqual([
-      [{ hostId: "box", remotePort: 3000, localPort: 60000 }],
-      [{ hostId: "box", remotePort: 80, localPort: 60001 }],
+      [{ hostId: "box", remotePort: 3000, localPort: 60000, alongside: false }],
+      [{ hostId: "box", remotePort: 80, localPort: 60001, alongside: false }],
     ]);
     // Coming back where it was is not news.
     reg.set("box", "reconnecting");
@@ -184,7 +184,7 @@ describe("RemoteForwards", () => {
     reg.set("box2", "connected");
     await flush();
     expect(forwards.localPort("box2", 3000)).toBe(60001);
-    expect(onMoved).toHaveBeenCalledWith({ hostId: "box2", remotePort: 3000, localPort: 60001 });
+    expect(onMoved).toHaveBeenCalledWith({ hostId: "box2", remotePort: 3000, localPort: 60001, alongside: false });
   });
 
   it("rejects while the host is not connected, then forwards once it is", async () => {
@@ -195,6 +195,18 @@ describe("RemoteForwards", () => {
     reg.set("box", "connected");
     await flush();
     expect(forwards.localPort("box", 3000)).toBe(60000);
+  });
+
+  it("keeps a released forward down over a reconnect, until it is asked for", async () => {
+    await forwards.ensure("box", 5173);
+    await forwards.ensure("box", 3000);
+    forwards.release("box", 5173);
+    expect(box.live.has(5173)).toBe(false);
+    reg.set("box", "reconnecting");
+    reg.set("box", "connected");
+    await flush();
+    expect(forwards.forwarded("box")).toEqual([{ remotePort: 3000, localPort: 60000 }]);
+    expect(await forwards.ensure("box", 5173)).toBe(5173);
   });
 
   it("disposes a forward that lands after its host went away", async () => {

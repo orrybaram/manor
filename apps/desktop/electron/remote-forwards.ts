@@ -35,6 +35,8 @@ export interface ForwardMoved {
   hostId: string;
   remotePort: number;
   localPort: number;
+  /** Forwarded beside the port that was opened, not opened itself. */
+  alongside: boolean;
 }
 
 /** The slice of `BackendRegistry` forwards need. */
@@ -57,6 +59,10 @@ interface ForwardEntry {
   pending: Promise<number> | null;
   /** The provider `pending` is asking. */
   pendingProvider: HostProvider | null;
+  /** Let go on purpose: not recreated until `ensure` asks for it again. */
+  released: boolean;
+  /** See `EnsureOptions.alongside`; what the call being served said. */
+  alongside: boolean;
   /** Bumped whenever the live forward is dropped; stale creations dispose. */
   generation: number;
 }
@@ -68,6 +74,8 @@ export interface EnsureOptions {
    * entirely to keep what an earlier call said.
    */
   remoteHost?: string;
+  /** Not the port the user opened, but one of the same workspace. */
+  alongside?: boolean;
 }
 
 export class RemoteForwards {
@@ -113,10 +121,14 @@ export class RemoteForwards {
         lastLocalPort: null,
         pending: null,
         pendingProvider: null,
+        released: false,
+        alongside: false,
         generation: 0,
       };
       entries.set(remotePort, entry);
     }
+    entry.released = false;
+    entry.alongside = opts?.alongside ?? false;
     let changed = false;
     if (opts) {
       const remoteHost = opts.remoteHost === "::1" ? "::1" : undefined;
@@ -155,6 +167,27 @@ export class RemoteForwards {
     if (!entry?.forward) return undefined;
     if (entry.provider !== this.registry.provider(hostId)) return undefined;
     return entry.forward.localPort;
+  }
+
+  /** The live forwards of `hostId`. */
+  forwarded(hostId: string): { remotePort: number; localPort: number }[] {
+    const live: { remotePort: number; localPort: number }[] = [];
+    for (const { remotePort } of this.hosts.get(hostId)?.values() ?? []) {
+      const localPort = this.localPort(hostId, remotePort);
+      if (localPort !== undefined) live.push({ remotePort, localPort });
+    }
+    return live;
+  }
+
+  /**
+   * Let `remotePort`'s forward go, freeing its local port, until `ensure`
+   * asks for it again; a reconnect doesn't bring it back.
+   */
+  release(hostId: string, remotePort: number): void {
+    const entry = this.hosts.get(hostId)?.get(remotePort);
+    if (!entry) return;
+    entry.released = true;
+    if (this.drop(entry)) this.emitChange();
   }
 
   /**
@@ -230,7 +263,12 @@ export class RemoteForwards {
         this.byLocalPort.set(forward.localPort, { hostId, remotePort: entry.remotePort });
         this.emitChange();
         if (forward.localPort !== entry.remotePort && forward.localPort !== previous) {
-          this.emitMoved({ hostId, remotePort: entry.remotePort, localPort: forward.localPort });
+          this.emitMoved({
+            hostId,
+            remotePort: entry.remotePort,
+            localPort: forward.localPort,
+            alongside: entry.alongside,
+          });
         }
         return forward.localPort;
       })
@@ -307,7 +345,7 @@ export class RemoteForwards {
           // The host was replaced; its old provider cancelled this forward.
           changed = this.drop(entry) || changed;
         }
-        if (entry.forward || entry.pending) continue;
+        if (entry.forward || entry.pending || entry.released) continue;
         this.create(hostId, entry, provider).catch((err: unknown) => {
           console.warn(
             `[remote-forwards] recreating forward ${hostId}:${entry.remotePort} failed:`,
@@ -493,6 +531,8 @@ export class RemoteUrlResolver {
     private readonly ports: ResolverPorts,
     private readonly hosts: ResolverHosts,
     private readonly forwards: Pick<RemoteForwards, "ensure" | "knownRemotePort">,
+    /** Told of each port a URL opened, once it is forwarded (`WorkspaceForwards.opened`). */
+    private readonly onOpened: (hostId: string, remotePort: number, openedFrom?: string) => void,
   ) {
     const poke = () => {
       for (const waiter of Array.from(this.waiters)) waiter();
@@ -540,12 +580,15 @@ export class RemoteUrlResolver {
         return await resolveRemotePortUrl(
           url,
           remotePorts,
-          (port, scanned) =>
-            this.forwards.ensure(
+          async (port, scanned) => {
+            const localPort = await this.forwards.ensure(
               hostId,
               port,
               scanned ? { remoteHost: scanned.loopbackHost } : undefined,
-            ),
+            );
+            this.onOpened(hostId, port);
+            return localPort;
+          },
           remotePortFor,
         );
       } catch (err) {
@@ -567,8 +610,14 @@ export class RemoteUrlResolver {
    * always means the box's, also when the scan doesn't report its port (one
    * Docker publishes runs as another user, say), and a failure rejects:
    * loading the URL as is would reach this machine's own server.
+   * `openedFrom` is the path of the workspace the link was in, if any.
    */
-  async resolveLink(url: string, hostId: string, timeoutMs: number): Promise<string> {
+  async resolveLink(
+    url: string,
+    hostId: string,
+    timeoutMs: number,
+    openedFrom?: string,
+  ): Promise<string> {
     if (hostId === LOCAL_HOST_ID || !isRemoteCandidateUrl(url)) return url;
     const parsed = parseLoopbackUrl(url);
     if (!parsed) return this.resolve(url, hostId, timeoutMs);
@@ -591,6 +640,7 @@ export class RemoteUrlResolver {
       remotePort,
       scanned ? { remoteHost: scanned.loopbackHost } : undefined,
     );
+    this.onOpened(hostId, remotePort, openedFrom);
     return throughForward(parsed, remotePort, localPort);
   }
 

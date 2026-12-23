@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.29.0] - 2026-12-23
+
+### Features
+
+- **Linux desktop app**
+  - Manor is now available for Linux as an AppImage and a .deb, for x64 and arm64.
+  - A .deb update installs only when you ask for it, and Manor reopens if the install fails.
+  - Without a system keyring, Manor refuses to store secrets and tells you how to fix it, rather than saving them weakly encrypted.
+- **Remote servers**
+  - Open a localhost link from a remote terminal and the server on that host opens as if it ran on this machine. Manor forwards the port for you.
+  - Opening a server forwards the ports of its whole workspace.
+  - The Ports list marks forwarded ports, and you can stop one or a whole workspace's.
+- **Remote browser access**
+  - Programs on a remote host can open a page in this machine's browser once you allow it.
+  - Browser logins started on a remote host can now be completed from this machine.
+- **Terminal file links**
+  - Gitignored files, dotfiles and paths outside the workspace now open as links in the terminal, on local and remote hosts. Paths that wrap across lines work too.
+  - Cmd/Ctrl+Click follows your Default Editor for local files, and always opens remote files in Manor.
+  - Right-click a file link for Open in File Pane, Open in New File Tab and Copy Path. Local files also offer Open in Default App/Editor.
+  - Opening a file from a terminal link expands the Files tree drawer to it, without taking focus from the editor.
+
+### Fixes
+
+- Expanding a folder near the bottom of the sidebar scrolls its workspaces into view again.
+- An agent killed right after it starts now goes idle instead of staying on "needs input".
+
 ## [0.28.6] - 2026-12-16
 
 ### Features

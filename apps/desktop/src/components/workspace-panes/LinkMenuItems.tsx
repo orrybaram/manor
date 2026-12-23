@@ -3,8 +3,8 @@ import AppWindow from "lucide-react/dist/esm/icons/app-window";
 import Columns2 from "lucide-react/dist/esm/icons/columns-2";
 import Copy from "lucide-react/dist/esm/icons/copy";
 import ExternalLink from "lucide-react/dist/esm/icons/external-link";
-import { openExternal } from "../../lib/open-external";
 import { splitDirectionBeside } from "../../lib/open-in-file-pane";
+import { openLinkExternally, openLinkInManor } from "../../lib/port-forward-open";
 import { useAppStore } from "../../store/app-store";
 import styles from "./TerminalPane/TerminalPane.module.css";
 
@@ -31,14 +31,20 @@ export function LinkMenuItems({ url, paneId, containerRef, openClickHint }: Link
     <>
       <ContextMenu.Item
         className={styles.contextMenuItem}
-        onSelect={() => addBrowserTab(url)}
+        onSelect={() => openLinkInManor(paneId, url, () => addBrowserTab(url))}
       >
         <AppWindow size={14} />
         Open in New Browser Tab
       </ContextMenu.Item>
       <ContextMenu.Item
         className={styles.contextMenuItem}
-        onSelect={() => splitPaneAt(paneId, splitDir(), "second", { contentType: "browser", url })}
+        onSelect={() => {
+          // Before the wait: the pane may be resized or gone by the end of it.
+          const direction = splitDir();
+          openLinkInManor(paneId, url, () =>
+            splitPaneAt(paneId, direction, "second", { contentType: "browser", url }),
+          );
+        }}
       >
         <Columns2 size={14} />
         Open in Browser Split
@@ -48,7 +54,7 @@ export function LinkMenuItems({ url, paneId, containerRef, openClickHint }: Link
 
       <ContextMenu.Item
         className={styles.contextMenuItem}
-        onSelect={() => openExternal(url)}
+        onSelect={() => openLinkExternally(paneId, url)}
       >
         <ExternalLink size={14} />
         Open in Default Browser

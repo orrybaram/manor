@@ -29,6 +29,7 @@ import { remoteHostEnsurer, type BootstrapProgress } from "../remote-bootstrap";
 import {
   assertPort,
   ConnectOutcome,
+  isLocalPortFree,
   preferredLocalPort,
   type RemoteLoopback,
 } from "./connect-and-forward";
@@ -72,6 +73,8 @@ export interface CommandHostProviderOptions {
   label?: string;
   /** Spawns the transport's children and the port pipes. Defaults to `child_process.spawn`. */
   spawn?: BridgeSpawn;
+  /** Whether a preferred local port is free. For tests. */
+  isPortFree?: (port: number) => Promise<boolean>;
 }
 
 /** Reached, not managed: the recipe provider around it adds what it can do. */
@@ -99,6 +102,7 @@ export class CommandHostProvider implements HostProvider {
 
   private readonly commandTransport: CommandTransport;
   private readonly spawnFn: BridgeSpawn;
+  private readonly isPortFree: (port: number) => Promise<boolean>;
   /** Live forwards, keyed by their local port. */
   private readonly forwards = new Map<number, CommandForward>();
   /** Bumped by dispose(); a forwardPort() that straddles it cancels its own forward. */
@@ -112,6 +116,7 @@ export class CommandHostProvider implements HostProvider {
 
   constructor(argv: readonly string[], opts: CommandHostProviderOptions = {}) {
     this.spawnFn = opts.spawn ?? defaultBridgeSpawn;
+    this.isPortFree = opts.isPortFree ?? isLocalPortFree;
     this.commandTransport =
       opts.transport ??
       new CommandTransport(argv, {
@@ -175,7 +180,7 @@ export class CommandHostProvider implements HostProvider {
     };
     const preferred = preferredLocalPort(opts?.preferredLocalPort, this.forwards);
     let localPort: number;
-    if (preferred !== null) {
+    if (preferred !== null && (await this.isPortFree(preferred))) {
       localPort = await listenLoopback(forward.server, preferred).catch(() =>
         listenLoopback(forward.server, 0),
       );

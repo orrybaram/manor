@@ -3,7 +3,7 @@ import * as ContextMenu from "@radix-ui/react-context-menu";
 import ExternalLink from "lucide-react/dist/esm/icons/external-link";
 import { Link } from "../ui/Link/Link";
 import { isRemoteHost } from "../../lib/hosts";
-import { killPortWithToast, forwardedUrl, portUrl } from "../../lib/port-forward-open";
+import { killPortWithToast, forwardedPortUrl, portUrl } from "../../lib/port-forward-open";
 import { openExternal } from "../../lib/open-external";
 import { useAppStore } from "../../store/app-store";
 import { isHomePath } from "../../lib/home-path";
@@ -37,7 +37,7 @@ export function PortBadge(props: PortBadgeProps) {
         return;
       }
       // A forward that fails toasts and opens nothing.
-      void forwardedUrl(url, hostId).then((target) => {
+      void forwardedPortUrl(url, hostId).then((target) => {
         if (target) open(target);
       });
     },

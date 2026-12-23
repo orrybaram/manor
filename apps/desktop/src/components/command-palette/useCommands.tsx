@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import { forwardedUrl } from "../../lib/port-forward-open";
+import { forwardedPortUrl } from "../../lib/port-forward-open";
 import { usePreferencesStore } from "../../store/preferences-store";
 import { useRemoteControlStore } from "../../store/remote-control-store";
 import { isOn } from "../settings/remote-control-status";
@@ -466,7 +466,7 @@ export function useCommands({
           // One that can't be forwarded toasts and opens nothing — the box's
           // localhost is not this machine's.
           if (isRemoteHost(p.hostId)) {
-            void forwardedUrl(url, p.hostId).then((target) => {
+            void forwardedPortUrl(url, p.hostId).then((target) => {
               if (target) addBrowserTab(target);
             });
           } else {

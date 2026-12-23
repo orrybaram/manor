@@ -4,7 +4,8 @@
  * A remote project's dev server listens on the box's loopback, which this
  * machine cannot reach. When the user opens one of its ports, main asks the
  * host's provider for a forward and substitutes the forward's local port in
- * the URL. Forwards are cached per (host, remote port) and outlive the
+ * the URL. The local port is the remote one when it is free here, so the URL
+ * usually stays the same; `onMoved` tells when it could not be. Forwards are cached per (host, remote port) and outlive the
  * connection they ride:
  *
  * - When the host stops being `connected` (disconnect, reconnect, error) its
@@ -24,6 +25,17 @@ import type { HostProvider, PortForward } from "./backend/providers/types";
 import type { HostStatus, HostStatusInfo } from "./backend/registry";
 import { LOCAL_HOST_ID, type ActivePort } from "./backend/types";
 import { parseHttpUrl } from "../src/lib/http-url";
+import { isLoopbackHostname, parseLoopbackUrl, urlPort } from "../src/lib/loopback-url";
+
+/** Ports below this need privileges to listen on, so no forward asks for one. */
+const FIRST_UNPRIVILEGED_PORT = 1024;
+
+/** A forward that landed on a local port the user hasn't been told of. */
+export interface ForwardMoved {
+  hostId: string;
+  remotePort: number;
+  localPort: number;
+}
 
 /** The slice of `BackendRegistry` forwards need. */
 export interface ForwardHosts {
@@ -73,6 +85,7 @@ export class RemoteForwards {
     { status: HostStatus; provider: HostProvider | undefined }
   >();
   private readonly listeners = new Set<() => void>();
+  private readonly movedListeners = new Set<(moved: ForwardMoved) => void>();
   private readonly unsubscribe: () => void;
 
   constructor(private readonly registry: ForwardHosts) {
@@ -153,6 +166,22 @@ export class RemoteForwards {
     return known?.hostId === hostId ? known.remotePort : undefined;
   }
 
+  /**
+   * The remote port on `hostId` that a loopback URL's `port` means when the
+   * scan doesn't know it: one already forwarded, or the one behind a local
+   * port a forward has (or had).
+   */
+  knownRemotePort(hostId: string, port: number): number | undefined {
+    if (this.localPort(hostId, port) !== undefined) return port;
+    return this.remotePortFor(hostId, port);
+  }
+
+  /** Called when a forward lands on another number than its remote port, or moves to one. */
+  onMoved(listener: (moved: ForwardMoved) => void): () => void {
+    this.movedListeners.add(listener);
+    return () => this.movedListeners.delete(listener);
+  }
+
   /** Called whenever a forward appears or goes away. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -178,7 +207,9 @@ export class RemoteForwards {
   ): Promise<number> {
     const generation = entry.generation;
     const opts: { preferredLocalPort?: number; remoteHost?: string } = {};
+    const previous = entry.lastLocalPort;
     if (entry.lastLocalPort !== null) opts.preferredLocalPort = entry.lastLocalPort;
+    else if (entry.remotePort >= FIRST_UNPRIVILEGED_PORT) opts.preferredLocalPort = entry.remotePort;
     if (entry.remoteHost) opts.remoteHost = entry.remoteHost;
     const pending: Promise<number> = provider
       .forwardPort(entry.remotePort, Object.keys(opts).length > 0 ? opts : undefined)
@@ -198,6 +229,9 @@ export class RemoteForwards {
         entry.lastLocalPort = forward.localPort;
         this.byLocalPort.set(forward.localPort, { hostId, remotePort: entry.remotePort });
         this.emitChange();
+        if (forward.localPort !== entry.remotePort && forward.localPort !== previous) {
+          this.emitMoved({ hostId, remotePort: entry.remotePort, localPort: forward.localPort });
+        }
         return forward.localPort;
       })
       .finally(() => {
@@ -285,6 +319,16 @@ export class RemoteForwards {
     if (changed) this.emitChange();
   }
 
+  private emitMoved(moved: ForwardMoved): void {
+    for (const listener of this.movedListeners) {
+      try {
+        listener(moved);
+      } catch (err) {
+        console.error("[remote-forwards] moved listener threw:", err);
+      }
+    }
+  }
+
   private emitChange(): void {
     for (const listener of this.listeners) {
       try {
@@ -296,12 +340,16 @@ export class RemoteForwards {
   }
 }
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/** The explicit or scheme-default port of a parsed http(s) URL. */
-function urlPort(parsed: URL): number {
-  if (parsed.port) return Number(parsed.port);
-  return parsed.protocol === "https:" ? 443 : 80;
+/**
+ * `parsed`, a loopback URL of the box, at the forward's local port. The same
+ * port keeps the name `localhost`, so the page has the origin it has on the
+ * box; another is on 127.0.0.1, where the forward listens (`localhost` may
+ * resolve to `::1` first).
+ */
+function throughForward(parsed: URL, remotePort: number, localPort: number): string {
+  parsed.hostname = localPort === remotePort ? "localhost" : "127.0.0.1";
+  parsed.port = String(localPort);
+  return parsed.toString();
 }
 
 /**
@@ -313,14 +361,13 @@ export function isRemoteCandidateUrl(url: string): boolean {
   const parsed = parseHttpUrl(url);
   if (!parsed) return false;
   const hostname = parsed.hostname.toLowerCase();
-  return LOOPBACK_HOSTS.has(hostname) || hostname.endsWith(".localhost");
+  return isLoopbackHostname(hostname) || hostname.endsWith(".localhost");
 }
 
 /**
  * The URL to open for `url` in a remote host's context: a loopback URL whose
  * port the host's latest scan reports is rewritten to the forward's local
- * port — on 127.0.0.1, where the forward listens (`localhost` may resolve to
- * `::1` first). So is a loopback URL still holding a forward's local port
+ * port (`throughForward`). So is a loopback URL still holding a forward's local port
  * (`forwardedRemotePort` traces it back to its remote port), e.g. one from a
  * page left open while a reconnect moved the forward. A portless
  * `.localhost` URL of a reported port is left as is, but the forward behind
@@ -341,7 +388,7 @@ export async function resolveRemotePortUrl(
   if (!parsed) return url;
 
   const hostname = parsed.hostname.toLowerCase();
-  if (LOOPBACK_HOSTS.has(hostname)) {
+  if (isLoopbackHostname(hostname)) {
     const port = urlPort(parsed);
     let scanned = remotePorts.find((p) => p.port === port);
     let remotePort = scanned?.port;
@@ -351,9 +398,7 @@ export async function resolveRemotePortUrl(
       scanned = remotePorts.find((p) => p.port === remotePort);
     }
     const localPort = await ensure(remotePort, scanned);
-    parsed.hostname = "127.0.0.1";
-    parsed.port = String(localPort);
-    return parsed.toString();
+    return throughForward(parsed, remotePort, localPort);
   }
 
   if (hostname.endsWith(".localhost")) {
@@ -381,7 +426,7 @@ export function remotePortUnknown(
   const parsed = parseHttpUrl(url);
   if (!parsed) return false;
   const hostname = parsed.hostname.toLowerCase();
-  if (LOOPBACK_HOSTS.has(hostname)) {
+  if (isLoopbackHostname(hostname)) {
     const port = urlPort(parsed);
     if (remotePorts.some((p) => p.port === port)) return false;
     return forwardedRemotePort?.(port) === undefined;
@@ -406,7 +451,7 @@ export function remoteFormOfUrl(
   forwardedRemotePort: (localPort: number) => number | undefined,
 ): string {
   const parsed = parseHttpUrl(url);
-  if (!parsed || !LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) return url;
+  if (!parsed || !isLoopbackHostname(parsed.hostname)) return url;
   const remotePort = forwardedRemotePort(urlPort(parsed));
   if (remotePort === undefined) return url;
   parsed.hostname = "localhost";
@@ -447,7 +492,7 @@ export class RemoteUrlResolver {
   constructor(
     private readonly ports: ResolverPorts,
     private readonly hosts: ResolverHosts,
-    private readonly forwards: Pick<RemoteForwards, "ensure" | "remotePortFor">,
+    private readonly forwards: Pick<RemoteForwards, "ensure" | "knownRemotePort">,
   ) {
     const poke = () => {
       for (const waiter of Array.from(this.waiters)) waiter();
@@ -473,7 +518,7 @@ export class RemoteUrlResolver {
    */
   async resolve(url: string, hostId: string, timeoutMs?: number): Promise<string> {
     if (hostId === LOCAL_HOST_ID || !isRemoteCandidateUrl(url)) return url;
-    const remotePortFor = (localPort: number) => this.forwards.remotePortFor(hostId, localPort);
+    const remotePortFor = (port: number) => this.forwards.knownRemotePort(hostId, port);
     const portsOf = (ports: readonly ActivePort[]) => ports.filter((p) => p.hostId === hostId);
     let rescanned = false;
     for (;;) {
@@ -514,6 +559,59 @@ export class RemoteUrlResolver {
         return url;
       }
     }
+  }
+
+  /**
+   * The URL to open here for `url`, a link that was printed on `hostId`: in
+   * its terminal, or by a command there. Unlike `resolve`, a loopback URL
+   * always means the box's, also when the scan doesn't report its port (one
+   * Docker publishes runs as another user, say), and a failure rejects:
+   * loading the URL as is would reach this machine's own server.
+   */
+  async resolveLink(url: string, hostId: string, timeoutMs: number): Promise<string> {
+    if (hostId === LOCAL_HOST_ID || !isRemoteCandidateUrl(url)) return url;
+    const parsed = parseLoopbackUrl(url);
+    if (!parsed) return this.resolve(url, hostId, timeoutMs);
+    if (!(await this.whenConnected(hostId, timeoutMs))) {
+      throw new Error(`Remote host "${hostId}" is not connected`);
+    }
+    const port = urlPort(parsed);
+    const find = (ports: readonly ActivePort[] | null) =>
+      ports?.find((p) => p.hostId === hostId && p.port === port);
+    const scanned = find(this.ports.latest()) ?? find(await this.ports.scanHost(hostId));
+    if (scanned?.bindAddress) {
+      throw new Error(
+        `The server on port ${port} listens only on ${scanned.bindAddress}, and a forward reaches only the host's loopback. Start it on 127.0.0.1 or 0.0.0.0.`,
+      );
+    }
+    // A link that already went through a forward names its local port.
+    const remotePort = scanned ? port : (this.forwards.knownRemotePort(hostId, port) ?? port);
+    const localPort = await this.forwards.ensure(
+      hostId,
+      remotePort,
+      scanned ? { remoteHost: scanned.loopbackHost } : undefined,
+    );
+    return throughForward(parsed, remotePort, localPort);
+  }
+
+  /** Whether `hostId` is connected, waiting up to `timeoutMs` for it. */
+  private whenConnected(hostId: string, timeoutMs: number): Promise<boolean> {
+    if (this.hosts.status(hostId) === "connected") return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const settle = (up: boolean) => {
+        clearTimeout(timer);
+        this.waiters.delete(waiter);
+        resolve(up);
+      };
+      const waiter = () => {
+        const status = this.hosts.status(hostId);
+        if (status === undefined) settle(false);
+        else if (status === "connected") settle(true);
+      };
+      const timer = setTimeout(() => settle(false), timeoutMs);
+      this.waiters.add(waiter);
+      waiter();
+    });
   }
 
   /** Resolves once `hostId` is ready, is unregistered, or `timeoutMs` passes. */

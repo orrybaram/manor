@@ -24,6 +24,7 @@ import { remoteHostEnsurer, type BootstrapProgress } from "../remote-bootstrap";
 import {
   assertPort,
   ConnectOutcome,
+  isLocalPortFree,
   preferredLocalPort,
   type RemoteLoopback,
 } from "./connect-and-forward";
@@ -48,18 +49,6 @@ function findFreeLocalPort(): Promise<number> {
         if (port > 0) resolve(port);
         else reject(new Error("Could not allocate a local port"));
       });
-    });
-  });
-}
-
-/** Whether `port` on loopback can be bound right now. Racy, like the above. */
-function isLocalPortFree(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.unref();
-    server.once("error", () => resolve(false));
-    server.listen(port, "127.0.0.1", () => {
-      server.close(() => resolve(true));
     });
   });
 }

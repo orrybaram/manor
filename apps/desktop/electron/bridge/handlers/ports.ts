@@ -77,6 +77,9 @@ export function installPortEnricher(deps: ServerDeps): void {
   deps.remoteForwards?.onChange(() => {
     deps.portScanner.refresh();
   });
+  deps.remoteForwards?.onMoved((moved) => {
+    publishRendererBroadcast("ports", "forwardMoved", moved);
+  });
 }
 
 export function portsStartScanner(ctx: HandlerCtx<ServerDeps>): void {
@@ -128,6 +131,23 @@ export function portsResolveUrl(
   assertString(url, "url");
   assertString(hostId, "hostId");
   return ctx.deps.remoteUrlResolver.resolve(url, hostId);
+}
+
+/** How long an opened link waits for a host that is reconnecting. */
+const LINK_HOST_WAIT_MS = 10_000;
+
+/**
+ * The URL to open for `url`, a link printed on `hostId`. Its loopback always
+ * means the host's: the port is forwarded, or this rejects.
+ */
+export function portsResolveLink(
+  ctx: HandlerCtx<ServerDeps>,
+  url: string,
+  hostId: string,
+): Promise<string> {
+  assertString(url, "url");
+  assertString(hostId, "hostId");
+  return ctx.deps.remoteUrlResolver.resolveLink(url, hostId, LINK_HOST_WAIT_MS);
 }
 
 /**
@@ -185,6 +205,7 @@ export const ports = {
   // if it reaches the host's loopback too. Not `localOnly`; the answer is
   // harmless, and the web app's webview panes are absent anyway.
   resolveUrl: method(portsResolveUrl),
+  resolveLink: method(portsResolveLink),
   remoteUrl: method(portsRemoteUrl),
   // A port dying is "moves state the other viewers of this host will see".
   killPort: method(portsKillPort, { mutating: true }),

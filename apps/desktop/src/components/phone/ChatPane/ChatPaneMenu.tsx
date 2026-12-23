@@ -5,6 +5,7 @@ import SquareTerminal from "lucide-react/dist/esm/icons/square-terminal";
 import X from "lucide-react/dist/esm/icons/x";
 import { useRef, useState, type ReactElement } from "react";
 import type { LayoutMode } from "../../../hooks/useLayoutMode";
+import { linkNeedsForward, openLinkExternally } from "../../../lib/port-forward-open";
 import { formatCombo } from "../../../lib/keybindings";
 import { isWebApp } from "../../../lib/platform";
 import type { WorkspaceKey } from "../../../lib/workspace-key";
@@ -67,6 +68,14 @@ export function ChatPaneMenu({ paneId, workspaceKey, layout, onPaste, children }
         asChild
         disabled={touch}
         style={touch ? { WebkitTouchCallout: "default" } : undefined}
+        onClick={(e) => {
+          // A plain link opens in the default browser by itself (`Link`); one
+          // to a server on the pane's remote host needs its forward first.
+          const href = linkAt(e.target);
+          if (!href || !linkNeedsForward(paneId, href)) return;
+          e.preventDefault();
+          openLinkExternally(paneId, href);
+        }}
         onContextMenu={(e) => {
           // A popover's portal bubbles here too; it isn't the chat.
           if (!e.currentTarget.contains(e.target as Node)) {

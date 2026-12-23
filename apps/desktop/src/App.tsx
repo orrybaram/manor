@@ -100,6 +100,7 @@ import { useThemeStore, startThemeSync } from "./store/theme-store";
 import { onBridgeResync } from "./bridge/resync";
 import { launch, resyncAfterReconnect, retryLoadProjects } from "./lib/launch";
 import { useAgentStore } from "./store/agent-store";
+import { toastForwardMoved } from "./lib/port-forward-open";
 import { useMountEffect } from "./hooks/useMountEffect";
 import { showFileFromCli } from "./lib/open-in-file-pane";
 import { useEditorFont } from "./hooks/useEditorFont";
@@ -153,6 +154,13 @@ function App() {
   // Closing the window or quitting asks about unsaved file edits.
   useMountEffect(() => reportUnsavedFiles());
   useMountEffect(() => window.electronAPI.layout.onShowFile(showFileFromCli));
+
+  // A remote port that couldn't keep its number here. One window says so, and
+  // never the web app: the port is on the desktop's machine.
+  useMountEffect(() => {
+    if (OWN_CLAIM || isWebApp()) return;
+    return window.electronAPI.ports.onForwardMoved(toastForwardMoved);
+  });
 
   // The host profiles "In a new pod" offers; kept current by
   // the store's own change subscription.

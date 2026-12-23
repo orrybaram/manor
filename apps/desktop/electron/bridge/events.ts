@@ -21,6 +21,7 @@
  */
 
 import type { HostServerClientState } from "../backend/host-server-client";
+import type { ForwardMoved } from "../remote-forwards";
 import type {
   ActivePort,
   AgentActivitySnapshot,
@@ -130,7 +131,11 @@ export interface BridgeEvents {
    * `setSelected`'s own return shape, ready to apply without a round trip.
    */
   theme: { changed: [payload: { name: string; theme: Theme }] };
-  ports: { changed: [ports: ActivePort[]] };
+  ports: {
+    changed: [ports: ActivePort[]];
+    /** A new forward could not keep its remote port's number on this machine. */
+    forwardMoved: [moved: ForwardMoved];
+  };
   branches: { changed: [branches: Record<WorkspaceKey, string>] };
   diffs: {
     changed: [diffs: Record<WorkspaceKey, { added: number; removed: number }>];
@@ -281,6 +286,7 @@ export const SUBSCRIPTIONS = {
   "linear.onConnectionChanged": "linear.connectionChanged",
   "theme.onChanged": "theme.changed",
   "ports.onChange": "ports.changed",
+  "ports.onForwardMoved": "ports.forwardMoved",
   "branches.onChange": "branches.changed",
   "diffs.onChange": "diffs.changed",
   "diffs.onFingerprintsChange": "diffs.fingerprintsChange",

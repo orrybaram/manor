@@ -334,6 +334,15 @@ export function hookScriptJsPath(): string {
   return path.join(hooksDir(), "notify.js");
 }
 
+/**
+ * The MCP server agents are registered against. A copy, because agents keep
+ * the path in their own config: inside an AppImage the bundled script's path
+ * changes on every launch.
+ */
+export function mcpServerScriptFile(): string {
+  return path.join(manorHomeDir(), "mcp", "mcp-webview-server.js");
+}
+
 export function webviewServerPortFile(): string {
   return path.join(manorHomeDir(), "webview-server-port");
 }

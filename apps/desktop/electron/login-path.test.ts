@@ -48,10 +48,11 @@ describe("login-path", () => {
   });
 
   it("withCommonPaths prepends only missing entries", () => {
-    expect(withCommonPaths("/usr/bin")).toBe(
+    const common = ["/opt/homebrew/bin", "/usr/local/bin"];
+    expect(withCommonPaths("/usr/bin", common)).toBe(
       "/opt/homebrew/bin:/usr/local/bin:/usr/bin",
     );
-    expect(withCommonPaths("/opt/homebrew/bin:/usr/local/bin")).toBe(
+    expect(withCommonPaths("/opt/homebrew/bin:/usr/local/bin", common)).toBe(
       "/opt/homebrew/bin:/usr/local/bin",
     );
   });
@@ -75,7 +76,7 @@ describe("login-path", () => {
     });
     startLoginPathResolution(deps);
     expect(process.env.PATH).toBe(
-      "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+      withCommonPaths("/usr/bin:/bin"),
     );
 
     let settled = false;
@@ -121,7 +122,7 @@ describe("login-path", () => {
     startLoginPathResolution(deps);
     await expect(loginPathReady()).resolves.toBeUndefined();
     expect(process.env.PATH).toBe(
-      "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+      withCommonPaths("/usr/bin:/bin"),
     );
     expect(writeFile).not.toHaveBeenCalled();
   });

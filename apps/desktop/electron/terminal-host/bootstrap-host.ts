@@ -20,7 +20,8 @@ import * as path from "node:path";
 
 import { getAllConnectors } from "../agent-connectors";
 import { errorMessage } from "../lib/errors";
-import { hookScriptPath, hookScriptJsPath } from "../paths";
+import { APPIMAGE_ENV } from "../appimage-env";
+import { hookScriptPath, hookScriptJsPath, mcpServerScriptFile } from "../paths";
 import { ShellManager } from "../shell";
 import type { AgentKind } from "./types";
 
@@ -81,10 +82,25 @@ export function ensureHookScript(): void {
   fs.writeFileSync(hookScriptJsPath(), readAgentHookJs(), { mode: 0o755 });
 }
 
+/**
+ * The MCP server script to register with agents: the one shipped next to this
+ * bundle, or, inside an AppImage, a copy at a path that outlives the mount
+ * (see `mcpServerScriptFile`). The script has no dependencies beside it.
+ */
+export function mcpServerScript(
+  bundled: string = bundledFilePath("mcp-webview-server.js"),
+): string {
+  if (!process.env[APPIMAGE_ENV]) return bundled;
+  const installed = mcpServerScriptFile();
+  fs.mkdirSync(path.dirname(installed), { recursive: true });
+  fs.writeFileSync(installed, fs.readFileSync(bundled, "utf-8"), { mode: 0o755 });
+  return installed;
+}
+
 export interface RegisterAgentsOptions {
   /**
    * The MCP webview server script to register with each agent. Defaults to
-   * the one shipped next to this bundle; `null` skips MCP registration (a
+   * this build's own (see `mcpServerScript`); `null` skips MCP registration (a
    * remote host has no webview server to talk to).
    */
   mcpServerScriptPath?: string | null;
@@ -107,14 +123,19 @@ export interface RegisterAllAgentsResult {
 export function registerAllAgents(
   opts: RegisterAgentsOptions = {},
 ): RegisterAllAgentsResult {
-  const mcpServerScriptPath =
-    opts.mcpServerScriptPath === undefined
-      ? bundledFilePath("mcp-webview-server.js")
-      : opts.mcpServerScriptPath;
   const scriptPath = hookScriptPath();
-
   const registered: AgentKind[] = [];
   const warnings: string[] = [];
+
+  let mcpServerScriptPath = opts.mcpServerScriptPath ?? null;
+  if (opts.mcpServerScriptPath === undefined) {
+    try {
+      mcpServerScriptPath = mcpServerScript();
+    } catch (err) {
+      warnings.push(`MCP server not registered: ${errorMessage(err)}`);
+    }
+  }
+
   for (const connector of getAllConnectors()) {
     // One connector's failure (a config it trips over) is its warning, never
     // the end of the others' registration or of the bootstrap.

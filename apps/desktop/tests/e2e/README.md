@@ -53,6 +53,7 @@ Useful environment variables:
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MANOR_E2E_LOG=1`          | Forward the launched app's stdout/stderr into the test output. The app is a separate process, so this is the only way to see what main logged. |
 | `MANOR_E2E_HEADED=1`       | Put the run on screen: the app's windows are shown, it gets a dock icon, and the browser that plays the phone is not headless.                  |
+| `MANOR_E2E_EXECUTABLE=path` | Test a packaged build (an AppImage, or an installed `manor-desktop`) instead of `dist-electron`. `packaged-linux.spec.ts` only runs with it. |
 | `MANOR_E2E_VIDEO=1`        | Record a video of every app window into `tests/e2e/artifacts/video/`. Set it to a path to record there instead. Off by default.                |
 
 ## Runs stay out of your way

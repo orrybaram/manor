@@ -13,6 +13,13 @@ import { waitForAppDocument } from "./helpers/window";
 
 const appRoot = path.join(__dirname, "../..");
 
+/**
+ * A packaged build to test in place of `dist-electron`: an AppImage, or an
+ * installed `manor-desktop`. Specs that need the dev build's own switches
+ * (`app.isPackaged` is true here) don't apply to it.
+ */
+export const PACKAGED_APP = process.env.MANOR_E2E_EXECUTABLE;
+
 export const test = base.extend<{
   app: ElectronApplication;
   window: Page;
@@ -259,9 +266,12 @@ export async function launchApp(
   }
 
   const app = await _electron.launch({
+    executablePath: PACKAGED_APP,
     args: [
       // The app root's package.json names the same `dist-electron/main.js`.
-      asPackage ? appRoot : path.join(appRoot, "dist-electron/main.js"),
+      ...(PACKAGED_APP
+        ? []
+        : [asPackage ? appRoot : path.join(appRoot, "dist-electron/main.js")]),
       // Electron's userData — localStorage, IndexedDB, session storage —
       // defaults to ~/Library/Application Support/Electron regardless of HOME.
       // Left there, a run would see what the previous one persisted in the
@@ -278,7 +288,7 @@ export async function launchApp(
   // Linux: a temp HOME has no keyring, so safeStorage falls back to its
   // basic_text store and reports no encryption, which locks every
   // remote-control control. Fine for a throwaway profile.
-  if (process.platform === "linux") {
+  if (process.platform === "linux" && !PACKAGED_APP) {
     await app.evaluate(({ safeStorage }) =>
       safeStorage.setUsePlainTextEncryption(true),
     );

@@ -6,6 +6,8 @@ type CollapseProps = {
   children: ReactNode;
   /** Turn the height transition off, e.g. while a drag is sizing the body. */
   animate?: boolean;
+  /** The body has finished opening and has its full height. Not on mount. */
+  onOpened?: () => void;
 };
 
 /**
@@ -27,7 +29,7 @@ function prefersReducedMotion() {
  * section costs nothing to render.
  */
 export function Collapse(props: CollapseProps) {
-  const { open, children, animate = true } = props;
+  const { open, children, animate = true, onOpened } = props;
   const [phase, setPhase] = useState<Phase>(open ? "open" : "closed");
   const rootRef = useRef<HTMLDivElement>(null);
   const instant = !animate || prefersReducedMotion();
@@ -52,6 +54,13 @@ export function Collapse(props: CollapseProps) {
       return () => window.clearTimeout(timer);
     }
   }, [phase]);
+
+  const lastPhase = useRef(phase);
+  useEffect(() => {
+    const opened = phase === "open" && lastPhase.current !== "open";
+    lastPhase.current = phase;
+    if (opened) onOpened?.();
+  }, [phase, onOpened]);
 
   if (phase === "closed") return null;
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import Folder from "lucide-react/dist/esm/icons/folder";
 import FolderOpen from "lucide-react/dist/esm/icons/folder-open";
@@ -93,7 +93,6 @@ export function FolderItem(props: FolderItemProps) {
   const renameCancelled = useRef(false);
   const blockRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
-  const wasCollapsed = useRef(collapsed);
   // Set when the header's context menu was opened via the keyboard
   // (`openMenu`), so `onCloseAutoFocus` knows to return focus to the header;
   // a mouse-opened menu keeps Radix's own default.
@@ -106,19 +105,12 @@ export function FolderItem(props: FolderItemProps) {
 
   // Expanding a folder near the bottom of the sidebar otherwise reveals its
   // members below the fold, where nothing looks like it happened. Once the
-  // body has rendered, bring the whole block into view — "nearest" leaves an
-  // already-visible folder alone and scrolls just enough for one that isn't.
-  useEffect(() => {
-    const expanded = wasCollapsed.current && !collapsed;
-    wasCollapsed.current = collapsed;
-    if (!expanded) return;
-    const el = blockRef.current;
-    if (!el) return;
-    const raf = requestAnimationFrame(() => {
-      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [collapsed]);
+  // body has its full height, bring the whole block into view — "nearest"
+  // leaves an already-visible folder alone and scrolls just enough for one
+  // that isn't.
+  const showWholeBlock = () => {
+    blockRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
 
   const { status, pulse } = useWorkspacesAgentStatus(useWorkspaceKeys(workspaces, hostId));
   const indicator = toWorkspaceIndicator(status, pulse);
@@ -310,7 +302,7 @@ export function FolderItem(props: FolderItemProps) {
       {/* Bodies nest, so their indents compound: the body's step shrinks as
           the depth grows, and the depth is capped so a deep tree stops eating
           the width of a 160px sidebar. */}
-      <Collapse open={!collapsed && !!children}>
+      <Collapse open={!collapsed && !!children} onOpened={showWholeBlock}>
         <div
           className={styles.folderBody}
           style={{ "--folder-depth": Math.min(depth, 4) } as React.CSSProperties}

@@ -6,7 +6,7 @@ import {
   createWorkspace,
   test,
 } from "./fixtures";
-import { FAKE_AGENT, FAKE_AGENT_HUSH } from "./helpers/fake-agent";
+import { FAKE_AGENT, FAKE_AGENT_ASK, FAKE_AGENT_HUSH } from "./helpers/fake-agent";
 import {
   layout,
   sendToSession,
@@ -37,15 +37,36 @@ import {
 const AGENT_TITLE = "read-state-agent";
 
 /**
- * The macOS dock badge — main's own read of its unseen Sets: "N" while N
- * sessions want input, "•" while one has only responded, empty when nothing is
- * unread. It is the user-visible witness for state the renderer only caches,
- * and the one the renderer cannot fake.
+ * The app icon's badge — main's own read of its unseen Sets: "N" while N
+ * sessions want input, and on macOS "•" while one has only responded. A Linux
+ * launcher shows a number or nothing, so there a response leaves it empty
+ * (`UNREAD_RESPONSE`). It is the user-visible witness for state the renderer
+ * only caches, and the one the renderer cannot fake.
  */
 function dockBadge(app: ElectronApplication): Promise<string> {
   return app.evaluate(
-    ({ app: electronApp }) => electronApp.dock?.getBadge() ?? "",
+    ({ app: electronApp }) =>
+      electronApp.dock?.getBadge() ??
+      String((globalThis as { badgeCount?: number }).badgeCount || ""),
   );
+}
+
+const UNREAD_RESPONSE = process.platform === "darwin" ? "•" : "";
+
+/**
+ * Record what Manor asks a Linux launcher to show. `getBadgeCount` cannot
+ * say: Electron keeps the count only where a launcher took it, and a test's
+ * bare X display has none.
+ */
+async function recordBadgeCount(app: ElectronApplication): Promise<void> {
+  if (process.platform === "darwin") return;
+  await app.evaluate(({ app: electronApp }) => {
+    const setBadgeCount = electronApp.setBadgeCount.bind(electronApp);
+    electronApp.setBadgeCount = (count) => {
+      (globalThis as { badgeCount?: number }).badgeCount = count;
+      return setBadgeCount(count);
+    };
+  });
 }
 
 /** Start the fake agent in the pane on screen, and return that pane's id. */
@@ -91,6 +112,7 @@ test.describe("read state", () => {
     tempHome,
     request,
   }) => {
+    await recordBadgeCount(app);
     await bootWorkspaceWithTerminal(app, window, tempHome, "read-state");
     const agentPaneId = await startAgent(window, tempHome);
     const session = await waitForVisibleSession(request, tempHome, {
@@ -116,7 +138,7 @@ test.describe("read state", () => {
       timeout: 30_000,
     });
     await expect(dot).toHaveAttribute("data-pulse", "true");
-    await expect.poll(() => dockBadge(app), { timeout: 30_000 }).toBe("•");
+    await expect.poll(() => dockBadge(app), { timeout: 30_000 }).toBe(UNREAD_RESPONSE);
 
     // Back to it the plain way, by clicking its tab.
     await window
@@ -142,6 +164,7 @@ test.describe("read state", () => {
     tempHome,
     request,
   }) => {
+    await recordBadgeCount(app);
     await bootWorkspaceWithTerminal(app, window, tempHome, "read-state-a");
     const agentPaneId = await startAgent(window, tempHome);
     const session = await waitForVisibleSession(request, tempHome, {
@@ -170,7 +193,7 @@ test.describe("read state", () => {
       timeout: 30_000,
     });
     await expect(dot).toHaveAttribute("data-pulse", "true");
-    await expect.poll(() => dockBadge(app), { timeout: 30_000 }).toBe("•");
+    await expect.poll(() => dockBadge(app), { timeout: 30_000 }).toBe(UNREAD_RESPONSE);
 
     await workspaceItem.click();
     await expect(
@@ -182,6 +205,31 @@ test.describe("read state", () => {
     // A response the user has seen no longer needs them, so the indicator
     // goes quiet altogether rather than stopping its pulse.
     await expect(dot).toHaveCount(0, { timeout: 30_000 });
+    await expect.poll(() => dockBadge(app), { timeout: 30_000 }).toBe("");
+  });
+
+  test("an agent asking for input off screen counts on the badge until it is seen", async ({
+    app,
+    window,
+    tempHome,
+    request,
+  }) => {
+    await recordBadgeCount(app);
+    await bootWorkspaceWithTerminal(app, window, tempHome, "read-state-ask");
+    const agentPaneId = await startAgent(window, tempHome);
+    const session = await waitForVisibleSession(request, tempHome, {
+      name: AGENT_TITLE,
+    });
+    const agentTabId = await tabIdForPane(request, tempHome, agentPaneId);
+    await expect.poll(() => dockBadge(app), { timeout: 30_000 }).toBe("");
+
+    await openTabAwayFrom(window, agentPaneId);
+    await sendToSession(request, tempHome, session.id, FAKE_AGENT_ASK);
+    await expect.poll(() => dockBadge(app), { timeout: 30_000 }).toBe("1");
+
+    await window
+      .locator(`[data-testid="tab"][data-tab-id="${agentTabId}"]`)
+      .click();
     await expect.poll(() => dockBadge(app), { timeout: 30_000 }).toBe("");
   });
 });

@@ -341,10 +341,12 @@ test("sidebar PR badge, popover, notifications and folders", async ({ app, windo
   // ── 3. Popover: queued row on #101 ───────────────────────────────────────
   const queuedBadge = badges.filter({ hasText: "#101" });
   await queuedBadge.hover();
-  await expect(window.getByText("Queued to merge")).toBeVisible({ timeout: 5_000 });
+  // Said twice: the summary's row, and the merge button's label under it.
+  const queuedRow = window.getByText("Queued to merge").first();
+  await expect(queuedRow).toBeVisible({ timeout: 5_000 });
   await strip.shot(window, "popover-queued-to-merge");
   await window.mouse.move(600, 600);
-  await expect(window.getByText("Queued to merge")).not.toBeVisible({ timeout: 5_000 });
+  await expect(queuedRow).not.toBeVisible({ timeout: 5_000 });
 
   // ── 4. Popover: HTML rendered, bodiless comments gone, send-to-agent ─────
   const blockedBadge = badges.filter({ hasText: "#102" });

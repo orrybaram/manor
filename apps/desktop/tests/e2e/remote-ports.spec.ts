@@ -4,15 +4,18 @@ import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   installRemoteStubs,
+  killAppSsh,
   onRemote,
   remoteKind,
   remoteSkipReason,
   resetRemoteBox,
   seedRemoteRepo,
+  setAppTargetReachable,
 } from "./helpers/remote-host";
 import { CONNECT_TIMEOUT, STEP, openRemoteProject } from "./helpers/remote-project";
 import { modifierClickText, paneText, rightClickText, runInTerminal } from "./helpers/terminal";
-import { useTheme } from "./helpers/theme";
+import { closeSettings, openSettings } from "./helpers/settings";
+import { installLightTheme, useLightTheme } from "./helpers/theme";
 
 /**
  * Opening a remote host's servers from this machine (#829): a link printed in
@@ -31,7 +34,7 @@ test.setTimeout(CONNECT_TIMEOUT + 5 * STEP);
 
 test.beforeEach(() => {
   resetRemoteBox();
-  onRemote(`pkill -f "[m]anor-e2e-servers.js"; true`);
+  onRemote(`pkill -f "[m]anor-e2e-(servers|login).js"; true`);
   installRemoteStubs();
   seedRemoteRepo();
 });
@@ -92,6 +95,9 @@ function shot(testInfo: TestInfo, name: string): string {
   return testInfo.outputPath(`${name}.png`);
 }
 
+const useDarkTheme = (window: Page) =>
+  window.evaluate(() => window.electronAPI.theme.setSelected("Catppuccin Mocha"));
+
 const badge = (window: Page, port: number) =>
   window.locator('[class*="portBadge"]').filter({ hasText: String(port) });
 
@@ -112,6 +118,7 @@ test("a link in a remote terminal opens the host's server, and its workspace's w
 }, testInfo) => {
   const { paneId } = await openRemoteProject(window, request, tempHome);
   await stubOpenExternal(app);
+  installLightTheme(tempHome);
   onRemote("cat > /tmp/manor-e2e-servers.js", { stdin: SERVERS });
   await runInTerminal(window, "clear; node /tmp/manor-e2e-servers.js");
   await expect.poll(() => paneText(window, paneId), { timeout: STEP }).toContain("Other: http");
@@ -156,7 +163,7 @@ test("a link in a remote terminal opens the host's server, and its workspace's w
   await window.waitForTimeout(4_000);
   await expect(window.getByTestId("port-forward-mark")).toHaveCount(2);
 
-  await useTheme(window, "Catppuccin Latte");
+  await useLightTheme(window);
   await window.screenshot({ path: shot(testInfo, "forwarded-light") });
   await badge(window, WEB).click({ button: "right" });
   await window.screenshot({ path: shot(testInfo, "stop-menu-light") });
@@ -201,6 +208,7 @@ test("a port the host's scan can't see is still forwarded, and can be stopped", 
 }, testInfo) => {
   const { paneId } = await openRemoteProject(window, request, tempHome);
   await stubOpenExternal(app);
+  installLightTheme(tempHome);
   // Started outside any workspace, so no scan places it in one.
   onRemote(
     `cd / && (setsid node -e "/*manor-e2e-servers.js*/require('http').createServer((q,s)=>s.end('hidden server')).listen(${HIDDEN},'127.0.0.1')" >/dev/null 2>&1 </dev/null &)`,
@@ -216,4 +224,134 @@ test("a port the host's scan can't see is still forwarded, and can be stopped", 
   await badge(window, HIDDEN).click({ button: "right" });
   await window.getByRole("menuitem", { name: "Stop Forwarding", exact: true }).click();
   await expect.poll(() => listensHere(HIDDEN)).toBe(false);
+});
+
+const CALLBACK = 45_871;
+
+const prompt = (window: Page, host = "manor-e2e") =>
+  window.getByText(`${host} wants to open a page`, { exact: true });
+
+test("a program on the host opens a page here, once the user allows it", async ({
+  app,
+  window,
+  request,
+  tempHome,
+}, testInfo) => {
+  const { paneId } = await openRemoteProject(window, request, tempHome);
+  await stubOpenExternal(app);
+  installLightTheme(tempHome);
+  // `$?` is only ever the script's: the typed line never matches.
+  const openPage = async (url: string, marker: string) => {
+    await runInTerminal(window, `clear; "$BROWSER" "${url}"; echo "${marker}_$?"`);
+    await expect
+      .poll(() => paneText(window, paneId), { timeout: STEP })
+      .toMatch(new RegExp(`${marker}_\\d`));
+    return (await paneText(window, paneId)).match(new RegExp(`${marker}_(\\d+)`))![1];
+  };
+
+  // Asked, and nothing opened until answered.
+  expect(await openPage("https://example.com/device?code=AB-12", "ASK")).toBe("0");
+  await expect(prompt(window)).toBeVisible();
+  await expect(window.getByText("https://example.com/device?code=AB-12")).toBeVisible();
+  expect(await openedUrls(app)).toEqual([]);
+  await window.waitForTimeout(500);
+  await window.screenshot({ path: shot(testInfo, "prompt-dark") });
+  await useLightTheme(window);
+  await window.screenshot({ path: shot(testInfo, "prompt-light") });
+  await useDarkTheme(window);
+  await window.getByRole("button", { name: "Open", exact: true }).click();
+  await expect.poll(() => openedUrls(app)).toEqual(["https://example.com/device?code=AB-12"]);
+  await expect(prompt(window)).toBeHidden();
+
+  // Always: this one, and the next without asking, naming the host.
+  await openPage("https://example.com/two", "TWO");
+  await window.getByRole("button", { name: "Always for this host" }).click();
+  await expect.poll(() => openedUrls(app)).toHaveLength(2);
+  expect(await openPage("https://example.com/three", "THREE")).toBe("0");
+  await expect.poll(() => openedUrls(app)).toHaveLength(3);
+  await expect(window.getByText("manor-e2e opened a page")).toBeVisible();
+  await expect(prompt(window)).toBeHidden();
+  await window.screenshot({ path: shot(testInfo, "always-dark") });
+
+  // Its loopback is the host's, through a forward.
+  onRemote("cat > /tmp/manor-e2e-servers.js", { stdin: SERVERS });
+  onRemote("(setsid node /tmp/manor-e2e-servers.js >/dev/null 2>&1 </dev/null &)");
+  await openPage(`http://localhost:${WEB}/`, "LOCAL");
+  await expect.poll(() => openedUrls(app)).toHaveLength(4);
+  expect((await openedUrls(app))[3]).toBe(`http://localhost:${WEB}/`);
+  expect(await (await request.get(`http://localhost:${WEB}/`)).text()).toContain("Shop, on the box");
+
+  // Changed to Never in the host's settings: refused, and the URL is printed.
+  await openSettings(window);
+  await window.getByTestId("settings-nav-hosts").click();
+  await window.getByTestId("host-entry").getByRole("button").first().click();
+  const policy = window.getByTestId("host-open-urls");
+  await expect(policy).toHaveValue("always");
+  await policy.selectOption("block");
+  await policy.scrollIntoViewIfNeeded();
+  await window.screenshot({ path: shot(testInfo, "settings-dark") });
+  await useLightTheme(window);
+  await window.screenshot({ path: shot(testInfo, "settings-light") });
+  await useDarkTheme(window);
+  await closeSettings(window);
+  expect(await openPage("https://example.com/four", "FOUR")).toBe("1");
+  expect(await paneText(window, paneId)).toContain("https://example.com/four");
+  await window.screenshot({ path: shot(testInfo, "blocked-dark") });
+  expect(await openedUrls(app)).toHaveLength(4);
+
+  // No desktop connected: the program is told, with the URL.
+  setAppTargetReachable(false);
+  try {
+    killAppSsh();
+    await expect
+      .poll(
+        () =>
+          onRemote('"$HOME/.manor/remote/open-url" https://example.com/five', { allowFailure: true }),
+        { timeout: STEP, intervals: [2_000] },
+      )
+      .toMatchObject({ code: 1, stderr: expect.stringMatching(/not connected[^]*example\.com\/five/) });
+  } finally {
+    setAppTargetReachable(true);
+  }
+});
+
+test("a login started on the host finishes there", async ({ app, window, request, tempHome }, testInfo) => {
+  const { paneId } = await openRemoteProject(window, request, tempHome);
+  await stubOpenExternal(app);
+  installLightTheme(tempHome);
+  onRemote("cat > /tmp/manor-e2e-login.js", {
+    // As `gh` and friends do: listen, open the login page, wait for the code.
+    stdin: `
+const http = require("http");
+const { spawn } = require("child_process");
+const port = Number(process.argv[2]);
+http.createServer((q, s) => {
+  s.end("Signed in, you can close this tab");
+  console.log("Logged in with " + new URL(q.url, "http://x").searchParams.get("code"));
+}).listen(port, "127.0.0.1", () => {
+  const back = encodeURIComponent("http://localhost:" + port + "/callback");
+  spawn(process.env.BROWSER, ["https://login.example.com/authorize?client_id=cli&redirect_uri=" + back], { stdio: "inherit" });
+});
+`,
+  });
+  await runInTerminal(window, `clear; node /tmp/manor-e2e-login.js ${CALLBACK}`);
+  await expect(prompt(window)).toBeVisible({ timeout: STEP });
+  expect(await listensHere(CALLBACK)).toBe(false);
+  await window.getByRole("button", { name: "Open", exact: true }).click();
+  await expect.poll(() => openedUrls(app)).toHaveLength(1);
+  // The login page sends the browser back.
+  const back = new URL((await openedUrls(app))[0]).searchParams.get("redirect_uri")!;
+  expect(await (await request.get(`${back}?code=XY-9`)).text()).toContain("Signed in");
+  await expect.poll(() => paneText(window, paneId)).toContain("Logged in with XY-9");
+  await window.screenshot({ path: shot(testInfo, "login-dark") });
+
+  // Its port is taken here: nothing opens, and the error names it.
+  await window.locator('[data-testid="terminal-pane"]:visible').first().click();
+  await window.keyboard.press("Control+c");
+  await runInTerminal(window, `clear; node /tmp/manor-e2e-login.js ${CLASH}`);
+  await expect(prompt(window)).toBeVisible({ timeout: STEP });
+  await window.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(window.getByText(`This login comes back to port ${CLASH}`)).toBeVisible();
+  await window.screenshot({ path: shot(testInfo, "login-port-taken-dark") });
+  expect(await openedUrls(app)).toHaveLength(1);
 });

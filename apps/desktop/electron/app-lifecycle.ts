@@ -7,6 +7,7 @@ import { layoutFile, manorDataDir, sessionHintsFile } from "./paths";
 import { writeSessionHints } from "./session-hints";
 import { RemoteForwards, RemoteUrlResolver } from "./remote-forwards";
 import { WorkspaceForwards } from "./workspace-forwards";
+import { LoginCallbacks } from "./login-callbacks";
 import { RemoteOpens } from "./remote-open";
 import { electronSecretBox } from "./platform/electron-secret-box";
 import { JevClient } from "./jev";
@@ -308,6 +309,14 @@ export function initApp(devTitle: string | null): void {
     });
     // Opening one server forwards the rest of its workspace.
     const workspaceForwards = new WorkspaceForwards(portScanner, remoteForwards);
+    // The port a login started on a host comes back to.
+    const loginCallbacks = new LoginCallbacks(
+      remoteForwards,
+      workspaceForwards,
+      async (hostId, port) =>
+        (await portScanner.scanHost(hostId))?.find((p) => p.hostId === hostId && p.port === port)
+          ?.loopbackHost,
+    );
     // Which host each pane's workspace lives on, and the resolver that turns a
     // URL opened in that host's context into the one to load. Built here, once,
     // so `resolvePaneUrl` below is wired into `HostDeps` before any IPC
@@ -318,8 +327,11 @@ export function initApp(devTitle: string | null): void {
       portScanner,
       backendRegistry,
       remoteForwards,
-      (hostId, remotePort, openedFrom) =>
-        workspaceForwards.opened(hostId, remotePort, openedFrom),
+      (hostId, remotePort, openedFrom) => {
+        loginCallbacks.keep(hostId, remotePort);
+        workspaceForwards.opened(hostId, remotePort, openedFrom);
+      },
+      (url, hostId, openedFrom) => loginCallbacks.prepare(url, hostId, openedFrom),
     );
     // Pages the hosts' programs open in this machine's browser.
     const remoteOpens = new RemoteOpens({

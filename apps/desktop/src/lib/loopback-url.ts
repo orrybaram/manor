@@ -38,3 +38,9 @@ export function urlPort(parsed: URL): number {
   if (parsed.port) return Number(parsed.port);
   return parsed.protocol === "https:" ? 443 : 80;
 }
+
+/** Where login page `url` sends the browser back to, when that is loopback. */
+export function loopbackCallback(url: string): URL | null {
+  const redirect = parseHttpUrl(url)?.searchParams.get("redirect_uri");
+  return redirect ? parseLoopbackUrl(redirect) : null;
+}

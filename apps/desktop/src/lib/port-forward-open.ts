@@ -2,6 +2,7 @@ import type { ActivePort } from "../electron.d.ts";
 import { toast } from "../toast";
 import { useHostStore } from "../store/host-store";
 import { hostLabel, isLocalhostHttpUrl, isRemoteHost } from "./hosts";
+import { loopbackCallback } from "./loopback-url";
 import { openExternal } from "./open-external";
 import { workspaceOfPane } from "./open-in-file-pane";
 import { isWebApp } from "./platform";
@@ -51,7 +52,7 @@ export async function forwardedPortUrl(url: string, hostId: string): Promise<str
 function toastForwardFailure(url: string, hostId: string, err: unknown): void {
   let where = url;
   try {
-    where = new URL(url).host;
+    where = (loopbackCallback(url) ?? new URL(url)).host;
   } catch {
     // not a URL; name it as given
   }
@@ -64,11 +65,11 @@ function toastForwardFailure(url: string, hostId: string, err: unknown): void {
 
 /**
  * Whether a link printed in `paneId` names a server on the pane's remote
- * host. Never in the web app: a forward ends on the desktop's machine, which
+ * host, or is a login that comes back to one. Never in the web app: a forward ends on the desktop's machine, which
  * a paired device's browser can't reach.
  */
 export function linkNeedsForward(paneId: string, url: string): boolean {
-  if (isWebApp() || !isLocalhostHttpUrl(url)) return false;
+  if (isWebApp() || !(isLocalhostHttpUrl(url) || loopbackCallback(url))) return false;
   return isRemoteHost(workspaceOfPane(paneId)?.hostId);
 }
 

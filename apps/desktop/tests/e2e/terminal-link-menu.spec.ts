@@ -1,7 +1,5 @@
-import fs from "fs";
 import http from "http";
 import type { AddressInfo } from "net";
-import path from "path";
 import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
 import { bootWorkspaceWithTerminal, expect, test } from "./fixtures";
 import {
@@ -11,6 +9,7 @@ import {
   rightClickText,
   runInTerminal,
 } from "./helpers/terminal";
+import { installLightTheme, useLightTheme } from "./helpers/theme";
 
 /**
  * Right-clicking a link in a terminal offers Manor's browser (#436): a new
@@ -84,37 +83,6 @@ function webviewSrcs(window: Page): Promise<string[]> {
   return window
     .locator('[data-testid="workspace-pane"]:visible webview')
     .evaluateAll((els) => els.map((el) => el.getAttribute("src") ?? ""));
-}
-
-const LIGHT_THEME = "E2E Light";
-
-/** GitHub Light's palette as a Ghostty theme, where the theme manager looks. */
-function installLightTheme(tempHome: string): void {
-  const dir = path.join(tempHome, "Library", "Application Support", "ghostty", "themes");
-  fs.mkdirSync(dir, { recursive: true });
-  const palette = [
-    "#24292f", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#6e7781",
-    "#57606a", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#8c959f",
-  ];
-  fs.writeFileSync(
-    path.join(dir, LIGHT_THEME),
-    [
-      ...palette.map((c, i) => `palette = ${i}=${c}`),
-      "background = #ffffff",
-      "foreground = #1f2328",
-      "cursor-color = #0969da",
-      "selection-background = #dbe9f9",
-      "selection-foreground = #1f2328",
-      "",
-    ].join("\n"),
-  );
-}
-
-async function useLightTheme(window: Page): Promise<void> {
-  await window.evaluate((name) => window.electronAPI.theme.setSelected(name), LIGHT_THEME);
-  await expect
-    .poll(() => window.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()))
-    .not.toBe("#1e1e2e");
 }
 
 test("right-clicking a printed URL offers Manor's browser, the default browser and the clipboard", async ({

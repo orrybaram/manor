@@ -81,6 +81,12 @@ export class WorkspaceForwards {
     this.forwardOpened(hostId, host);
   }
 
+  /** `remotePort` is forwarded for a workspace that isn't opened by it: list it there. */
+  placed(hostId: string, remotePort: number, workspacePath: string | undefined): void {
+    const host = this.host(hostId);
+    if (workspacePath) host.openedFrom.set(remotePort, workspacePath);
+  }
+
   /** Stop forwarding `remotePort` until it is opened again. */
   stop(hostId: string, remotePort: number): void {
     const host = this.host(hostId);

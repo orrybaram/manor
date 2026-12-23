@@ -227,6 +227,16 @@ describe("RemoteForwards", () => {
     known.dispose();
   });
 
+  it("rejects rather than move a forward that must keep its number", async () => {
+    const taken = fakeProvider({ taken: new Set([5173]) });
+    reg.set("box", "connected", taken.provider);
+    const moved = vi.fn();
+    forwards.onMoved(moved);
+    await expect(forwards.ensure("box", 5173, { exact: new Error("in use") })).rejects.toThrow("in use");
+    expect(taken.live.size).toBe(0);
+    expect(moved).not.toHaveBeenCalled();
+  });
+
   it("disposes a forward that lands after its host went away", async () => {
     let release!: () => void;
     box.holdUntil(new Promise<void>((r) => (release = r)));

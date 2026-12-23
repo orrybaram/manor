@@ -26,7 +26,7 @@ import { answers } from "./backend/providers/connect-and-forward";
 import type { HostStatus, HostStatusInfo } from "./backend/registry";
 import { LOCAL_HOST_ID, type ActivePort } from "./backend/types";
 import { parseHttpUrl } from "../src/lib/http-url";
-import { isLoopbackHostname, parseLoopbackUrl, urlPort } from "../src/lib/loopback-url";
+import { isLoopbackHostname, loopbackCallback, parseLoopbackUrl, urlPort } from "../src/lib/loopback-url";
 
 /** Ports below this need privileges to listen on, so no forward asks for one. */
 const FIRST_UNPRIVILEGED_PORT = 1024;
@@ -85,6 +85,8 @@ export interface EnsureOptions {
    * entirely to keep what an earlier call said.
    */
   remoteHost?: string;
+  /** The local port must be the remote one's number; reject with this otherwise. */
+  exact?: Error;
   /** Not the port the user opened, but one of the same workspace. */
   alongside?: boolean;
 }
@@ -173,7 +175,7 @@ export class RemoteForwards {
         new Error(`Cannot forward port ${remotePort}: host "${hostId}" is not connected`),
       );
     }
-    return this.create(hostId, entry, provider);
+    return this.create(hostId, entry, provider, opts?.exact);
   }
 
   /** The live local port for `remotePort` on `hostId`, without creating one. */
@@ -258,12 +260,13 @@ export class RemoteForwards {
     hostId: string,
     entry: ForwardEntry,
     provider: HostProvider,
+    exact?: Error,
   ): Promise<number> {
     const generation = entry.generation;
     const opts: { preferredLocalPort?: number; remoteHost?: string } = {};
     const previous = entry.lastLocalPort;
-    if (entry.lastLocalPort !== null) opts.preferredLocalPort = entry.lastLocalPort;
-    else if (entry.remotePort >= FIRST_UNPRIVILEGED_PORT) opts.preferredLocalPort = entry.remotePort;
+    if (entry.lastLocalPort !== null && !exact) opts.preferredLocalPort = entry.lastLocalPort;
+    else if (exact || entry.remotePort >= FIRST_UNPRIVILEGED_PORT) opts.preferredLocalPort = entry.remotePort;
     if (entry.remoteHost) opts.remoteHost = entry.remoteHost;
     const pending: Promise<number> = provider
       .forwardPort(entry.remotePort, Object.keys(opts).length > 0 ? opts : undefined)
@@ -277,6 +280,11 @@ export class RemoteForwards {
           throw new Error(
             `Port forward to ${hostId}:${entry.remotePort} was cancelled`,
           );
+        }
+        if (exact && forward.localPort !== entry.remotePort) {
+          forward.dispose();
+          entry.released = true;
+          throw exact;
         }
         entry.forward = forward;
         entry.provider = provider;
@@ -560,6 +568,12 @@ export class RemoteUrlResolver {
     private readonly forwards: Pick<RemoteForwards, "ensure" | "knownRemotePort" | "noteLinked">,
     /** Told of each port a URL opened, once it is forwarded (`WorkspaceForwards.opened`). */
     private readonly onOpened: (hostId: string, remotePort: number, openedFrom?: string) => void,
+    /** Readies the port a login page comes back to (`LoginCallbacks.prepare`). */
+    private readonly prepareLogin: (
+      url: string,
+      hostId: string,
+      openedFrom?: string,
+    ) => Promise<void> = async () => {},
   ) {
     const poke = () => {
       for (const waiter of Array.from(this.waiters)) waiter();
@@ -651,7 +665,14 @@ export class RemoteUrlResolver {
     timeoutMs: number,
     openedFrom?: string,
   ): Promise<string> {
-    if (hostId === LOCAL_HOST_ID || !isRemoteCandidateUrl(url)) return url;
+    if (hostId === LOCAL_HOST_ID) return url;
+    if (loopbackCallback(url)) {
+      if (!(await this.whenConnected(hostId, timeoutMs))) {
+        throw new Error(`Remote host "${hostId}" is not connected`);
+      }
+      await this.prepareLogin(url, hostId, openedFrom);
+    }
+    if (!isRemoteCandidateUrl(url)) return url;
     const parsed = parseLoopbackUrl(url);
     if (!parsed) return this.resolve(url, hostId, timeoutMs, openedFrom);
     if (!(await this.whenConnected(hostId, timeoutMs))) {

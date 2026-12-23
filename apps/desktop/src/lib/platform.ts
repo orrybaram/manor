@@ -28,3 +28,12 @@ export function hasTrafficLights(): boolean {
       navigator.userAgent?.includes("Mac"))
   );
 }
+
+/** Whether this is the desktop app running on Linux. */
+export function isLinuxDesktop(): boolean {
+  return (
+    !isWebApp() &&
+    typeof navigator !== "undefined" &&
+    (navigator.platform?.includes("Linux") ?? false)
+  );
+}

@@ -33,7 +33,10 @@ export class EncryptionUnavailableError extends Error {
     super(
       "OS encryption is unavailable, so a remote-control secret cannot be " +
         "stored safely. Remote control stays off rather than writing it to " +
-        "disk in plaintext.",
+        "disk in plaintext." +
+        (process.platform === "linux"
+          ? " Install or unlock a system keyring, such as GNOME Keyring or KWallet, then restart Manor."
+          : ""),
     );
     this.name = "EncryptionUnavailableError";
   }

@@ -31,6 +31,16 @@ test.describe("desktop 1440", () => {
     await expect(page.locator(".hero .meta")).toContainText(`v${VERSION}`);
     await expect(page.locator(".foot a.btn")).toContainText(`v${VERSION}`);
   });
+
+  test("the Linux links name the files a release uploads", async ({ page }) => {
+    await open(page);
+    const hrefs = await page.locator(".hero .linux a").evaluateAll((links) => links.map((a) => (a as HTMLAnchorElement).href));
+    expect(hrefs).toEqual(
+      ["Manor-amd64.deb", "Manor-x86_64.AppImage", "Manor-arm64.deb", "Manor-arm64.AppImage"].map(
+        (file) => `https://github.com/orrybaram/manor/releases/download/v${VERSION}/${file}`,
+      ),
+    );
+  });
 });
 
 test.describe("phone 390", () => {

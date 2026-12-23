@@ -10,6 +10,8 @@
  * about a download already in progress.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { app } from "electron";
 import type { AppUpdater, UpdateInfo, ProgressInfo } from "electron-updater";
 import { cjsExports, lazy } from "./lib/lazy";
@@ -36,6 +38,19 @@ function send<E extends EventOf<"updater">>(
 }
 
 /**
+ * Installed from a .deb. electron-builder names the package format in this
+ * file, which is also how electron-updater picks its updater.
+ */
+function isDebInstall(): boolean {
+  try {
+    const file = path.join(process.resourcesPath, "package-type");
+    return fs.readFileSync(file, "utf-8").trim() === "deb";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Loads electron-updater on first use (keeps it out of the startup path) and
  * wires its event listeners exactly once.
  */
@@ -46,7 +61,8 @@ const loadUpdater = lazy(async (): Promise<AppUpdater> => {
   );
 
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Installing a .deb asks for a password: only ever on "Restart now".
+  autoUpdater.autoInstallOnAppQuit = !isDebInstall();
 
   autoUpdater.on("checking-for-update", () => {
     lastCheckedManual = lastTriggerWasManual;
@@ -141,10 +157,44 @@ export function setBeforeInstallHook(
   beforeInstall = hook;
 }
 
+/**
+ * Why an install nobody at the desk asked for must not go ahead, or null when
+ * it may: a .deb's stops at a password prompt with nobody to answer it, after
+ * the app's services are down.
+ */
+export function unattendedInstallRefusal(): string | null {
+  return isDebInstall()
+    ? "Installing this update needs a password at the desktop. Choose Restart now there."
+    : null;
+}
+
 export function quitAndInstall(request: InstallRequest): void {
+  if (!request.interactive && unattendedInstallRefusal()) return;
   void runUpdater(async (updater) => {
     if ((await beforeInstall?.(request)) === false) return;
+    if (process.platform === "linux") relaunchIfInstallFails(updater);
+    // The updater's default, dpkg, takes any failure (a cancelled password
+    // prompt too) for missing dependencies and asks again to fix them. apt
+    // installs those itself, so it asks once.
+    if (isDebInstall()) process.env.ELECTRON_BUILDER_LINUX_PACKAGE_MANAGER ??= "apt";
     updater.quitAndInstall();
+  });
+}
+
+/**
+ * On Linux an install can fail after `beforeInstall` has shut the app's
+ * services down: the user cancels the .deb's password prompt, or the AppImage
+ * is in a folder they can't write to. The updater then reports an error and
+ * leaves the app running with nothing behind it, so start afresh. The update
+ * is still downloaded, and is offered again.
+ */
+function relaunchIfInstallFails(updater: AppUpdater): void {
+  updater.once("error", (err: Error) => {
+    console.error("[updater] install failed, reopening:", err);
+    // A .deb's Manor started from inside another AppImage inherits its APPIMAGE.
+    const appImage = isDebInstall() ? undefined : process.env.APPIMAGE;
+    app.relaunch(appImage ? { execPath: appImage } : undefined);
+    app.quit();
   });
 }
 

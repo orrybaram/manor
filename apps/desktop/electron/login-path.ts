@@ -12,7 +12,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { loginPathFile } from "./paths";
 
-const COMMON_PATHS = ["/opt/homebrew/bin", "/usr/local/bin"];
+const COMMON_PATHS =
+  process.platform === "darwin"
+    ? ["/opt/homebrew/bin", "/usr/local/bin"]
+    : ["/usr/local/bin"];
 
 interface LoginPathCache {
   path: string;
@@ -46,7 +49,7 @@ const defaultDeps: LoginPathDeps = {
 };
 
 function currentShell(): string {
-  return process.env.SHELL || "/bin/zsh";
+  return process.env.SHELL || (process.platform === "darwin" ? "/bin/zsh" : "/bin/bash");
 }
 
 let loginPathSettled: Promise<void> = Promise.resolve();
@@ -67,10 +70,13 @@ export function readCachedLoginPath(
   }
 }
 
-/** Prepend Homebrew's usual locations to `current` when they are missing. */
-export function withCommonPaths(current: string): string {
+/** Prepend the usual install locations to `current` when they are missing. */
+export function withCommonPaths(
+  current: string,
+  common: readonly string[] = COMMON_PATHS,
+): string {
   const segments = current.split(":");
-  const missing = COMMON_PATHS.filter((p) => !segments.includes(p));
+  const missing = common.filter((p) => !segments.includes(p));
   return missing.length ? [...missing, current].join(":") : current;
 }
 

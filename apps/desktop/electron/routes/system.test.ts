@@ -40,6 +40,7 @@ vi.mock("../process-control", () => ({
 vi.mock("../updater", () => ({
   checkForUpdates: vi.fn(),
   quitAndInstall: vi.fn(),
+  unattendedInstallRefusal: vi.fn(() => null),
 }));
 
 vi.mock("../unsaved-files", () => ({
@@ -47,7 +48,7 @@ vi.mock("../unsaved-files", () => ({
 }));
 
 import { listProcesses, killAllProcesses } from "../process-control";
-import { quitAndInstall } from "../updater";
+import { quitAndInstall, unattendedInstallRefusal } from "../updater";
 import { unattendedQuitRefusal } from "../unsaved-files";
 import { systemRoutes } from "./system";
 import type { HostDeps, Route } from "./types";
@@ -279,6 +280,15 @@ describe("POST /updater/quit-and-install", () => {
   it("refuses, saying why, while a file has unsaved edits on the desktop", async () => {
     const why = "1 file has unsaved changes on the desktop. Save or discard them there first.";
     vi.mocked(unattendedQuitRefusal).mockReturnValueOnce(why);
+    const reply = await call(route("POST", "/updater/quit-and-install"), {});
+    expect(reply).toEqual({ status: 409, body: { error: why } });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("refuses, saying why, when the install would ask for a password", async () => {
+    const why = "Installing this update needs a password at the desktop.";
+    vi.mocked(unattendedInstallRefusal).mockReturnValueOnce(why);
     const reply = await call(route("POST", "/updater/quit-and-install"), {});
     expect(reply).toEqual({ status: 409, body: { error: why } });
     await new Promise((resolve) => setImmediate(resolve));

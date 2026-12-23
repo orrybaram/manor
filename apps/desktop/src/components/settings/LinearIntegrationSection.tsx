@@ -3,6 +3,7 @@ import LinkIcon from "lucide-react/dist/esm/icons/link";
 import Unlink from "lucide-react/dist/esm/icons/unlink";
 import { useProjectStore } from "../../store/project-store";
 import { toast } from "../../toast";
+import { isLinuxDesktop } from "../../lib/platform";
 import { useMountEffect } from "../../hooks/useMountEffect";
 import { autoMatchLinearTeams } from "../../lib/linear-auto-match";
 import { Button } from "../ui/Button/Button";
@@ -130,8 +131,10 @@ export function LinearIntegrationSection() {
             <Link href="https://linear.app/trytango/settings/account/security">
               Linear Settings
             </Link>
-            . Your key is stored securely in the macOS Keychain — you may be
-            prompted for your login password.
+            .{" "}
+            {isLinuxDesktop()
+              ? "Your key is stored encrypted, using your system keyring."
+              : "Your key is stored securely in the macOS Keychain — you may be prompted for your login password."}
           </div>
         </Stack>
       )}

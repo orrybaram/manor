@@ -4,6 +4,8 @@ import { readBranchSync } from "./bridge/handlers/pty";
 import { initApp } from "./app-lifecycle";
 import { installMainLog } from "./main-log";
 import { startLoginPathResolution } from "./login-path";
+import { scrubAppImageEnv } from "./appimage-env";
+import { preferSystemKeyring } from "./platform/electron-secret-box";
 import { applyE2eBackgroundSwitches } from "./e2e-background";
 import { registerPageDialogScheme } from "./webview-dialogs";
 
@@ -19,6 +21,12 @@ registerPageDialogScheme();
 
 // E2E runs keep the app behind the user's windows; a no-op otherwise.
 applyE2eBackgroundSwitches();
+
+// Before anything reads PATH or starts a process: the login PATH below is
+// cached on disk and must not name an AppImage's temporary mount.
+scrubAppImageEnv();
+
+if (app.isPackaged) preferSystemKeyring();
 
 // When launched from Finder/Dock, macOS gives the app a minimal PATH
 // (/usr/bin:/bin:/usr/sbin:/sbin) that doesn't include Homebrew paths

@@ -27,7 +27,7 @@ import {
   pasteClipboardImage,
   pasteImageFile,
 } from "../../../lib/remote-image-paste";
-import { isWebApp } from "../../../lib/platform";
+import { isLinuxDesktop, isWebApp } from "../../../lib/platform";
 import styles from "./TerminalPane.module.css";
 import type { Terminal } from "@xterm/xterm";
 
@@ -170,16 +170,18 @@ export function TerminalPane(props: TerminalPaneProps) {
                   <Dialog.Description className={styles.errorMessage}>
                     {ptyError}
                   </Dialog.Description>
-                  <p className={styles.errorHint}>
-                    Manor may need Full Disk Access or Developer Tools permissions.
-                    Open <strong>System Settings &rarr; Privacy &amp; Security</strong> and
-                    grant access to Manor under <strong>Full Disk Access</strong> or{" "}
-                    <strong>Developer Tools</strong>.
-                  </p>
+                  {!isLinuxDesktop() && (
+                    <p className={styles.errorHint}>
+                      Manor may need Full Disk Access or Developer Tools permissions.
+                      Open <strong>System Settings &rarr; Privacy &amp; Security</strong> and
+                      grant access to Manor under <strong>Full Disk Access</strong> or{" "}
+                      <strong>Developer Tools</strong>.
+                    </p>
+                  )}
                   <Row gap="sm" className={styles.errorActions}>
                     {/* A macOS Settings deep link — no such surface in a
                         browser tab. */}
-                    {!isWebApp() && (
+                    {!isWebApp() && !isLinuxDesktop() && (
                       <button
                         className={styles.errorButton}
                         onClick={() => {

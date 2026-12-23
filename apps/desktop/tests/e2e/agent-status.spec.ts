@@ -89,6 +89,11 @@ test.describe("agent status", () => {
     // Killed without its SessionEnd hook: the pane is back at the shell, so
     // its status is idle, but nothing told Manor the agent is done, so it
     // stays active and keeps its row rather than taking the completed badge.
+    //
+    // Not at once: the PTY helper samples the foreground every 500 ms, and an
+    // agent that comes and goes between two samples is never seen to leave,
+    // so its pane keeps saying requires_input. This test is about the icon.
+    await window.waitForTimeout(1_000);
     await window.locator('[data-testid="terminal-pane"]:visible').first().click();
     await window.keyboard.press("Control+C");
 

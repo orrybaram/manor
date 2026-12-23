@@ -31,6 +31,7 @@ import {
 import type { HostTransport } from "./transport";
 import { loadSupervisor, type Supervisor } from "../host-server/supervisor";
 import { errorMessage } from "../lib/errors";
+import { APPIMAGE_ENV } from "../appimage-env";
 
 const MANOR_DIR = manorHomeDir();
 
@@ -295,6 +296,8 @@ export class LocalTransport implements HostTransport {
       ...process.env,
       ELECTRON_RUN_AS_NODE: "1",
     };
+    // Panes inherit the daemon's environment; only our updater wants this.
+    delete env[APPIMAGE_ENV];
     if (version) {
       env.MANOR_VERSION = version;
     }

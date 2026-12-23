@@ -19,14 +19,20 @@
 
 import type { AgentHookEvent } from "../agent-hook-events";
 import type { AgentInfo } from "../agent-persistence";
-import type { PaneFacts } from "../terminal-host/types";
+import type { PaneFacts, PaneInspection } from "../terminal-host/types";
 import {
   applyStatusEffects,
   retirePaneAgent,
   type EffectApplierDeps,
   type PaneStatusUpdate,
 } from "./effects";
-import { initialPaneState, reconcile, stateFromSavedAgent } from "./reconciler";
+import {
+  initialPaneState,
+  isLiveStatus,
+  isShellName,
+  reconcile,
+  stateFromSavedAgent,
+} from "./reconciler";
 import type {
   Effect,
   PaneAgentState,
@@ -57,7 +63,19 @@ export interface HookObservation {
   replacedRootSessionId: string | null;
 }
 
+/**
+ * How long after a hook the driver asks what a pane is running, when Pane
+ * facts still have its shell in front: well past the PTY helper's 500 ms
+ * foreground sample, so an agent it is about to report is not asked about.
+ */
+export const UNSEEN_AGENT_CHECK_MS = 1_500;
+
 export interface AgentStatusDriverDeps extends EffectApplierDeps {
+  /**
+   * What a pane is running right now, from its daemon. Without it, an agent
+   * that comes and goes between two foreground samples keeps its last status.
+   */
+  inspectPane?: (paneId: string) => Promise<PaneInspection | null | "unsupported">;
   /**
    * Fire-and-forget observer of every hook signal, called after its effects
    * were applied. Throws are logged and swallowed.
@@ -142,6 +160,7 @@ export function createAgentStatusDriver(deps: AgentStatusDriverDeps): AgentStatu
   const {
     agentManager,
     onHookEvent,
+    inspectPane,
     log = (message: string) => console.debug(message),
     monoClock = defaultMonoClock,
     wallClock = () => Date.now(),
@@ -152,6 +171,8 @@ export function createAgentStatusDriver(deps: AgentStatusDriverDeps): AgentStatu
   const expectedLoss = new Map<string, number>();
   /** Pane id → monotonic ms of its last `output` signal (`noteOutput`). */
   const lastOutputSignalAt = new Map<string, number>();
+  /** Pane id → its pending unseen-agent check (`scheduleUnseenAgentCheck`). */
+  const unseenAgentChecks = new Map<string, ReturnType<typeof setTimeout>>();
   let interval: ReturnType<typeof setInterval> | null = null;
 
   // Boot timestamps for the orphan rule's age clamp (as in the old
@@ -340,6 +361,52 @@ export function createAgentStatusDriver(deps: AgentStatusDriverDeps): AgentStatu
     }
   }
 
+  /** Whether the pane shows a live agent that Pane facts have never seen run. */
+  function agentUnseen(state: PaneAgentState | undefined): state is PaneAgentState {
+    return !!state && isLiveStatus(state.status) && !state.lastFacts?.foreground;
+  }
+
+  /**
+   * Pane facts report a foreground that changed since the last sample, so an
+   * agent killed before its first one leaves no fact behind: its hooks set a
+   * live status that rule F1 never gets to clear. After the pane's last hook,
+   * ask its daemon once, and give F1 the fact it missed. Only on a definite
+   * answer: a wrapper script can hide a running agent from Pane facts, and
+   * then the shell is not what leads the terminal.
+   */
+  function scheduleUnseenAgentCheck(paneId: string): void {
+    clearTimeout(unseenAgentChecks.get(paneId));
+    unseenAgentChecks.delete(paneId);
+    if (!inspectPane || !agentUnseen(states.get(paneId))) return;
+    const timer = setTimeout(() => void checkUnseenAgent(paneId, timer), UNSEEN_AGENT_CHECK_MS);
+    timer.unref?.();
+    unseenAgentChecks.set(paneId, timer);
+  }
+
+  async function checkUnseenAgent(
+    paneId: string,
+    timer: ReturnType<typeof setTimeout>,
+  ): Promise<void> {
+    try {
+      if (!inspectPane || !agentUnseen(states.get(paneId))) return;
+      const inspection = await inspectPane(paneId);
+      // A newer hook has its own check; a forgotten pane needs none.
+      if (unseenAgentChecks.get(paneId) !== timer) return;
+      const state = states.get(paneId);
+      if (!agentUnseen(state) || paneLossExpected(paneId, monoClock())) return;
+      if (!inspection || inspection === "unsupported" || !inspection.alive) return;
+      const front = inspection.foreground;
+      // `exec claude` takes the shell's place, and its pid.
+      if (!front?.shell || !isShellName(front.name)) return;
+      const facts = state.lastFacts ?? { foreground: null, title: null, outputHint: null };
+      signal(paneId, { type: "paneFacts", facts });
+    } catch (error) {
+      log(`[agent-status] pane=${paneId} unseen-agent check failed: ${String(error)}`);
+    } finally {
+      if (unseenAgentChecks.get(paneId) === timer) unseenAgentChecks.delete(paneId);
+    }
+  }
+
   function signal(paneId: string, sig: StatusSignal): ReconcileResult {
     const nowMs = sig.type === "tick" ? sig.nowMs : monoClock();
     // The pane's new session has started: its window is over, and the new
@@ -358,6 +425,7 @@ export function createAgentStatusDriver(deps: AgentStatusDriverDeps): AgentStatu
     if (sig.type === "hook") {
       claimResumedSession(paneId, sig.event, result.state.rootSessionId);
       captureTranscriptPath(sig.event);
+      scheduleUnseenAgentCheck(paneId);
     }
 
     if (sig.type === "hook" && onHookEvent) {
@@ -464,6 +532,8 @@ export function createAgentStatusDriver(deps: AgentStatusDriverDeps): AgentStatu
     stop() {
       if (interval) clearInterval(interval);
       interval = null;
+      for (const timer of unseenAgentChecks.values()) clearTimeout(timer);
+      unseenAgentChecks.clear();
     },
     resync,
     noteOutput(paneId) {
@@ -478,6 +548,8 @@ export function createAgentStatusDriver(deps: AgentStatusDriverDeps): AgentStatu
     forgetPane(paneId) {
       states.delete(paneId);
       lastOutputSignalAt.delete(paneId);
+      clearTimeout(unseenAgentChecks.get(paneId));
+      unseenAgentChecks.delete(paneId);
     },
     expectPaneLoss(paneIds, ttlMs = EXPECTED_PANE_LOSS_TTL_MS) {
       const deadline = monoClock() + ttlMs;

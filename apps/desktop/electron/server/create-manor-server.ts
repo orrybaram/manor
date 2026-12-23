@@ -727,6 +727,7 @@ export function createManorServer<D extends BridgeServerDeps>(
         paneId,
       ),
     getPaneHostId,
+    inspectPane: (paneId) => backend.pty.inspectPane(paneId),
     unseen,
     broadcastAgent,
     onStatus: (agent, prevStatus, newStatus) => tellAgentStatus(agent, prevStatus, newStatus),

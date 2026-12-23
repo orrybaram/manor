@@ -5,12 +5,31 @@ import { SectionTitle } from "./SectionTitle";
 import styles from "./SettingsModal/SettingsModal.module.css";
 import { usePreferencesStore } from "../../store/preferences-store";
 import { InboxCards } from "./InboxCards";
+import { isLinuxDesktop } from "../../lib/platform";
 
 const isMac =
   navigator.platform.includes("Mac") || navigator.userAgent.includes("Mac");
 
+const MAC_SOUNDS = [
+  "Basso",
+  "Blow",
+  "Bottle",
+  "Frog",
+  "Funk",
+  "Glass",
+  "Hero",
+  "Morse",
+  "Ping",
+  "Pop",
+  "Purr",
+  "Sosumi",
+  "Submarine",
+  "Tink",
+];
+
 export function NotificationsPage() {
   const { preferences, set } = usePreferencesStore();
+  const isLinux = isLinuxDesktop();
 
   return (
     <Stack className={styles.pageContent}>
@@ -71,26 +90,29 @@ export function NotificationsPage() {
             }}
           >
             <option value="none">None</option>
-            <option value="Basso">Basso</option>
-            <option value="Blow">Blow</option>
-            <option value="Bottle">Bottle</option>
-            <option value="Frog">Frog</option>
-            <option value="Funk">Funk</option>
-            <option value="Glass">Glass</option>
-            <option value="Hero">Hero</option>
-            <option value="Morse">Morse</option>
-            <option value="Ping">Ping</option>
-            <option value="Pop">Pop</option>
-            <option value="Purr">Purr</option>
-            <option value="Sosumi">Sosumi</option>
-            <option value="Submarine">Submarine</option>
-            <option value="Tink">Tink</option>
+            {isLinux ? (
+              // The desktop picks the sound. The name kept is the one a Mac
+              // would play, so any stored one reads as on.
+              <option value={preferences.notificationSound || "Glass"}>
+                System default
+              </option>
+            ) : (
+              MAC_SOUNDS.map((sound) => (
+                <option key={sound} value={sound}>
+                  {sound}
+                </option>
+              ))
+            )}
           </Select>
         </div>
 
-        {isMac && (
+        {(isMac || isLinux) && (
           <label className={styles.notifRow}>
-            <span>Show dock badge for agent responses</span>
+            <span>
+              {isLinux
+                ? "Show dock badge when agents need input"
+                : "Show dock badge for agent responses"}
+            </span>
             <Switch
               checked={preferences.dockBadgeEnabled}
               onCheckedChange={(checked) => set("dockBadgeEnabled", checked)}

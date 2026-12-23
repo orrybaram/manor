@@ -161,7 +161,9 @@ function windowForCaller(
   return opts.getMainWindow();
 }
 
+/** macOS only: its sounds are named files. Elsewhere the banner makes the sound. */
 export function playNotificationSound(soundName: string | false): void {
+  if (process.platform !== "darwin") return;
   if (typeof soundName === "string") {
     execFile("afplay", [`/System/Library/Sounds/${soundName}.aiff`]);
   }
@@ -180,6 +182,12 @@ export class Notifier extends HeadlessNotifier implements ServerNotifier {
 
   override updateDockBadge(): void {
     const { preferencesManager, unseen } = this.opts;
+    if (process.platform === "linux") {
+      // The launcher's badge (Ubuntu Dock, KDE) is a number or nothing.
+      const on = preferencesManager.get("dockBadgeEnabled");
+      app.setBadgeCount(on ? unseen.requiresInput.size : 0);
+      return;
+    }
     if (!preferencesManager.get("dockBadgeEnabled")) {
       app.dock?.setBadge("");
       return;
@@ -246,7 +254,9 @@ export class Notifier extends HeadlessNotifier implements ServerNotifier {
     const notification = new Notification({
       title: opts.title,
       body: opts.body,
-      silent: true,
+      silent:
+        process.platform === "darwin" ||
+        preferencesManager.get("notificationSound") === false,
     });
     notification.on("click", () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;

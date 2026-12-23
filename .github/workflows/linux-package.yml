@@ -91,10 +91,12 @@ jobs:
           set -euo pipefail
           for image in ubuntu:22.04 debian:12; do
             docker run --rm -v "$PWD/dist:/dist:ro" "$image" bash -c '
+              set -e
               export DEBIAN_FRONTEND=noninteractive
-              apt-get update -qq && apt-get install -yqq /dist/*.deb >/dev/null 2>&1
+              apt-get update -qq
+              apt-get install -yqq /dist/*.deb >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
               ldd /opt/Manor/manor-desktop > /tmp/libs
-              ! grep "not found" /tmp/libs
+              if grep "not found" /tmp/libs; then exit 1; fi
             '
           done
 

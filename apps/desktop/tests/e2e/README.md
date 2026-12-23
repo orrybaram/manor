@@ -233,12 +233,9 @@ node scripts/test-remote-e2e.mjs --playwright-only --no-build -- --grep ports
   (`installRemoteStubs`, `setRemoteGhPrs`; `helpers/fake-gh.ts` builds it).
 - `manor-e2e-agent` ends with `exec awk`, not a shell loop: the host server
   reads a pane's foreground process, and a shell reads as "agent exited".
-- **Known failures on Linux** (they fail on `main` too): the two
-  `read-state.spec.ts` dock-badge tests (`app.dock` is macOS-only),
-  `pr-badge-matrix.spec.ts`, `sidebar-pr-tweaks.spec.ts`'s big test, and
-  `remote-host.spec.ts`
-  "laptop closed … one notification". The list is
-  in `docs/remote-hosts.md#testing`.
+- **Known failure on Linux** (it fails on `main` too): `remote-host.spec.ts`
+  "laptop closed … one notification". The list is in
+  `docs/remote-hosts.md#testing`.
 - The launched app keeps `MANOR_E2E_SSH_CONFIG` through the fixture's
   `MANOR_*` scrub. Manor's managed ssh config includes that file ahead of
   `~/.ssh/config` (a test-only hook). See `docs/remote-hosts.md#testing`.

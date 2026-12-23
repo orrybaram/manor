@@ -1,0 +1,106 @@
+# The Linux desktop app as people get it: package the AppImage and the .deb on
+# both arches, install the .deb, and run the packaged-app specs against each.
+# Split out of ci.yml so only PRs that touch packaging pay for it. release.yml
+# builds the same way from a tag. Run it by hand from the Actions tab for any
+# branch.
+
+name: Linux package
+
+on:
+  pull_request:
+    paths: &paths
+      - apps/desktop/package.json
+      - apps/desktop/scripts/after-pack.mjs
+      - apps/desktop/scripts/build-manor-pty.mjs
+      - apps/desktop/electron/appimage-env.ts
+      - apps/desktop/electron/main.ts
+      - apps/desktop/electron/updater.ts
+      - apps/desktop/electron/platform/electron-secret-box.ts
+      - apps/desktop/electron/terminal-host/bootstrap-host.ts
+      - apps/desktop/electron/terminal-host/transport-local.ts
+      - apps/desktop/tests/e2e/fixtures.ts
+      - apps/desktop/tests/e2e/packaged-linux.spec.ts
+      - .github/workflows/linux-package.yml
+      - .github/workflows/release.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-package-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: |
+          (cd native/manor-pty && rustup toolchain install)
+          pnpm exec vite build
+          node scripts/build-manor-pty.mjs --linux-only
+          node scripts/build-host-tarball.mjs
+
+      - name: Package
+        run: pnpm exec electron-builder --linux --${{ matrix.arch }} --publish never
+
+      - name: Check what ships
+        run: |
+          set -euo pipefail
+          ls -l dist/*.AppImage dist/*.deb
+          grep -h 'url:' dist/latest-linux*.yml | tee /dev/stderr | wc -l | grep -qx 2
+          # Installed by root: nobody else may write to it.
+          if dpkg-deb -c dist/*.deb | grep -v '^l' | grep -E '^.{5}w|^.{8}w'; then exit 1; fi
+          dpkg-deb -c dist/*.deb | grep -c 'app.asar.unpacked/dist-electron/manor-pty-' | grep -qx 1
+
+      - name: Install the .deb
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb zsh ./dist/*.deb
+
+      - name: Test the AppImage
+        run: MANOR_E2E_EXECUTABLE="$(ls "$PWD"/dist/*.AppImage)" xvfb-run -a pnpm exec playwright test packaged-linux daemon-survives-quit agent-status --workers 2 --retries 1
+
+      - name: Test the installed .deb
+        run: MANOR_E2E_EXECUTABLE=/usr/bin/manor-desktop xvfb-run -a pnpm exec playwright test packaged-linux daemon-survives-quit agent-status --workers 2 --retries 1
+
+      - name: Upload the packages and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.deb
+            apps/desktop/test-results/**/*.png
+          retention-days: 7

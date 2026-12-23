@@ -7,6 +7,7 @@
 <p align="center">
   <span><img src="https://img.shields.io/github/package-json/v/orrybaram/manor" alt="Version" /></span>
   <a href="https://github.com/orrybaram/manor/releases/latest/download/Manor-arm64.dmg"><img src="https://img.shields.io/github/v/release/orrybaram/manor?label=Download%20for%20Mac&logo=apple" alt="Download for Mac" /></a>
+  <a href="#download"><img src="https://img.shields.io/badge/Download%20for%20Linux-.deb%20%7C%20AppImage-informational?logo=linux&logoColor=white" alt="Download for Linux" /></a>
 </p>
 
 <br />
@@ -124,7 +125,30 @@ Per-project themes with hundreds of options. Matches your Ghostty config automat
 
 ### Download
 
-[**Download the latest `.dmg`**](https://github.com/orrybaram/manor/releases/latest/download/Manor-arm64.dmg) (Apple Silicon) — or browse [all releases](https://github.com/orrybaram/manor/releases).
+| | |
+| --- | --- |
+| **macOS** (Apple Silicon) | [`.dmg`](https://github.com/orrybaram/manor/releases/latest/download/Manor-arm64.dmg) |
+| **Ubuntu, Debian** | [`.deb` for x64](https://github.com/orrybaram/manor/releases/latest/download/Manor-amd64.deb) · [`.deb` for arm64](https://github.com/orrybaram/manor/releases/latest/download/Manor-arm64.deb) |
+| **Other Linux** | [AppImage for x64](https://github.com/orrybaram/manor/releases/latest/download/Manor-x86_64.AppImage) · [AppImage for arm64](https://github.com/orrybaram/manor/releases/latest/download/Manor-arm64.AppImage) |
+
+Or browse [all releases](https://github.com/orrybaram/manor/releases).
+
+#### On Linux
+
+Needs Ubuntu 22.04, Debian 12 or anything as recent.
+
+```bash
+# .deb
+sudo apt install ./Manor-amd64.deb
+
+# AppImage
+chmod +x Manor-x86_64.AppImage && ./Manor-x86_64.AppImage
+```
+
+- **Prefer the `.deb` on Ubuntu.** Ubuntu 23.10 and later stop an AppImage from using Chromium's sandbox, so Manor's AppImage runs without it there. The `.deb` installs the AppArmor profile that allows it.
+- **Updates** arrive in the app either way. The `.deb` asks for your password when you choose *Restart now*.
+- **Saving a Linear key or pairing a phone** needs a system keyring, such as GNOME Keyring or KWallet.
+- The app's command is `manor-desktop`; `manor` is the [CLI](#agent-cli) inside Manor's terminals.
 
 ### Prerequisites
 
@@ -172,6 +196,8 @@ manor git-diff
 ## Distribution
 
 `pnpm package` produces a signed, notarized `.dmg`/`.zip` for release. It requires Apple Developer credentials — **most contributors only need `pnpm dev`.**
+
+On Linux, `pnpm --filter manor package` produces the AppImage and `.deb` in `apps/desktop/dist/`. It needs `rustup` and no credentials.
 
 Create a `.env` file from the provided example and fill in your Apple Developer credentials:
 

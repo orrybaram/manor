@@ -33,6 +33,8 @@ export interface FakePr {
   reviewDecision: string | null;
   updatedAt: string;
   autoMergeRequest: unknown;
+  /** Sits in the repository's merge queue. */
+  isInMergeQueue?: boolean;
   statusCheckRollup: FakeCheck[];
   mergeable?: string;
   /** The branch is in a fork. */
@@ -102,7 +104,6 @@ function toGraphqlPr({ statusCheckRollup, ...pr }: FakePr): unknown {
 }
 
 const QUIET_CONVERSATION = {
-  isInMergeQueue: false,
   reviewThreads: { nodes: [] },
   comments: { totalCount: 0, nodes: [] },
   reviews: { totalCount: 0, nodes: [] },

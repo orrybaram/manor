@@ -1,6 +1,5 @@
 import fs from "fs";
 import path from "path";
-import os from "os";
 import { execSync } from "child_process";
 import { type ElectronApplication, type Page } from "@playwright/test";
 import { killApp, launchApp, test as base, expect } from "./fixtures";
@@ -15,7 +14,7 @@ import { installFakeGh, type FakePr } from "./helpers/fake-gh";
  * the rest — nothing reaches in to fabricate a badge. Each row is checked
  * three ways: the readiness the badge advertises, the lucide icon it drew,
  * and whether that icon is actually animating. The run writes a
- * self-contained report to the Desktop.
+ * self-contained report to the test's output folder.
  */
 
 function fakePr(c: Case): FakePr {
@@ -30,6 +29,7 @@ function fakePr(c: Case): FakePr {
     reviewDecision: c.reviewDecision,
     updatedAt: "2026-09-08T10:00:00Z",
     autoMergeRequest: c.autoMerge ? { enabledAt: "2026-09-08T10:00:00Z" } : null,
+    isInMergeQueue: c.inMergeQueue === true,
     statusCheckRollup: c.rollup,
     mergeable: c.conflicting ? "CONFLICTING" : "MERGEABLE",
   };
@@ -51,7 +51,6 @@ function conversation(c: Case): unknown {
     },
   }));
   return {
-    isInMergeQueue: c.inMergeQueue === true,
     reviewThreads: { nodes: threads },
     comments: { totalCount: 0, nodes: [] },
     reviews: { totalCount: 0, nodes: [] },
@@ -230,7 +229,8 @@ test("every PR badge state, rendered by the app", async ({ app, window }) => {
   );
   await conflictBadge.hover();
   const popover = window.getByRole("dialog");
-  await expect(popover.getByText("Merge conflicts")).toBeVisible({
+  // Exact: the footer's "Resolve the merge conflicts first" loads after it.
+  await expect(popover.getByText("Merge conflicts", { exact: true })).toBeVisible({
     timeout: 5_000,
   });
   const popoverShot = await popover.screenshot({ animations: "disabled" });
@@ -252,12 +252,11 @@ test("every PR badge state, rendered by the app", async ({ app, window }) => {
     reportRows.push(reportRow(c, o, spinning));
   }
 
-  const out = path.join(os.homedir(), "Desktop");
-  fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, "pr-badge-matrix.png"), sidebar);
-  fs.writeFileSync(path.join(out, "pr-badge-conflicts-popover.png"), popoverShot);
+  const info = test.info();
+  fs.writeFileSync(info.outputPath("pr-badge-matrix.png"), sidebar);
+  fs.writeFileSync(info.outputPath("pr-badge-conflicts-popover.png"), popoverShot);
   fs.writeFileSync(
-    path.join(out, "pr-badge-matrix.html"),
+    info.outputPath("pr-badge-matrix.html"),
     reportHtml(reportRows, sidebar.toString("base64")),
   );
 });

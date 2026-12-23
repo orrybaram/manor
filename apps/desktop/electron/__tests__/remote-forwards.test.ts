@@ -133,6 +133,10 @@ describe("RemoteForwards", () => {
     await flush();
     expect(forwards.localPort("box", 3000)).toBe(60000);
     expect(onMoved).toHaveBeenCalledTimes(2);
+    // Opened again after it was stopped, it is.
+    forwards.release("box", 3000);
+    await forwards.ensure("box", 3000);
+    expect(onMoved).toHaveBeenCalledTimes(3);
   });
 
   it("creates a forward once per (host, port) and caches it", async () => {

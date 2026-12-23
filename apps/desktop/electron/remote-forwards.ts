@@ -73,6 +73,8 @@ interface ForwardEntry {
   provider: HostProvider | null;
   /** The local port the last forward had — preferred when recreating. */
   lastLocalPort: number | null;
+  /** The local port `onMoved` last told of, until the forward is let go. */
+  told: number | null;
   pending: Promise<number> | null;
   /** The provider `pending` is asking. */
   pendingProvider: HostProvider | null;
@@ -141,6 +143,7 @@ export class RemoteForwards {
         forward: null,
         provider: null,
         lastLocalPort: null,
+        told: null,
         pending: null,
         pendingProvider: null,
         released: false,
@@ -210,6 +213,7 @@ export class RemoteForwards {
     const entry = this.hosts.get(hostId)?.get(remotePort);
     if (!entry) return;
     entry.released = true;
+    entry.told = null;
     if (this.drop(entry)) this.emitChange();
   }
 
@@ -270,7 +274,6 @@ export class RemoteForwards {
   ): Promise<number> {
     const generation = entry.generation;
     const opts: { preferredLocalPort?: number; remoteHost?: string } = {};
-    const previous = entry.lastLocalPort;
     if (entry.lastLocalPort !== null && !exact) opts.preferredLocalPort = entry.lastLocalPort;
     else if (exact || entry.remotePort >= FIRST_UNPRIVILEGED_PORT) opts.preferredLocalPort = entry.remotePort;
     if (entry.remoteHost) opts.remoteHost = entry.remoteHost;
@@ -297,7 +300,8 @@ export class RemoteForwards {
         entry.lastLocalPort = forward.localPort;
         this.byLocalPort.set(forward.localPort, { hostId, remotePort: entry.remotePort });
         this.emitChange();
-        if (forward.localPort !== entry.remotePort && forward.localPort !== previous) {
+        if (forward.localPort !== entry.remotePort && forward.localPort !== entry.told) {
+          entry.told = forward.localPort;
           this.emitMoved({
             hostId,
             remotePort: entry.remotePort,

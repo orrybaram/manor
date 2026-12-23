@@ -182,6 +182,15 @@ test("a link in a remote terminal opens the host's server, and its workspace's w
   await window.getByRole("menuitem", { name: "Stop Forwarding Workspace" }).click();
   await expect(window.getByTestId("port-forward-mark")).toHaveCount(0);
   await expect.poll(() => listensHere(WEB)).toBe(false);
+
+  // Opening the one whose port is taken here says where it opened.
+  await modifierClickText(window, paneId, `http://0.0.0.0:${CLASH}/`);
+  await expect.poll(() => openedUrls(app)).toHaveLength(3);
+  const direct = (await openedUrls(app))[2];
+  expect(direct).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+  expect(await (await request.get(direct)).text()).toBe("clash, on the box");
+  await expect(window.getByText(`Opened at ${direct.slice(0, -1)}.`)).toBeVisible();
+  await shoot(window, testInfo, "moved-light");
 });
 
 test("a page that calls a second server works in a Manor browser split", async ({
@@ -305,7 +314,20 @@ test("a program on the host opens a page here, once the user allows it", async (
   await closeSettings(window);
   expect(await openPage("https://example.com/four", "FOUR")).toBe("1");
   expect(await paneText(window, paneId)).toContain("https://example.com/four");
+  expect(await paneText(window, paneId)).toContain("Manor didn't open this page: this host is set");
   await shoot(window, testInfo, "blocked-dark");
+  expect(await openedUrls(app)).toHaveLength(4);
+
+  // Asking again, and answered with Block: the next one is refused.
+  await openSettings(window);
+  await window.getByTestId("settings-nav-hosts").click();
+  await window.getByTestId("host-entry").getByRole("button").first().click();
+  await policy.selectOption("ask");
+  await closeSettings(window);
+  expect(await openPage("https://example.com/ask", "AGAIN")).toBe("0");
+  await window.getByRole("button", { name: "Block", exact: true }).click();
+  await expect(prompt(window)).toBeHidden();
+  expect(await openPage("https://example.com/no", "BLOCKED")).toBe("1");
   expect(await openedUrls(app)).toHaveLength(4);
 
   // No desktop connected: the program is told, with the URL.

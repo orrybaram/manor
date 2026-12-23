@@ -132,6 +132,7 @@ export function toastForwardMoved({
     detail: alongside
       ? `A page from ${host} that uses port ${remotePort} reaches this machine's server instead.`
       : `Opened at http://127.0.0.1:${localPort}.`,
+    autoExpand: true,
   });
 }
 

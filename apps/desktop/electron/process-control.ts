@@ -102,7 +102,8 @@ export async function listProcesses({
     }
   }
 
-  const rawPorts = await portScanner.scanNow();
+  // Without the forwarded ports whose process isn't known.
+  const rawPorts = (await portScanner.scanNow()).filter((p) => p.pid !== 0);
   const ports: ActivePort[] = rawPorts;
 
   return {
@@ -192,6 +193,8 @@ export async function killAllProcesses({
   try {
     const ports = await portScanner.scanNow();
     for (const port of ports) {
+      // A forwarded port whose process isn't known.
+      if (port.pid === 0) continue;
       try {
         await backend.ports.kill(port.pid);
       } catch {

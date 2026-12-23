@@ -13,6 +13,7 @@
  * reach here: the bridge forwards them to its host (`BridgeForward`).
  */
 
+import type { OpenUrlPolicy } from "../remote-open";
 import type { PaneEnding } from "../layout/layout-store";
 import crypto from "node:crypto";
 
@@ -487,6 +488,24 @@ export class ProjectManager {
 
   setHostSupervised(hostId: string, on: boolean): void {
     this.hosts.setSupervise(hostId, on);
+  }
+
+  /** Whether `hostId`'s programs may open pages in this machine's browser. */
+  hostOpenUrls(hostId: string): OpenUrlPolicy {
+    return this.hosts.openUrls(hostId);
+  }
+
+  setHostOpenUrls(hostId: string, policy: OpenUrlPolicy): void {
+    this.hosts.setOpenUrls(hostId, policy);
+  }
+
+  /** `RemoteForwards`' `LinkedPorts`, kept in each host's record. */
+  hasLinkedPort(hostId: string, port: number): boolean {
+    return this.hosts.hasLinkedPort(hostId, port);
+  }
+
+  addLinkedPort(hostId: string, port: number): void {
+    this.hosts.addLinkedPort(hostId, port);
   }
 
   /** The host profile `hostId` was made from, if any. */

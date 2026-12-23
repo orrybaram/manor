@@ -10,6 +10,12 @@
  * the boundary and wires the two together.
  */
 
+import {
+  OPEN_URL_ANSWERS,
+  OPEN_URL_POLICIES,
+  type OpenUrlAnswer,
+  type OpenUrlPolicy,
+} from "../../remote-open";
 import crypto from "node:crypto";
 import { assertBoolean, assertString } from "../../ipc-validate";
 import { assertValidTarget } from "../../terminal-host/ssh-config";
@@ -359,6 +365,8 @@ export interface HostServerView {
    * this desktop's devices are paired here too. On by default.
    */
   linkPhones: boolean;
+  /** Whether the host's programs may open pages in this machine's browser. */
+  openUrls: OpenUrlPolicy;
   /** The ids, among `devices`, of pairings this desktop minted ("via This Mac"). */
   linkedDeviceIds: string[];
   /**
@@ -431,6 +439,7 @@ export async function hostsServerStatus(
   const { state } = client;
   const links = {
     linkPhones: ctx.deps.projectManager.hostLinksPhones(hostId),
+    openUrls: ctx.deps.projectManager.hostOpenUrls(hostId),
     linkedDeviceIds: ctx.deps.hostLinks?.linkedOn(hostId) ?? [],
     blockedDevices: (ctx.deps.hostLinks?.blockedOn(hostId) ?? []).map(({ deviceId, label }) => ({
       id: deviceId,
@@ -636,6 +645,30 @@ export async function hostsSetLinkPhones(
   publishRendererBroadcast("hosts", "pairingChanged", hostId);
 }
 
+/** "Programs on <host> can open pages": ask, always or never. */
+export function hostsSetOpenUrls(
+  ctx: HandlerCtx<ServerDeps>,
+  hostId: string,
+  policy: OpenUrlPolicy,
+): void {
+  assertString(hostId, "hosts:setOpenUrls.hostId");
+  if (!OPEN_URL_POLICIES.includes(policy)) throw new Error("hosts:setOpenUrls.policy is unknown");
+  ctx.deps.projectManager.setHostOpenUrls(hostId, policy);
+  ctx.deps.remoteOpens?.policySet(hostId, policy);
+  publishRendererBroadcast("hosts", "pairingChanged", hostId);
+}
+
+/** The user's answer to an `openUrl` event's question. */
+export async function hostsAnswerOpenUrl(
+  ctx: HandlerCtx<ServerDeps>,
+  id: string,
+  answer: OpenUrlAnswer,
+): Promise<void> {
+  assertString(id, "hosts:answerOpenUrl.id");
+  if (!OPEN_URL_ANSWERS.includes(answer)) throw new Error("hosts:answerOpenUrl.answer is unknown");
+  await ctx.deps.remoteOpens?.answer(id, answer);
+}
+
 /**
  * Wire the two host broadcasts, once, at boot (`app-lifecycle.ts`).
  *
@@ -715,6 +748,9 @@ export const hosts = {
   // Turning it off revokes phones on the host; on lets the desktop pair its
   // own there. The same grant as `pairDevice`, so local too.
   setLinkPhones: method(hostsSetLinkPhones, { localOnly: true, mutating: true }),
+  // Consent for this machine's browser: given at this machine only.
+  setOpenUrls: method(hostsSetOpenUrls, { localOnly: true, mutating: true, route: LOCAL_ROUTE }),
+  answerOpenUrl: method(hostsAnswerOpenUrl, { localOnly: true, mutating: true, route: LOCAL_ROUTE }),
   // Writes systemd units (or LaunchAgents) onto the host and runs its
   // commands there: the owner's call, and home's, which holds the transport.
   setSupervised: method(hostsSetSupervised, { localOnly: true, mutating: true, route: LOCAL_ROUTE }),

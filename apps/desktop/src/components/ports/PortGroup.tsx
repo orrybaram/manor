@@ -19,6 +19,8 @@ export function PortGroup(props: PortGroupProps) {
     if (found) selectWorkspace(found.project.id, found.index);
   }, [group.key, selectWorkspace]);
 
+  const forwardedCount = group.ports.filter((p) => p.forwardedPort !== undefined).length;
+
   return (
     <div className={styles.portGroup}>
       {group.branch && (
@@ -47,7 +49,7 @@ export function PortGroup(props: PortGroupProps) {
         </div>
       )}
       {group.ports.map((port) => (
-        <PortBadge key={port.port} port={port} />
+        <PortBadge key={port.port} port={port} canStopWorkspace={forwardedCount > 1} />
       ))}
     </div>
   );

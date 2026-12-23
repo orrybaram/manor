@@ -443,6 +443,8 @@ describe("the bridge's LOCAL_ONLY", () => {
         "hosts.setLinearOnHost",
         // Lets the desktop pair its phones on a host, or revokes them.
         "hosts.setLinkPhones",
+        "hosts.setOpenUrls",
+        "hosts.answerOpenUrl",
         // Stopping a box is the desktop user's call; waking one
         // is not refused, since a phone wakes a host through home.
         "hosts.stop",

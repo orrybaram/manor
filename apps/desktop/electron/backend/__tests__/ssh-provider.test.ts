@@ -128,6 +128,28 @@ describe("SshHostProvider", () => {
     expect(calls[0]).toContain("127.0.0.1:41000:127.0.0.1:3000");
   });
 
+  it("takes another port when the preferred one goes between the check and the forward", async () => {
+    transport.managedConfig();
+    const isPortFree = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+    const refuseFirst = vi.fn((command: string, args: string[]) => {
+      const child = spawn(command, args);
+      if (calls.length === 1) exitCode = 0;
+      return child;
+    });
+    exitCode = 255;
+    const provider = new SshHostProvider("me@box", {
+      transport,
+      spawn: refuseFirst as never,
+      findFreePort: async () => 54321,
+      isPortFree,
+    });
+    expect((await provider.forwardPort(3000, { preferredLocalPort: 3000 })).localPort).toBe(54321);
+    expect(calls.map((args) => args[5])).toEqual([
+      "127.0.0.1:3000:127.0.0.1:3000",
+      "127.0.0.1:54321:127.0.0.1:3000",
+    ]);
+  });
+
   it("cancels every live forward on dispose", async () => {
     transport.managedConfig();
     let next = 40000;

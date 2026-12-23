@@ -26,7 +26,7 @@ import {
 import { absoluteFilePath } from "../lib/file-location";
 import { ownerOf } from "../lib/workspace-directory";
 import { configureHelperTextarea } from "../terminal/helper-textarea";
-import { openExternal } from "../lib/open-external";
+import { openLinkExternally } from "../lib/port-forward-open";
 import { openFileBeside, splitDirectionBeside } from "../lib/open-in-file-pane";
 import { isWebApp } from "../lib/platform";
 import { handleBridgeUnavailable } from "../lib/bridge-unavailable-toast";
@@ -297,7 +297,7 @@ export function useTerminalLifecycle(
           ...(currentTheme ? { theme: currentTheme } : {}),
           linkHandler: {
             activate: (_event, text) => {
-              openExternal(text);
+              openLinkExternally(paneId, text);
             },
             hover: linkHover.hover,
             leave: linkHover.leave,
@@ -403,7 +403,7 @@ export function useTerminalLifecycle(
         t.loadAddon(
           new WebLinksAddon(
             (_event, url) => {
-              openExternal(url);
+              openLinkExternally(paneId, url);
             },
             { hover: linkHover.hover, leave: linkHover.leave },
           ),

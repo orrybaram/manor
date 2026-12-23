@@ -508,6 +508,20 @@ export class BridgeServer<D extends BridgeServerDeps> {
   }
 
   /**
+   * The desktop's owner channel listening to `ns.event`, the latest if
+   * several do; null when none does. Never a device or a viewer stream.
+   */
+  ownerSubscriber(ns: string, event: string): string | null {
+    const name = `${ns}.${event}`;
+    let latest: string | null = null;
+    for (const [id, { connection, subscriptions }] of this.connections) {
+      if (connection.callerClass !== "owner" || connection.viewer) continue;
+      if (subscriptions.has(name)) latest = id;
+    }
+    return latest;
+  }
+
+  /**
    * Who is subscribed to `ns.event` at any key, by kind of viewer: a desktop window's viewer stream, a paired device, and the owner
    * channel (main forwarding a pane it watches for another window).
    */

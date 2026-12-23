@@ -36,6 +36,7 @@ import type {
   RelayedControlRequest,
 } from "../terminal-host/control-relay-listener";
 import type { StreamCommand, StreamEvent } from "../terminal-host/types";
+import type { OpenUrlRelay } from "./open-url";
 import { PENDING_MESSAGE, type OwnershipState } from "./ownership";
 
 export interface RemoteControlRoute {
@@ -203,6 +204,8 @@ function pending(): ControlRelayResult {
 
 export interface CliRelayDeps {
   routes: ServerRouteDeps;
+  /** Opens a page for a program on the box, in the desktop's browser. */
+  openUrl?: Pick<OpenUrlRelay, "request">;
   ownership: Pick<OwnershipState, "current">;
 }
 
@@ -219,6 +222,10 @@ export async function answerCliRequest(
   const method = req.method.toUpperCase();
   const url = parsePath(req.path);
   if (!url) return { status: 400, body: { error: `Invalid path: ${req.path}` } };
+  // Not a route: only the box's programs ask for it, and the desktop answers.
+  if (deps.openUrl && method === "POST" && normalize(url.pathname) === "/open-url") {
+    return deps.openUrl.request(req.body);
+  }
   if (!isRemoteAllowed(method, url.pathname)) {
     const [first = ""] = url.pathname.split("/").filter(Boolean);
     const what = `${method} ${normalize(url.pathname)}`;

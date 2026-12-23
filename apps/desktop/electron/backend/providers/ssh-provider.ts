@@ -24,6 +24,7 @@ import { remoteHostEnsurer, type BootstrapProgress } from "../remote-bootstrap";
 import {
   assertPort,
   ConnectOutcome,
+  isLocalPortFree,
   preferredLocalPort,
   type RemoteLoopback,
 } from "./connect-and-forward";
@@ -48,18 +49,6 @@ function findFreeLocalPort(): Promise<number> {
         if (port > 0) resolve(port);
         else reject(new Error("Could not allocate a local port"));
       });
-    });
-  });
-}
-
-/** Whether `port` on loopback can be bound right now. Racy, like the above. */
-function isLocalPortFree(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.unref();
-    server.once("error", () => resolve(false));
-    server.listen(port, "127.0.0.1", () => {
-      server.close(() => resolve(true));
     });
   });
 }
@@ -201,8 +190,26 @@ export class SshHostProvider implements HostProvider {
     }
     const generation = this.generation;
     const preferred = preferredLocalPort(opts?.preferredLocalPort, this.forwards);
-    const localPort =
-      preferred !== null && (await this.isPortFree(preferred)) ? preferred : await this.findFreePort();
+    if (preferred !== null && (await this.isPortFree(preferred))) {
+      try {
+        return await this.forwardOn(preferred, remotePort, remoteHost, configPath, generation);
+      } catch (err) {
+        // Taken since the check, by another host's forward say.
+        if (generation !== this.generation || (await this.isPortFree(preferred))) throw err;
+      }
+    }
+    const localPort = await this.findFreePort();
+    return this.forwardOn(localPort, remotePort, remoteHost, configPath, generation);
+  }
+
+  /** `forwardPort` onto `localPort`; rejects when ssh can't listen there. */
+  private async forwardOn(
+    localPort: number,
+    remotePort: number,
+    remoteHost: RemoteLoopback,
+    configPath: string,
+    generation: number,
+  ): Promise<PortForward> {
     assertPort(localPort, "local");
     const cancelArgs = buildControlArgs(
       configPath,

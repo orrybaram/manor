@@ -1,3 +1,4 @@
+import * as net from "node:net";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   RemoteForwards,
@@ -108,9 +109,34 @@ describe("RemoteForwards", () => {
 
   beforeEach(() => {
     reg = fakeRegistry();
-    box = fakeProvider();
+    // Ports the tests forward elsewhere, so each forward has a number of its own.
+    box = fakeProvider({ taken: new Set([3000, 4000]) });
     reg.set("box", "connected", box.provider);
     forwards = new RemoteForwards(reg.registry);
+  });
+
+  it("keeps the remote port's number, and says when it can't", async () => {
+    const onMoved = vi.fn();
+    forwards.onMoved(onMoved);
+    expect(await forwards.ensure("box", 5173)).toBe(5173);
+    expect(onMoved).not.toHaveBeenCalled();
+    // Taken here, or below 1024.
+    expect(await forwards.ensure("box", 3000)).toBe(60000);
+    expect(await forwards.ensure("box", 80)).toBe(60001);
+    expect(onMoved.mock.calls).toEqual([
+      [{ hostId: "box", remotePort: 3000, localPort: 60000, alongside: false }],
+      [{ hostId: "box", remotePort: 80, localPort: 60001, alongside: false }],
+    ]);
+    // Coming back where it was is not news.
+    reg.set("box", "reconnecting");
+    reg.set("box", "connected");
+    await flush();
+    expect(forwards.localPort("box", 3000)).toBe(60000);
+    expect(onMoved).toHaveBeenCalledTimes(2);
+    // Opened again after it was stopped, it is.
+    forwards.release("box", 3000);
+    await forwards.ensure("box", 3000);
+    expect(onMoved).toHaveBeenCalledTimes(3);
   });
 
   it("creates a forward once per (host, port) and caches it", async () => {
@@ -152,15 +178,18 @@ describe("RemoteForwards", () => {
   });
 
   it("takes another local port when the old one was taken meanwhile", async () => {
-    const taken = new Set<number>();
+    const taken = new Set([3000]);
     const box2 = fakeProvider({ taken });
     reg.set("box2", "connected", box2.provider);
     await forwards.ensure("box2", 3000);
+    const onMoved = vi.fn();
+    forwards.onMoved(onMoved);
     reg.set("box2", "disconnected");
     taken.add(60000);
     reg.set("box2", "connected");
     await flush();
     expect(forwards.localPort("box2", 3000)).toBe(60001);
+    expect(onMoved).toHaveBeenCalledWith({ hostId: "box2", remotePort: 3000, localPort: 60001, alongside: false });
   });
 
   it("rejects while the host is not connected, then forwards once it is", async () => {
@@ -171,6 +200,45 @@ describe("RemoteForwards", () => {
     reg.set("box", "connected");
     await flush();
     expect(forwards.localPort("box", 3000)).toBe(60000);
+  });
+
+  it("keeps a released forward down over a reconnect, until it is asked for", async () => {
+    await forwards.ensure("box", 5173);
+    await forwards.ensure("box", 3000);
+    forwards.release("box", 5173);
+    expect(box.live.has(5173)).toBe(false);
+    reg.set("box", "reconnecting");
+    reg.set("box", "connected");
+    await flush();
+    expect(forwards.forwarded("box")).toEqual([{ remotePort: 3000, localPort: 60000 }]);
+    expect(await forwards.ensure("box", 5173)).toBe(5173);
+  });
+
+  it("still knows a port as the host's while its forward is down, or once linked to", async () => {
+    const linked = new Set(["box:8080"]);
+    const known = new RemoteForwards(reg.registry, {
+      has: (h, p) => linked.has(`${h}:${p}`),
+      add: (h, p) => void linked.add(`${h}:${p}`),
+    });
+    await known.ensure("box", 5173);
+    reg.set("box", "reconnecting");
+    expect(known.localPort("box", 5173)).toBeUndefined();
+    expect(known.knownRemotePort("box", 5173)).toBe(5173);
+    expect(known.knownRemotePort("box", 8080)).toBe(8080);
+    expect(known.knownRemotePort("box", 9999)).toBeUndefined();
+    known.noteLinked("box", 9999);
+    expect(known.knownRemotePort("box", 9999)).toBe(9999);
+    known.dispose();
+  });
+
+  it("rejects rather than move a forward that must keep its number", async () => {
+    const taken = fakeProvider({ taken: new Set([5173]) });
+    reg.set("box", "connected", taken.provider);
+    const moved = vi.fn();
+    forwards.onMoved(moved);
+    await expect(forwards.ensure("box", 5173, { exact: new Error("in use") })).rejects.toThrow("in use");
+    expect(taken.live.size).toBe(0);
+    expect(moved).not.toHaveBeenCalled();
   });
 
   it("disposes a forward that lands after its host went away", async () => {
@@ -266,19 +334,19 @@ describe("RemoteForwards", () => {
 
   it("forwards to [::1] when told the port listens only there, and moves when that changes", async () => {
     await forwards.ensure("box", 3000, { remoteHost: "::1" });
-    expect(box.calls[0]).toEqual({ remotePort: 3000, preferredLocalPort: undefined, remoteHost: "::1" });
+    expect(box.calls[0]).toEqual({ remotePort: 3000, preferredLocalPort: 3000, remoteHost: "::1" });
     // Without opts, what was said before stands.
     await forwards.ensure("box", 3000);
     expect(box.calls).toHaveLength(1);
     // The server moved to 127.0.0.1: the old forward is replaced.
-    await forwards.ensure("box", 3000, {});
+    await forwards.ensure("box", 3000, { remoteHost: undefined });
     expect(box.calls).toHaveLength(2);
     expect(box.calls[1]).toEqual({ remotePort: 3000, preferredLocalPort: 60000 });
     expect(box.live.size).toBe(1);
   });
 
   it("traces local ports, current and past, back to their remote port", async () => {
-    const taken = new Set<number>();
+    const taken = new Set([3000]);
     const box2 = fakeProvider({ taken });
     reg.set("box2", "connected", box2.provider);
     await forwards.ensure("box2", 3000);
@@ -348,6 +416,26 @@ describe("resolveRemotePortUrl", () => {
       "http://127.0.0.1:49999/",
     );
     expect(ensure).toHaveBeenLastCalledWith(9999, undefined);
+  });
+
+  it("avoids `localhost` once a server here has the port on ::1", async (ctx) => {
+    const here = net.createServer();
+    const port = await new Promise<number>((resolve) => {
+      here.once("error", () => resolve(0));
+      here.listen(0, "::1", () => resolve((here.address() as net.AddressInfo).port));
+    });
+    if (!port) return ctx.skip();
+    try {
+      const url = `http://localhost:${port}/a`;
+      const same = async (p: number) => p;
+      expect(await resolveRemotePortUrl(url, [], same, (p) => p)).toBe(`http://127.0.0.1:${port}/a`);
+    } finally {
+      here.close();
+    }
+    const url = `http://127.0.0.1:${port}/a`;
+    expect(await resolveRemotePortUrl(url, [], async (p) => p, (p) => p)).toBe(
+      `http://localhost:${port}/a`,
+    );
   });
 
   it("leaves ports the scan did not report alone", async () => {

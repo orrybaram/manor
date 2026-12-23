@@ -158,6 +158,17 @@ _Avoid_: preset, cluster config, environment
 A **Host** made for one project ("In a new pod"), marked by `forProject`.
 _Avoid_: dedicated host, project host, workspace pod
 
+**Forward**:
+A port on this machine that reaches one port on a remote **Host**'s loopback, at the
+same number when that is free here. Opening one server of a workspace forwards all of its
+ports. A forward on another number has *moved*.
+_Avoid_: tunnel, mapping, proxy (portless is the proxy)
+
+**Remote open**:
+A program on a remote **Host** asking for a page in this machine's browser, through the
+`BROWSER` its panes get. The desktop decides, by that host's setting: ask, always or never.
+_Avoid_: browser hook, open request, link (a link is clicked here)
+
 **Supervisor**:
 What keeps a **Host**'s **Daemon** and **Host server** running across a reboot
 (systemd, launchd, or `manor-host supervise`).

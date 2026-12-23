@@ -202,6 +202,11 @@ export function remoteControlPortFile(): string {
   return path.join(remoteNamespaceDir(), "control-port");
 }
 
+/** The script a remote pane's `BROWSER` names (`terminal-host/open-url.ts`). */
+export function remoteOpenUrlFile(): string {
+  return path.join(remoteNamespaceDir(), "open-url");
+}
+
 /**
  * The host server's state: a headless Manor server beside the
  * `remote` daemon, for the phone to reach with the laptop's lid closed. Kept

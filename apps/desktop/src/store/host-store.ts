@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { HostServerView } from "../electron.d";
+import type { HostServerView, OpenUrlPolicy } from "../electron.d";
 import { liveValue } from "../bridge/resync";
 import { provideHostLookups } from "../bridge/host-lookups";
 import { hostName } from "../lib/hosts";
@@ -121,6 +121,8 @@ interface HostState {
    * the pairings this desktop minted there.
    */
   setLinkPhones: (hostId: string, on: boolean) => Promise<void>;
+  /** "Programs on <host> can open pages in your browser". */
+  setOpenUrls: (hostId: string, policy: OpenUrlPolicy) => Promise<void>;
   /** Registers a new remote host and starts connecting it in the background. */
   addHost: (target: string) => Promise<{ hostId: string; spec: HostSpec }>;
   retryConnect: (hostId: string) => Promise<void>;
@@ -169,6 +171,7 @@ export const useHostStore = create<HostState>((set) => {
         status: null,
         devices: [],
         linkPhones: true,
+        openUrls: "ask",
         linkedDeviceIds: [],
         blockedDevices: [],
         supervisor: null,
@@ -200,6 +203,19 @@ export const useHostStore = create<HostState>((set) => {
       });
       try {
         await window.electronAPI.hosts.setLinkPhones(hostId, on);
+      } finally {
+        void refreshServer(hostId);
+      }
+    },
+
+    setOpenUrls: async (hostId: string, policy: OpenUrlPolicy) => {
+      // Shown at once; the `pairingChanged` that follows brings the rest.
+      set((s) => {
+        const view = s.servers[hostId];
+        return view ? { servers: { ...s.servers, [hostId]: { ...view, openUrls: policy } } } : {};
+      });
+      try {
+        await window.electronAPI.hosts.setOpenUrls(hostId, policy);
       } finally {
         void refreshServer(hostId);
       }

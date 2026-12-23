@@ -108,6 +108,28 @@
   font-size: 10.5px;
 }
 
+/* A remote port that is forwarded: the mark alone when it kept its number here. */
+.portForward {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.portForwardMoved {
+  color: var(--yellow, #d29922);
+}
+
+/* After a forward mark, which already took the row's free space. */
+.portForward + a .portOpen {
+  margin-left: 2px;
+}
+
 .portOpen {
   color: var(--text-dim);
   flex-shrink: 0;

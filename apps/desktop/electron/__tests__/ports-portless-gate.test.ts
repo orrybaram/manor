@@ -111,6 +111,11 @@ function makeDeps(
       }
       return undefined;
     },
+    knownRemotePort(hostId: string, port: number): number | undefined {
+      return forwarded.has(`${hostId}:${port}`) ? port : this.remotePortFor(hostId, port);
+    },
+    noteLinked: vi.fn(),
+    onMoved: () => () => {},
     ensure: vi.fn(async (hostId: string, port: number, _opts?: { remoteHost?: string }) => {
       const local = 50000 + port;
       forwarded.set(`${hostId}:${port}`, local);
@@ -145,10 +150,12 @@ function makeDeps(
 
   // Built once here rather than by `bridge/handlers/ports.ts` (that construction
   // lives in app-lifecycle.ts, alongside `paneHosts`).
+  const onOpened = vi.fn();
   const remoteUrlResolver = new RemoteUrlResolver(
     portScanner as never,
     backendRegistry as never,
     remoteForwards as never,
+    onOpened,
   );
 
   return {
@@ -167,6 +174,7 @@ function makeDeps(
       },
     },
     remoteUrlResolver,
+    onOpened,
     remoteForwards,
     portScanner,
     /** The scan result, mutable so a test can start a server "later". */
@@ -456,6 +464,79 @@ describe("remote ports", () => {
 
 // A local and a remote checkout of one project can share a path
 // and a name, so a remote hostname carries a segment from its host's id.
+describe("links printed on a remote host", () => {
+  const link = (deps: ReturnType<typeof makeDeps>, url: string) =>
+    deps.remoteUrlResolver.resolveLink(url, "box", 1_000);
+
+  it("forwards a port the scan doesn't report, instead of opening it here", async () => {
+    const deps = makeDeps([], []);
+    register(deps as never);
+    const opened = await deps.remoteUrlResolver.resolveLink(
+      "http://localhost:8080/x",
+      "box",
+      1_000,
+      "/repo",
+    );
+    expect(opened).toBe("http://127.0.0.1:58080/x");
+    expect(deps.onOpened).toHaveBeenCalledWith("box", 8080, "/repo");
+    expect(deps.portScanner.scanHost).toHaveBeenCalledTimes(1);
+    // A browser pane opening the same link afterwards finds that forward.
+    expect(await deps.remoteUrlResolver.resolve("http://localhost:8080/x", "box")).toBe(
+      "http://127.0.0.1:58080/x",
+    );
+  });
+
+  it("takes every name for loopback to mean the host's", async () => {
+    const deps = makeDeps([], []);
+    register(deps as never);
+    for (const host of ["0.0.0.0", "127.1.2.3", "[::]", "[::1]", "[::ffff:127.0.0.1]", "localhost.", "2130706433"]) {
+      expect(await link(deps, `http://${host}:8080/`)).toBe("http://127.0.0.1:58080/");
+    }
+  });
+
+  it("rejects when the forward can't be made, or the host stays away", async () => {
+    const deps = makeDeps([], []);
+    register(deps as never);
+    deps.remoteForwards.ensure.mockRejectedValueOnce(new Error("refused"));
+    await expect(link(deps, "http://localhost:8080/")).rejects.toThrow("refused");
+    deps.host.setStatus("box", "reconnecting");
+    await expect(
+      deps.remoteUrlResolver.resolveLink("http://localhost:8080/", "box", 20),
+    ).rejects.toThrow(/not connected/);
+  });
+
+  it("takes any *.localhost name in a page a program opens to be the host's", async () => {
+    const deps = makeDeps([], []);
+    register(deps as never);
+    const page = (url: string) => deps.remoteUrlResolver.resolvePage(url, "box", 1_000);
+    for (const name of ["foo.localhost", "foo.localhost."]) {
+      const target = new URL(await page(`http://${name}:8080/x`));
+      expect(target.port).toBe("58080");
+    }
+    expect(new URL(await page("http://ip6-localhost:8080/")).port).toBe("58080");
+    expect(await page("https://example.com/")).toBe("https://example.com/");
+  });
+
+  it("waits for a reconnecting host", async () => {
+    const deps = makeDeps([], []);
+    register(deps as never);
+    deps.host.setStatus("box", "reconnecting");
+    const opened = link(deps, "http://localhost:8080/");
+    deps.host.setStatus("box", "connected");
+    expect(await opened).toBe("http://127.0.0.1:58080/");
+  });
+
+  it("leaves other URLs, and this machine's, alone", async () => {
+    const deps = makeDeps([], []);
+    register(deps as never);
+    expect(await link(deps, "https://example.com/")).toBe("https://example.com/");
+    expect(await deps.remoteUrlResolver.resolveLink("http://localhost:1/", "local", 1)).toBe(
+      "http://localhost:1/",
+    );
+    expect(deps.remoteForwards.ensure).not.toHaveBeenCalled();
+  });
+});
+
 describe("hostnames by host", () => {
   beforeEach(() => {
     updateRoutes.mockClear();

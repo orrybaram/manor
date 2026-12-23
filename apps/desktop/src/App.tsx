@@ -100,6 +100,7 @@ import { useThemeStore, startThemeSync } from "./store/theme-store";
 import { onBridgeResync } from "./bridge/resync";
 import { launch, resyncAfterReconnect, retryLoadProjects } from "./lib/launch";
 import { useAgentStore } from "./store/agent-store";
+import { toastForwardMoved } from "./lib/port-forward-open";
 import { useMountEffect } from "./hooks/useMountEffect";
 import { showFileFromCli } from "./lib/open-in-file-pane";
 import { useEditorFont } from "./hooks/useEditorFont";
@@ -131,6 +132,7 @@ import { FallbackScreen } from "./components/ui/ErrorBoundary/FallbackScreen";
 import { DetachedWindowPending } from "./components/DetachedWindowPending";
 import { Button } from "./components/ui/Button/Button";
 import { installUnhandledRejectionToasts } from "./lib/unhandled-rejection";
+import { toastRemoteOpen } from "./lib/remote-open-toasts";
 import { wireToastSubjects } from "./store/toast-subjects";
 import "./App.css";
 import "./chat-fonts.css";
@@ -153,6 +155,18 @@ function App() {
   // Closing the window or quitting asks about unsaved file edits.
   useMountEffect(() => reportUnsavedFiles());
   useMountEffect(() => window.electronAPI.layout.onShowFile(showFileFromCli));
+
+  // A remote port that couldn't keep its number here. One window says so, and
+  // never the web app: the port is on the desktop's machine.
+  useMountEffect(() => {
+    if (OWN_CLAIM || isWebApp()) return;
+    return window.electronAPI.ports.onForwardMoved(toastForwardMoved);
+  });
+  // A program on a remote host opens a page in this machine's browser.
+  useMountEffect(() => {
+    if (OWN_CLAIM || isWebApp()) return;
+    return window.electronAPI.hosts.onOpenUrl(toastRemoteOpen);
+  });
 
   // The host profiles "In a new pod" offers; kept current by
   // the store's own change subscription.

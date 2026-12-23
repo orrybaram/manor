@@ -312,6 +312,15 @@ export interface PersistedHost {
    */
   supervise?: boolean;
   /**
+   * Whether programs on the host may open pages in this machine's browser
+   * (`OpenUrlPolicy`). Absent is "ask".
+   */
+  openUrls?: "always" | "block";
+  /**
+   * Ports of the host that were opened here (`LinkedPorts`), oldest first. Absent when there are none.
+   */
+  linkedPorts?: number[];
+  /**
    * The host profile this host was made from, which it groups
    * under in Settings and the status bar. Cleared when the profile is
    * removed. Absent for hosts made otherwise.

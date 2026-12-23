@@ -3,6 +3,7 @@
  * whether it has adopted its records.
  */
 
+import type { OpenUrlPolicy } from "../remote-open";
 import { hostSpecLabel } from "../backend/providers/recipes";
 import { isHostSpec, LOCAL_HOST_ID, type HostSpec } from "../backend/types";
 import type { StateStore } from "./state-store";
@@ -17,6 +18,9 @@ export function hostDisplayName(
 ): string {
   return hostId === LOCAL_HOST_ID ? "This machine" : hosts.hostLabel(hostId);
 }
+
+/** Enough for every port in use; the oldest go first. */
+const MAX_LINKED_PORTS = 50;
 
 export class HostRecords {
   constructor(private readonly store: StateStore) {}
@@ -129,6 +133,31 @@ export class HostRecords {
     const host = this.store.state.hosts?.[hostId];
     if (!host || host.supervise === on) return;
     host.supervise = on;
+    this.store.save();
+  }
+
+  /** Whether `hostId`'s programs may open pages here. */
+  openUrls(hostId: string): OpenUrlPolicy {
+    return this.store.state.hosts?.[hostId]?.openUrls ?? "ask";
+  }
+
+  setOpenUrls(hostId: string, policy: OpenUrlPolicy): void {
+    const host = this.store.state.hosts?.[hostId];
+    if (!host || this.openUrls(hostId) === policy) return;
+    if (policy === "ask") delete host.openUrls;
+    else host.openUrls = policy;
+    this.store.save();
+  }
+
+  /** Whether `hostId`'s `port` was ever opened here. */
+  hasLinkedPort(hostId: string, port: number): boolean {
+    return this.store.state.hosts?.[hostId]?.linkedPorts?.includes(port) ?? false;
+  }
+
+  addLinkedPort(hostId: string, port: number): void {
+    const host = this.store.state.hosts?.[hostId];
+    if (!host || host.linkedPorts?.includes(port)) return;
+    host.linkedPorts = [...(host.linkedPorts ?? []), port].slice(-MAX_LINKED_PORTS);
     this.store.save();
   }
 

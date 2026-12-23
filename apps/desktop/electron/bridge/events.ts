@@ -21,6 +21,9 @@
  */
 
 import type { HostServerClientState } from "../backend/host-server-client";
+import type { OpenUrlRequest } from "../host-server/open-url";
+import type { ForwardMoved } from "../remote-forwards";
+import type { RemoteOpenEvent } from "../remote-open";
 import type {
   ActivePort,
   AgentActivitySnapshot,
@@ -120,6 +123,8 @@ export interface BridgeEvents {
     serverChanged: [info: { hostId: string; state: HostServerClientState }];
     /** A phone was paired, revoked or the host's keys reset: re-read its status. */
     pairingChanged: [hostId: string];
+    /** A host's program asks to open a page, or did; to the main window only. */
+    openUrl: [event: RemoteOpenEvent];
   };
   /** A host profile was saved or removed: list them again. */
   hostProfiles: { changed: [] };
@@ -130,7 +135,11 @@ export interface BridgeEvents {
    * `setSelected`'s own return shape, ready to apply without a round trip.
    */
   theme: { changed: [payload: { name: string; theme: Theme }] };
-  ports: { changed: [ports: ActivePort[]] };
+  ports: {
+    changed: [ports: ActivePort[]];
+    /** A new forward could not keep its remote port's number on this machine. */
+    forwardMoved: [moved: ForwardMoved];
+  };
   branches: { changed: [branches: Record<WorkspaceKey, string>] };
   diffs: {
     changed: [diffs: Record<WorkspaceKey, { added: number; removed: number }>];
@@ -169,7 +178,11 @@ export interface BridgeEvents {
    * A host server's keep-awake flag changed, after its idle
    * debounce: what the desktop tells the host's provider (`setBusy`).
    */
-  hostServer: { busyChanged: [info: { busy: boolean }] };
+  hostServer: {
+    busyChanged: [info: { busy: boolean }];
+    /** A program on the host asks for a page; to the owner channel only. */
+    openUrl: [request: OpenUrlRequest];
+  };
   /** The full snapshot, after a burst of transitions settles. */
   agentActivity: { changed: [snapshot: AgentActivitySnapshot] };
   preferences: { changed: [prefs: AppPreferences] };
@@ -281,6 +294,8 @@ export const SUBSCRIPTIONS = {
   "linear.onConnectionChanged": "linear.connectionChanged",
   "theme.onChanged": "theme.changed",
   "ports.onChange": "ports.changed",
+  "ports.onForwardMoved": "ports.forwardMoved",
+  "hosts.onOpenUrl": "hosts.openUrl",
   "branches.onChange": "branches.changed",
   "diffs.onChange": "diffs.changed",
   "diffs.onFingerprintsChange": "diffs.fingerprintsChange",

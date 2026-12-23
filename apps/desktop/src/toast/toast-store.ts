@@ -43,6 +43,8 @@ export interface ToastRecord {
   detail?: string;
   action?: ToastAction;
   secondaryAction?: ToastAction;
+  /** Answers to a question, in a row under it; its detail shows in full. */
+  choices?: ToastAction[];
   /** ms before it goes; "sticky" never goes on its own and shows an X. */
   duration?: number | "sticky";
   /** Called when the user closes it with its X button. */

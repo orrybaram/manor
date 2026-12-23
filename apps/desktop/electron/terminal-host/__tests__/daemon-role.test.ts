@@ -70,6 +70,7 @@ describe("remoteRole", () => {
     port: process.env.MANOR_HOOK_PORT,
     portFile: process.env.MANOR_HOOK_PORT_FILE,
     controlPortFile: process.env.MANOR_CONTROL_PORT_FILE,
+    browser: process.env.BROWSER,
   };
 
   afterEach(() => {
@@ -79,6 +80,7 @@ describe("remoteRole", () => {
       ["MANOR_HOOK_PORT", savedEnv.port],
       ["MANOR_HOOK_PORT_FILE", savedEnv.portFile],
       ["MANOR_CONTROL_PORT_FILE", savedEnv.controlPortFile],
+      ["BROWSER", savedEnv.browser],
     ] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

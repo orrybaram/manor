@@ -265,6 +265,8 @@ export interface ScannedPort {
 /** A scanned port tagged with the host it listens on — `"local"` included. */
 export interface ActivePort extends ScannedPort {
   hostId: string;
+  /** The port here that reaches a remote host's port, while it is forwarded. */
+  forwardedPort?: number;
 }
 
 export interface PortsBackend {

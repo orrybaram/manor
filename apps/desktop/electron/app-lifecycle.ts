@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, powerMonitor } from "electron";
+import { app, BrowserWindow, nativeImage, powerMonitor, shell } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,6 +6,9 @@ import { performance } from "node:perf_hooks";
 import { layoutFile, manorDataDir, sessionHintsFile } from "./paths";
 import { writeSessionHints } from "./session-hints";
 import { RemoteForwards, RemoteUrlResolver } from "./remote-forwards";
+import { WorkspaceForwards } from "./workspace-forwards";
+import { LoginCallbacks } from "./login-callbacks";
+import { RemoteOpens } from "./remote-open";
 import { electronSecretBox } from "./platform/electron-secret-box";
 import { JevClient } from "./jev";
 import { bootstrapHost } from "./terminal-host/bootstrap-host";
@@ -18,7 +21,12 @@ import { HostServerSync } from "./backend/host-server-sync";
 import { runHostSupervisor } from "./backend/host-supervisor";
 import { HostPairingLinks } from "./remote-control/host-links";
 import { PrewarmManager } from "./prewarm-manager";
-import { publishRendererBroadcast, rendererBus } from "./renderer-broadcast";
+import {
+  connectionIdForWindow,
+  publishRendererBroadcast,
+  publishToRenderer,
+  rendererBus,
+} from "./renderer-broadcast";
 import { DESKTOP_TABLE } from "./bridge/handlers";
 import type { WsBridgeServer } from "./bridge/transports/ws";
 import { IpcBridgeTransport } from "./bridge/transports/ipc";
@@ -295,14 +303,61 @@ export function initApp(devTitle: string | null): void {
     const { client, shared } = core;
     const { backendRegistry, portScanner } = shared;
     // Remote dev servers opened from Manor go through these.
-    const remoteForwards = new RemoteForwards(backendRegistry);
+    const remoteForwards = new RemoteForwards(backendRegistry, {
+      has: (hostId, port) => shared.projectManager.hasLinkedPort(hostId, port),
+      add: (hostId, port) => shared.projectManager.addLinkedPort(hostId, port),
+    });
+    // Opening one server forwards the rest of its workspace.
+    const workspaceForwards = new WorkspaceForwards(portScanner, remoteForwards);
+    // The port a login started on a host comes back to.
+    const loginCallbacks = new LoginCallbacks(
+      remoteForwards,
+      workspaceForwards,
+      async (hostId, port) =>
+        (await portScanner.scanHost(hostId))?.find((p) => p.hostId === hostId && p.port === port),
+    );
     // Which host each pane's workspace lives on, and the resolver that turns a
     // URL opened in that host's context into the one to load. Built here, once,
     // so `resolvePaneUrl` below is wired into `HostDeps` before any IPC
     // module registers — no more racing a setter installed as a side effect of
     // `ports.register`.
     const paneHosts = new Map<string, string>();
-    const remoteUrlResolver = new RemoteUrlResolver(portScanner, backendRegistry, remoteForwards);
+    const remoteUrlResolver = new RemoteUrlResolver(
+      portScanner,
+      backendRegistry,
+      remoteForwards,
+      (hostId, remotePort, openedFrom) => {
+        loginCallbacks.keep(hostId, remotePort);
+        workspaceForwards.opened(hostId, remotePort, openedFrom);
+      },
+      (url, hostId, openedFrom) => loginCallbacks.prepare(url, hostId, openedFrom),
+    );
+    // Pages the hosts' programs open in this machine's browser.
+    const remoteOpens = new RemoteOpens({
+      policy: (hostId) => shared.projectManager.hostOpenUrls(hostId),
+      setPolicy: (hostId, policy) => {
+        shared.projectManager.setHostOpenUrls(hostId, policy);
+        publishRendererBroadcast("hosts", "pairingChanged", hostId);
+      },
+      workspaceAt: (hostId, cwd) => {
+        const inside = server.deps.workspaceMeta
+          .filter((m) => m.hostId === hostId && (cwd === m.path || cwd.startsWith(`${m.path}/`)))
+          .sort((a, b) => b.path.length - a.path.length)[0];
+        return inside ? { path: inside.path, name: inside.branch ?? path.basename(inside.path) } : null;
+      },
+      resolve: (url, hostId, openedFrom) =>
+        remoteUrlResolver.resolvePage(url, hostId, 10_000, openedFrom),
+      open: (url) => shell.openExternal(url),
+      notify: (event) => {
+        const to = connectionIdForWindow(mainWindow);
+        if (to === null) return false;
+        publishToRenderer(to, "hosts", "openUrl", event);
+        return true;
+      },
+    });
+    backendRegistry.onStatusChange((hosts) =>
+      remoteOpens.hostsChanged(new Set(hosts.map((h) => h.hostId))),
+    );
     /**
      * The URL to actually load for a `navigate` in `paneId`'s webview
      * (`HostDeps.resolvePaneUrl`): itself, or rewritten through the pane's
@@ -375,6 +430,7 @@ export function initApp(devTitle: string | null): void {
       pendingMints: hostLinks.pendingMints(),
       // Linked pairings revoked on the host, or lost to a reset there.
       reconcileLinks: (hostId) => hostLinks.reconcileLinks(hostId),
+      openUrl: (hostId, url, cwd) => remoteOpens.request(hostId, url, cwd),
       // "Keep Manor running when <host> restarts", installed on connect
       // where it is on and the host has none.
       supervision: {
@@ -445,6 +501,8 @@ export function initApp(devTitle: string | null): void {
       hostLinks,
       remoteForwards,
       remoteUrlResolver,
+      workspaceForwards,
+      remoteOpens,
       paneHosts,
       jevClient,
       webviewServer,
@@ -802,6 +860,9 @@ export function initApp(devTitle: string | null): void {
     step("host server sync", () => hostServerSync.dispose());
     step("host links", () => hostLinks.dispose());
     step("host pipes", () => hostPipes.dispose());
+    // ssh's shared connection outlives the app for a minute, still holding
+    // the forwards' ports; the next launch wants the same ones.
+    step("port forwards", () => ipcDeps.remoteForwards?.dispose());
     // Takes the relay down first, then the connections it carried. Nothing
     // reachable may outlive the app that opened it.
     const remoteControlDown =

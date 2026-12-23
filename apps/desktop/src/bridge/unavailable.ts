@@ -202,6 +202,8 @@ export type HostRefusedMethod = LocalOnly<
   | "hosts.resetPairingKeys"
   | "hosts.setLinearOnHost"
   | "hosts.setLinkPhones"
+  | "hosts.setOpenUrls"
+  | "hosts.answerOpenUrl"
   | "hosts.stop"
   | "hosts.addRecipeHost"
   | "hosts.createRecipe"

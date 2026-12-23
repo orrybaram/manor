@@ -53,6 +53,8 @@ export interface ToastOptions {
   detail?: string;
   action?: ToastAction;
   secondaryAction?: ToastAction;
+  /** Answers to a question, in a row under it; its detail shows in full. */
+  choices?: ToastAction[];
   /** ms before it goes on its own; "sticky" never does, and shows an X. */
   duration?: number | "sticky";
   /** Called when the user closes it with its X. */

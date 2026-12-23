@@ -122,6 +122,34 @@
   font-family: var(--font-mono);
 }
 
+.detailFull {
+  color: var(--text-primary);
+  font-size: 11px;
+  margin-top: 2px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.question {
+  align-items: flex-start;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+/* Each answer is as readable as the first: it is a real choice. */
+.choices .secondaryActionButton {
+  color: var(--text-primary);
+}
+
+.choices .secondaryActionButton:hover {
+  color: var(--text-selected);
+}
+
 .detailExpandable {
   cursor: pointer;
 }

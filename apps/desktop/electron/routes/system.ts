@@ -194,8 +194,13 @@ export const systemRoutes: Route[] = [
             hostOf: (paneId) => deps.backend.hostOfSession(paneId),
             listenersUnder: (hostId, pid) =>
               deps.backendRegistry.get(hostId).ports.listenersUnder(pid),
-            ensureForward: (hostId, remotePort, remoteHost) =>
-              deps.remoteForwards.ensure(hostId, remotePort, { remoteHost }),
+            ensureForward: async (hostId, remotePort, remoteHost) => {
+              const localPort = await deps.remoteForwards.ensure(hostId, remotePort, {
+                remoteHost,
+              });
+              deps.workspaceForwards.opened(hostId, remotePort);
+              return localPort;
+            },
           },
           resolved.paneId,
           port,

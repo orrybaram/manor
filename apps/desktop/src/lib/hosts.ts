@@ -1,3 +1,5 @@
+import { parseHttpUrl } from "./http-url";
+import { isLoopbackHostname } from "./loopback-url";
 import { LOCAL_HOST_ID, type HostId } from "./workspace-key";
 
 export { LOCAL_HOST_ID };
@@ -87,8 +89,8 @@ export function remoteHostOptions(
  * one — either may really mean a dev server on a remote host.
  */
 export function isLocalhostHttpUrl(url: string): boolean {
-  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[\w.-]+\.localhost)(:\d+)?(\/|\?|#|$)/i.test(
-    url,
-  );
+  const parsed = parseHttpUrl(url);
+  if (!parsed) return false;
+  return isLoopbackHostname(parsed.hostname) || parsed.hostname.endsWith(".localhost");
 }
 

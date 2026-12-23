@@ -33,6 +33,7 @@ import type {
 } from "./types";
 import { runRemoteBridgeProcess } from "./bridge";
 import { runServerBridgeProcess } from "./server-bridge";
+import { runOpenUrl } from "./open-url";
 import { runPortPipeProcess } from "./port-pipe";
 import { LocalTransport } from "./transport-local";
 import { runSupervisorCommand } from "../host-server/supervisor";
@@ -741,6 +742,9 @@ function installDaemonSignalHandlers(onShutdown: () => void): void {
 //     it until either side closes. Only loopback is reachable. Exits
 //     non-zero, with one stderr line, when the connect fails — see
 //     `port-pipe.ts`.
+//   - `open-url <url>` is a remote pane's `BROWSER`: it asks the connected
+//     desktop to open the page. Exits non-zero, with the URL on stderr, when
+//     it won't — see `open-url.ts`.
 //   - `restart` stops this box's remote-namespace daemon and clears its
 //     socket and pid file (Manor desktop's daemon, if any, is left alone),
 //     using the same path logic as a local client (`LocalTransport.stop`).
@@ -788,6 +792,11 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (mode === "open-url") {
+    process.exitCode = await runOpenUrl(argv.slice(1));
+    return;
+  }
+
   if (mode === "serve") {
     // The host server ships as a sibling bundle in the same install
     // dir; it reads `serve [--data-dir]` and `MANOR_VERSION` itself.
@@ -829,7 +838,7 @@ async function main(): Promise<void> {
   if (!isDaemonArgv(argv)) {
     process.stderr.write(
       `manor-host: unknown mode "${mode}"\n` +
-        "usage: manor-host --version | remote-bridge | server-bridge [--viewer] | port-pipe <port>\n" +
+        "usage: manor-host --version | remote-bridge | server-bridge [--viewer] | port-pipe <port> | open-url <url>\n" +
         "       manor-host serve | supervise | restart | restart-server\n" +
         "       manor-host supervisor install|uninstall|status [--json]\n" +
         "       manor-host secrets encrypt|status [--json]\n",

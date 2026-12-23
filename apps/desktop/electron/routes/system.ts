@@ -29,7 +29,7 @@ import {
   notificationsMarkRead,
 } from "../bridge/handlers/notifications";
 import { localCtx } from "../bridge/method";
-import { checkForUpdates, quitAndInstall } from "../updater";
+import { checkForUpdates, quitAndInstall, unattendedInstallRefusal } from "../updater";
 import { unattendedQuitRefusal } from "../unsaved-files";
 import { listWindows } from "../ipc/window";
 import { themeSetSelected } from "../bridge/handlers/theme";
@@ -413,9 +413,9 @@ export const systemRoutes: Route[] = [
     path: "/updater/quit-and-install",
     async handler({ json }) {
       // Nobody at the desk asked for this, so nobody can answer the
-      // unsaved-edits prompt: refuse, and say why, rather than lose them or
-      // wait on a box nobody sees.
-      const refusal = unattendedQuitRefusal();
+      // unsaved-edits prompt or a .deb's password one: refuse, and say why,
+      // rather than lose the edits or wait on a box nobody sees.
+      const refusal = unattendedQuitRefusal() ?? unattendedInstallRefusal();
       if (refusal) {
         json(409, { error: refusal });
         return;

@@ -35,6 +35,7 @@ beforeEach(() => {
   Object.defineProperty(process, "resourcesPath", { value: resources, configurable: true });
   Object.defineProperty(process, "platform", { value: "linux" });
   vi.stubEnv("APPIMAGE", undefined);
+  vi.stubEnv("ELECTRON_BUILDER_LINUX_PACKAGE_MANAGER", undefined);
 });
 
 afterEach(() => {
@@ -84,5 +85,31 @@ describe("a Linux install that fails", () => {
     mocks.updater.emit("error", new Error("offline"));
     expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled();
     expect(mocks.app.relaunch).not.toHaveBeenCalled();
+  });
+
+  it("reopens the .deb's own app, not the AppImage it was started from", async () => {
+    fs.writeFileSync(path.join(resources, "package-type"), "deb");
+    vi.stubEnv("APPIMAGE", "/home/u/Other.AppImage");
+    const { quitAndInstall } = await load();
+    mocks.updater.quitAndInstall.mockImplementation(() =>
+      mocks.updater.emit("error", new Error("pkexec: dismissed")),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    quitAndInstall({ interactive: true });
+    await vi.waitFor(() => expect(mocks.app.relaunch).toHaveBeenCalledWith(undefined));
+  });
+});
+
+describe("a .deb install nobody at the desk asked for", () => {
+  it("is refused before anything shuts down", async () => {
+    fs.writeFileSync(path.join(resources, "package-type"), "deb");
+    const { quitAndInstall, setBeforeInstallHook, unattendedInstallRefusal } = await load();
+    const hook = vi.fn(async () => true);
+    setBeforeInstallHook(hook);
+    expect(unattendedInstallRefusal()).toMatch(/password/);
+    quitAndInstall({ interactive: false });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(hook).not.toHaveBeenCalled();
+    expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled();
   });
 });

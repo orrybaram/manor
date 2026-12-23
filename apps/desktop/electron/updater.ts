@@ -157,10 +157,26 @@ export function setBeforeInstallHook(
   beforeInstall = hook;
 }
 
+/**
+ * Why an install nobody at the desk asked for must not go ahead, or null when
+ * it may: a .deb's stops at a password prompt with nobody to answer it, after
+ * the app's services are down.
+ */
+export function unattendedInstallRefusal(): string | null {
+  return isDebInstall()
+    ? "Installing this update needs a password at the desktop. Choose Restart now there."
+    : null;
+}
+
 export function quitAndInstall(request: InstallRequest): void {
+  if (!request.interactive && unattendedInstallRefusal()) return;
   void runUpdater(async (updater) => {
     if ((await beforeInstall?.(request)) === false) return;
     if (process.platform === "linux") relaunchIfInstallFails(updater);
+    // The updater's default, dpkg, takes any failure (a cancelled password
+    // prompt too) for missing dependencies and asks again to fix them. apt
+    // installs those itself, so it asks once.
+    if (isDebInstall()) process.env.ELECTRON_BUILDER_LINUX_PACKAGE_MANAGER ??= "apt";
     updater.quitAndInstall();
   });
 }
@@ -175,7 +191,9 @@ export function quitAndInstall(request: InstallRequest): void {
 function relaunchIfInstallFails(updater: AppUpdater): void {
   updater.once("error", (err: Error) => {
     console.error("[updater] install failed, reopening:", err);
-    app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : undefined);
+    // A .deb's Manor started from inside another AppImage inherits its APPIMAGE.
+    const appImage = isDebInstall() ? undefined : process.env.APPIMAGE;
+    app.relaunch(appImage ? { execPath: appImage } : undefined);
     app.quit();
   });
 }

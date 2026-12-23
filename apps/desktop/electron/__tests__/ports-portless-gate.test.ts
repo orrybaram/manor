@@ -114,6 +114,7 @@ function makeDeps(
     knownRemotePort(hostId: string, port: number): number | undefined {
       return forwarded.has(`${hostId}:${port}`) ? port : this.remotePortFor(hostId, port);
     },
+    noteLinked: vi.fn(),
     onMoved: () => () => {},
     ensure: vi.fn(async (hostId: string, port: number, _opts?: { remoteHost?: string }) => {
       const local = 50000 + port;

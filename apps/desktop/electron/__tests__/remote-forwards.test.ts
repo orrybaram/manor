@@ -1,3 +1,4 @@
+import * as net from "node:net";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   RemoteForwards,
@@ -209,6 +210,23 @@ describe("RemoteForwards", () => {
     expect(await forwards.ensure("box", 5173)).toBe(5173);
   });
 
+  it("still knows a port as the host's while its forward is down, or once linked to", async () => {
+    const linked = new Set(["box:8080"]);
+    const known = new RemoteForwards(reg.registry, {
+      has: (h, p) => linked.has(`${h}:${p}`),
+      add: (h, p) => void linked.add(`${h}:${p}`),
+    });
+    await known.ensure("box", 5173);
+    reg.set("box", "reconnecting");
+    expect(known.localPort("box", 5173)).toBeUndefined();
+    expect(known.knownRemotePort("box", 5173)).toBe(5173);
+    expect(known.knownRemotePort("box", 8080)).toBe(8080);
+    expect(known.knownRemotePort("box", 9999)).toBeUndefined();
+    known.noteLinked("box", 9999);
+    expect(known.knownRemotePort("box", 9999)).toBe(9999);
+    known.dispose();
+  });
+
   it("disposes a forward that lands after its host went away", async () => {
     let release!: () => void;
     box.holdUntil(new Promise<void>((r) => (release = r)));
@@ -384,6 +402,26 @@ describe("resolveRemotePortUrl", () => {
       "http://127.0.0.1:49999/",
     );
     expect(ensure).toHaveBeenLastCalledWith(9999, undefined);
+  });
+
+  it("avoids `localhost` once a server here has the port on ::1", async (ctx) => {
+    const here = net.createServer();
+    const port = await new Promise<number>((resolve) => {
+      here.once("error", () => resolve(0));
+      here.listen(0, "::1", () => resolve((here.address() as net.AddressInfo).port));
+    });
+    if (!port) return ctx.skip();
+    try {
+      const url = `http://localhost:${port}/a`;
+      const same = async (p: number) => p;
+      expect(await resolveRemotePortUrl(url, [], same, (p) => p)).toBe(`http://127.0.0.1:${port}/a`);
+    } finally {
+      here.close();
+    }
+    const url = `http://127.0.0.1:${port}/a`;
+    expect(await resolveRemotePortUrl(url, [], async (p) => p, (p) => p)).toBe(
+      `http://localhost:${port}/a`,
+    );
   });
 
   it("leaves ports the scan did not report alone", async () => {

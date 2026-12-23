@@ -63,7 +63,8 @@
  *                      phone-relink-after-refusal.spec.ts, recipe-host.spec.ts,
  *                      host-restore-asleep.spec.ts, remote-relaunch.spec.ts,
  *                      pairing-keys.spec.ts,
- *                      lid-closed.spec.ts, host-idle-stop.spec.ts),
+ *                      lid-closed.spec.ts, host-idle-stop.spec.ts,
+ *                      remote-ports.spec.ts),
  *                      one worker
  */
 
@@ -97,6 +98,7 @@ const PLAYWRIGHT_SUITES = [
   "tests/e2e/pairing-keys.spec.ts",
   "tests/e2e/lid-closed.spec.ts",
   "tests/e2e/host-idle-stop.spec.ts",
+  "tests/e2e/remote-ports.spec.ts",
 ];
 const K8S_CLUSTER = "manor-e2e";
 const KIND_VERSION = "v0.33.0";

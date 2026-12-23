@@ -312,6 +312,11 @@ export interface PersistedHost {
    */
   supervise?: boolean;
   /**
+   * Ports of the host that links were opened on and its scan doesn't report
+   * (`LinkedPorts`), most recent last. Absent when there are none.
+   */
+  linkedPorts?: number[];
+  /**
    * The host profile this host was made from, which it groups
    * under in Settings and the status bar. Cleared when the profile is
    * removed. Absent for hosts made otherwise.

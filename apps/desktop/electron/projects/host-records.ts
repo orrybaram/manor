@@ -18,6 +18,9 @@ export function hostDisplayName(
   return hostId === LOCAL_HOST_ID ? "This machine" : hosts.hostLabel(hostId);
 }
 
+/** Enough for every published port in use; the oldest go first. */
+const MAX_LINKED_PORTS = 50;
+
 export class HostRecords {
   constructor(private readonly store: StateStore) {}
 
@@ -129,6 +132,18 @@ export class HostRecords {
     const host = this.store.state.hosts?.[hostId];
     if (!host || host.supervise === on) return;
     host.supervise = on;
+    this.store.save();
+  }
+
+  /** Whether a link was opened on `hostId`'s `port` that its scan doesn't report. */
+  hasLinkedPort(hostId: string, port: number): boolean {
+    return this.store.state.hosts?.[hostId]?.linkedPorts?.includes(port) ?? false;
+  }
+
+  addLinkedPort(hostId: string, port: number): void {
+    const host = this.store.state.hosts?.[hostId];
+    if (!host || host.linkedPorts?.includes(port)) return;
+    host.linkedPorts = [...(host.linkedPorts ?? []), port].slice(-MAX_LINKED_PORTS);
     this.store.save();
   }
 

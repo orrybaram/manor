@@ -296,7 +296,10 @@ export function initApp(devTitle: string | null): void {
     const { client, shared } = core;
     const { backendRegistry, portScanner } = shared;
     // Remote dev servers opened from Manor go through these.
-    const remoteForwards = new RemoteForwards(backendRegistry);
+    const remoteForwards = new RemoteForwards(backendRegistry, {
+      has: (hostId, port) => shared.projectManager.hasLinkedPort(hostId, port),
+      add: (hostId, port) => shared.projectManager.addLinkedPort(hostId, port),
+    });
     // Opening one server forwards the rest of its workspace.
     const workspaceForwards = new WorkspaceForwards(portScanner, remoteForwards);
     // Which host each pane's workspace lives on, and the resolver that turns a
@@ -812,6 +815,9 @@ export function initApp(devTitle: string | null): void {
     step("host server sync", () => hostServerSync.dispose());
     step("host links", () => hostLinks.dispose());
     step("host pipes", () => hostPipes.dispose());
+    // ssh's shared connection outlives the app for a minute, still holding
+    // the forwards' ports; the next launch wants the same ones.
+    step("port forwards", () => ipcDeps.remoteForwards?.dispose());
     // Takes the relay down first, then the connections it carried. Nothing
     // reachable may outlive the app that opened it.
     const remoteControlDown =

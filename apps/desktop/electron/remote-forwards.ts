@@ -22,6 +22,7 @@
  */
 
 import type { HostProvider, PortForward } from "./backend/providers/types";
+import { answers } from "./backend/providers/connect-and-forward";
 import type { HostStatus, HostStatusInfo } from "./backend/registry";
 import { LOCAL_HOST_ID, type ActivePort } from "./backend/types";
 import { parseHttpUrl } from "../src/lib/http-url";
@@ -44,6 +45,15 @@ export interface ForwardHosts {
   provider(hostId: string): HostProvider | undefined;
   status(hostId: string): HostStatus | undefined;
   onStatusChange(handler: (hosts: HostStatusInfo[]) => void): () => void;
+}
+
+/**
+ * The ports links were opened on that no scan of the host reports, kept over
+ * a restart: a browser pane restored on one still means the host's.
+ */
+export interface LinkedPorts {
+  has(hostId: string, port: number): boolean;
+  add(hostId: string, port: number): void;
 }
 
 interface ForwardEntry {
@@ -96,7 +106,10 @@ export class RemoteForwards {
   private readonly movedListeners = new Set<(moved: ForwardMoved) => void>();
   private readonly unsubscribe: () => void;
 
-  constructor(private readonly registry: ForwardHosts) {
+  constructor(
+    private readonly registry: ForwardHosts,
+    private readonly linked?: LinkedPorts,
+  ) {
     this.unsubscribe = registry.onStatusChange((hosts) => this.onStatus(hosts));
   }
 
@@ -201,12 +214,18 @@ export class RemoteForwards {
 
   /**
    * The remote port on `hostId` that a loopback URL's `port` means when the
-   * scan doesn't know it: one already forwarded, or the one behind a local
-   * port a forward has (or had).
+   * scan doesn't know it: one that was forwarded (its forward may be down, or
+   * still coming back) or linked to, or the one behind a local port a forward
+   * has (or had).
    */
   knownRemotePort(hostId: string, port: number): number | undefined {
-    if (this.localPort(hostId, port) !== undefined) return port;
+    if (this.hosts.get(hostId)?.has(port) || this.linked?.has(hostId, port)) return port;
     return this.remotePortFor(hostId, port);
+  }
+
+  /** A link on `hostId` was opened on `port`, which its scan doesn't report. */
+  noteLinked(hostId: string, port: number): void {
+    this.linked?.add(hostId, port);
   }
 
   /** Called when a forward lands on another number than its remote port, or moves to one. */
@@ -381,11 +400,17 @@ export class RemoteForwards {
 /**
  * `parsed`, a loopback URL of the box, at the forward's local port. The same
  * port keeps the name `localhost`, so the page has the origin it has on the
- * box; another is on 127.0.0.1, where the forward listens (`localhost` may
- * resolve to `::1` first).
+ * box. Another is on 127.0.0.1, where the forward listens, as is one whose
+ * number a server here has since taken on `::1`: a browser tries that first
+ * for `localhost`, and would show this machine's server.
  */
-function throughForward(parsed: URL, remotePort: number, localPort: number): string {
-  parsed.hostname = localPort === remotePort ? "localhost" : "127.0.0.1";
+async function throughForward(
+  parsed: URL,
+  remotePort: number,
+  localPort: number,
+): Promise<string> {
+  const same = localPort === remotePort && !(await answers("::1", localPort));
+  parsed.hostname = same ? "localhost" : "127.0.0.1";
   parsed.port = String(localPort);
   return parsed.toString();
 }
@@ -530,7 +555,7 @@ export class RemoteUrlResolver {
   constructor(
     private readonly ports: ResolverPorts,
     private readonly hosts: ResolverHosts,
-    private readonly forwards: Pick<RemoteForwards, "ensure" | "knownRemotePort">,
+    private readonly forwards: Pick<RemoteForwards, "ensure" | "knownRemotePort" | "noteLinked">,
     /** Told of each port a URL opened, once it is forwarded (`WorkspaceForwards.opened`). */
     private readonly onOpened: (hostId: string, remotePort: number, openedFrom?: string) => void,
   ) {
@@ -640,6 +665,7 @@ export class RemoteUrlResolver {
       remotePort,
       scanned ? { remoteHost: scanned.loopbackHost } : undefined,
     );
+    if (!scanned) this.forwards.noteLinked(hostId, remotePort);
     this.onOpened(hostId, remotePort, openedFrom);
     return throughForward(parsed, remotePort, localPort);
   }

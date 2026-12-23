@@ -35,7 +35,7 @@ export function preferredLocalPort(
 const PROBE_TIMEOUT_MS = 500;
 
 /** Whether something on this machine accepts connections at `host:port`. */
-function answers(host: string, port: number): Promise<boolean> {
+export function answers(host: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = net.connect({ host, port });
     const settle = (up: boolean): void => {

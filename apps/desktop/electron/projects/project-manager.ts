@@ -489,6 +489,15 @@ export class ProjectManager {
     this.hosts.setSupervise(hostId, on);
   }
 
+  /** `RemoteForwards`' `LinkedPorts`, kept in each host's record. */
+  hasLinkedPort(hostId: string, port: number): boolean {
+    return this.hosts.hasLinkedPort(hostId, port);
+  }
+
+  addLinkedPort(hostId: string, port: number): void {
+    this.hosts.addLinkedPort(hostId, port);
+  }
+
   /** The host profile `hostId` was made from, if any. */
   hostProfileId(hostId: string): string | undefined {
     return this.hosts.profileId(hostId);

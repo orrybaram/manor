@@ -42,6 +42,7 @@ const solo = {
 } as unknown as ProjectInfo;
 
 const createWorktree = vi.fn();
+const updateProject = vi.fn();
 
 /** Let the worktree send's branch listing and creation settle. */
 async function settle(): Promise<void> {
@@ -51,7 +52,8 @@ async function settle(): Promise<void> {
 beforeEach(() => {
   vi.clearAllMocks();
   listLocalBranches.mockResolvedValue([]);
-  useProjectStore.setState({ projects: [solo], createWorktree });
+  updateProject.mockResolvedValue(undefined);
+  useProjectStore.setState({ projects: [solo], createWorktree, updateProject });
   useAppStore.setState({
     activeSurface: "composer",
     composerDraft: { text: "fix the login bug", target: null },
@@ -130,5 +132,85 @@ describe("sendNewAgent", () => {
     await settle();
 
     expect(createWorktree.mock.calls[0][2].baseBranch).toBeUndefined();
+  });
+
+  it("launches with an explicit agentCommand override, persists it, and skips chat-starting for non-Claude agents", () => {
+    launchAgentInWorkspace.mockReturnValue({ tabId: "t", paneId: "p1" });
+    sendNewAgent(
+      "fix the bug",
+      { projectId: "solo", workspacePath: "/wt/feat", newWorktree: false },
+      { agentCommand: "agy --model gemini-4-neon-high" },
+    );
+
+    expect(launchAgentInWorkspace).toHaveBeenCalledWith("/wt/feat", {
+      prompt: "fix the bug",
+      hostId: "local",
+      agentCommand: "agy --model gemini-4-neon-high",
+    });
+    expect(markChatStarting).not.toHaveBeenCalled();
+    expect(updateProject).toHaveBeenCalledWith("solo", {
+      agentCommand: "agy --model gemini-4-neon-high",
+    });
+    expect(useAppStore.getState().composerDraft.text).toBe("");
+  });
+
+  it("marks chat starting when overriding a non-Claude project to Claude", () => {
+    useProjectStore.setState({
+      projects: [{ ...solo, agentCommand: "agy" }],
+      createWorktree,
+      updateProject,
+    });
+    launchAgentInWorkspace.mockReturnValue({ tabId: "t", paneId: "p1" });
+    sendNewAgent(
+      "fix the bug",
+      { projectId: "solo", workspacePath: "/wt/feat", newWorktree: false },
+      { agentCommand: "claude --model claude-opus-4-6" },
+    );
+
+    expect(markChatStarting).toHaveBeenCalledWith("p1", null, "fix the bug");
+    expect(updateProject).toHaveBeenCalledWith("solo", {
+      agentCommand: "claude --model claude-opus-4-6",
+    });
+  });
+
+  it("persists an agentCommand override before creating a worktree, and aborts if saving fails", async () => {
+    createWorktree.mockImplementation(async (_id, _name, opts) => {
+      opts.onAgentPane("p2");
+      return "/wt/fix-login";
+    });
+    sendNewAgent(
+      "fix it",
+      { projectId: "solo", workspacePath: "/code/solo", newWorktree: true },
+      { agentCommand: "agy --model gemini-4-neon-high" },
+    );
+    await settle();
+
+    expect(updateProject).toHaveBeenCalledWith("solo", {
+      agentCommand: "agy --model gemini-4-neon-high",
+    });
+    expect(createWorktree).toHaveBeenCalledWith("solo", "fix-it", {
+      baseBranch: "main",
+      agentPrompt: "fix it",
+      onAgentPane: expect.any(Function),
+    });
+    expect(markChatStarting).not.toHaveBeenCalled();
+
+    // Failure to save keeps the composer open and draft intact.
+    vi.clearAllMocks();
+    updateProject.mockRejectedValueOnce(new Error("boom"));
+    useAppStore.setState({
+      activeSurface: "composer",
+      composerDraft: { text: "keep me", target: null },
+    });
+    sendNewAgent(
+      "keep me",
+      { projectId: "solo", workspacePath: "/code/solo", newWorktree: true },
+      { agentCommand: "codex --yolo" },
+    );
+    await settle();
+
+    expect(createWorktree).not.toHaveBeenCalled();
+    expect(useAppStore.getState().activeSurface).toBe("composer");
+    expect(useAppStore.getState().composerDraft.text).toBe("keep me");
   });
 });

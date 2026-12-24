@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 /**
- * The phone new-agent composer's target chips. The host chip
+ * The phone new-agent composer's target, agent, and model chips. The host chip
  * shows only for a project linked across hosts, picking a chip choice moves
- * the target, and the worktree toggle rewrites the greeting.
+ * the target or agent/model, and the greeting and placeholder follow the
+ * effective agent and worktree toggle.
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { discoverAgents, discoverModels } = vi.hoisted(() => ({
+  discoverAgents: vi.fn(),
+  discoverModels: vi.fn(),
+}));
 
 vi.hoisted(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -14,6 +21,14 @@ vi.hoisted(() => {
     claim: null,
     github: { getViewerName: () => Promise.resolve(null) },
     agents: { onUpdate: () => () => {} },
+    hosts: {
+      list: () => Promise.resolve([]),
+      onStatusChanged: () => () => {},
+      onServerChanged: () => () => {},
+      onPairingChanged: () => () => {},
+      discoverAgents,
+      discoverModels,
+    },
   };
 });
 
@@ -37,6 +52,7 @@ function project(
   hostId: string,
   group: ProjectGroupInfo | null,
   extra: { path: string; branch: string }[] = [],
+  agentCommand: string | null = null,
 ): ProjectInfo {
   return {
     id,
@@ -55,7 +71,7 @@ function project(
     worktreeTeardownScript: null,
     linearAssociations: [],
     color: null,
-    agentCommand: null,
+    agentCommand,
     commands: [],
     themeName: null,
     setupComplete: true,
@@ -73,11 +89,13 @@ const linked: ProjectGroupInfo = {
   lastUsedHostId: null,
 };
 const solo = project("solo", "local", null, [{ path: "/wt/feat", branch: "feat" }]);
+const agySolo = project("agy-solo", "local", null, [], "agy --model gemini-4-neon-high");
 const localApp = project("local-app", "local", linked);
 const boxApp = project("box-app", "box", linked);
 
 let container: HTMLDivElement;
 let root: Root;
+let queryClient: QueryClient;
 
 function one(testId: string): HTMLElement | null {
   return container.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -94,9 +112,22 @@ async function click(el: Element | null | undefined): Promise<void> {
   });
 }
 
+async function flushQueries(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
 async function render(closable = true): Promise<void> {
   await act(async () => {
-    root.render(createElement(PhoneNewAgentComposer, { closable }));
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(PhoneNewAgentComposer, { closable }),
+      ),
+    );
   });
 }
 
@@ -108,6 +139,30 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  discoverAgents.mockReset().mockResolvedValue([
+    { kind: "claude", name: "Claude Code", command: "claude" },
+    { kind: "agy", name: "Antigravity", command: "agy" },
+    { kind: "copilot", name: "Copilot CLI", command: "copilot" },
+  ]);
+  discoverModels.mockReset().mockImplementation((_hostId: string, kind: string) => {
+    if (kind === "claude") {
+      return Promise.resolve([
+        { id: "claude-opus-4-6", label: "Opus 4.6", description: "Most capable" },
+        { id: "claude-sonnet-4-6", label: "Sonnet 4.6", description: "Balanced" },
+      ]);
+    }
+    if (kind === "agy") {
+      return Promise.resolve([
+        { id: "gemini-4-neon-high", label: "Gemini Neon (High)" },
+        { id: "gemini-4-carbon", label: "Gemini Carbon" },
+      ]);
+    }
+    return Promise.resolve([]);
+  });
+  sendNewAgent.mockReset();
   useProjectStore.setState({ projects: [solo, localApp, boxApp] });
   useHostStore.setState({ hosts: [] });
   useAgentStore.setState({ agents: [] });
@@ -118,6 +173,7 @@ afterEach(() => {
   act(() => {
     root.unmount();
   });
+  queryClient.clear();
   container.remove();
 });
 
@@ -282,5 +338,126 @@ describe("PhoneNewAgentComposer — images", () => {
     });
     await click(one("phone-empty-send"));
     expect(sendNewAgent).toHaveBeenCalledWith("/local/a.png", expect.anything());
+  });
+});
+
+describe("PhoneNewAgentComposer — agent & model", () => {
+  it("shows the configured project's agent name in placeholder, greeting, and chips (not hardcoded Claude)", async () => {
+    useProjectStore.setState({ projects: [agySolo, solo] });
+    activate("/code/agy-solo");
+    await render();
+    await flushQueries();
+
+    expect((one("phone-empty-composer-input") as HTMLTextAreaElement).placeholder).toBe(
+      "Ask Antigravity…",
+    );
+    expect(one("phone-composer-subline")?.textContent).toContain(
+      "Antigravity is ready in agy-solo on main.",
+    );
+    expect(one("phone-target-agent")?.textContent).toContain("Antigravity");
+    expect(one("phone-target-model")?.textContent).toContain("Gemini Neon (High)");
+
+    await click(one("phone-target-worktree"));
+    expect(one("phone-composer-subline")?.textContent).toContain(
+      "Antigravity will start a new worktree off main.",
+    );
+  });
+
+  it("lets the user switch agent & model, drops stale models across kinds, and passes composed agentCommand on send", async () => {
+    useProjectStore.setState({ projects: [agySolo, solo] });
+    activate("/code/agy-solo");
+    useAppStore.setState({ composerDraft: { text: "ship the fix", target: null } });
+    await render();
+    await flushQueries();
+
+    // Switch agent from Antigravity to Claude Code
+    await click(one("phone-target-agent"));
+    const claudeChoice = all("phone-target-choice").find((r) =>
+      r.textContent?.includes("Claude Code"),
+    );
+    await click(claudeChoice);
+    await flushQueries();
+
+    expect((one("phone-empty-composer-input") as HTMLTextAreaElement).placeholder).toBe("Ask Claude…");
+    expect(one("phone-composer-subline")?.textContent).toContain(
+      "Claude is ready in agy-solo on main.",
+    );
+    // Model resets to Default instead of carrying Antigravity's model across to Claude.
+    expect(one("phone-target-model")?.textContent).toContain("Default");
+
+    // Pick Opus 4.6
+    await click(one("phone-target-model"));
+    const opusChoice = all("phone-target-choice").find((r) => r.textContent?.includes("Opus 4.6"));
+    await click(opusChoice);
+    expect(one("phone-target-model")?.textContent).toContain("Opus 4.6");
+
+    await click(one("phone-empty-send"));
+    expect(sendNewAgent).toHaveBeenCalledWith(
+      "ship the fix",
+      { projectId: "agy-solo", workspacePath: "/code/agy-solo", newWorktree: false },
+      { agentCommand: "claude --model claude-opus-4-6" },
+    );
+  });
+
+  it("preserves custom project flags when only changing the model for the same agent", async () => {
+    const flagged = project("flagged", "local", null, [], "claude --dangerously-skip-permissions");
+    useProjectStore.setState({ projects: [flagged] });
+    activate("/code/flagged");
+    useAppStore.setState({ composerDraft: { text: "check tests", target: null } });
+    await render();
+    await flushQueries();
+
+    await click(one("phone-target-model"));
+    const sonnetChoice = all("phone-target-choice").find((r) =>
+      r.textContent?.includes("Sonnet 4.6"),
+    );
+    await click(sonnetChoice);
+
+    await click(one("phone-empty-send"));
+    expect(sendNewAgent).toHaveBeenCalledWith(
+      "check tests",
+      { projectId: "flagged", workspacePath: "/code/flagged", newWorktree: false },
+      { agentCommand: "claude --dangerously-skip-permissions --model claude-sonnet-4-6" },
+    );
+  });
+
+  it("hides the model chip when the selected agent reports zero models", async () => {
+    activate("/code/solo");
+    await render();
+    await flushQueries();
+    expect(one("phone-target-model")).not.toBeNull();
+
+    await click(one("phone-target-agent"));
+    const copilotChoice = all("phone-target-choice").find((r) =>
+      r.textContent?.includes("Copilot CLI"),
+    );
+    await click(copilotChoice);
+    await flushQueries();
+
+    expect(one("phone-target-agent")?.textContent).toContain("Copilot CLI");
+    expect((one("phone-empty-composer-input") as HTMLTextAreaElement).placeholder).toBe("Ask Copilot…");
+    expect(one("phone-target-model")).toBeNull();
+  });
+
+  it("resets an overridden agent/model when switching to another project", async () => {
+    useProjectStore.setState({ projects: [agySolo, solo] });
+    activate("/code/agy-solo");
+    await render();
+    await flushQueries();
+
+    await click(one("phone-target-model"));
+    const carbonChoice = all("phone-target-choice").find((r) =>
+      r.textContent?.includes("Gemini Carbon"),
+    );
+    await click(carbonChoice);
+    expect(one("phone-target-model")?.textContent).toContain("Gemini Carbon");
+
+    await click(one("phone-target-project"));
+    const soloChoice = all("phone-target-choice").find((r) => r.textContent?.trim() === "solo");
+    await click(soloChoice);
+    await flushQueries();
+
+    expect(one("phone-target-agent")?.textContent).toContain("Claude Code");
+    expect(one("phone-target-model")?.textContent).toContain("Default");
   });
 });

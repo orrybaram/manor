@@ -1,12 +1,7 @@
 import { useMemo } from "react";
 import Bot from "lucide-react/dist/esm/icons/bot";
 import Sparkles from "lucide-react/dist/esm/icons/sparkles";
-import { useQuery } from "@tanstack/react-query";
-import {
-  AGENT_KIND_LABELS,
-  agentSupportsModelFlag,
-  parseAgentCommand,
-} from "../../../lib/agent-model-command";
+import { useAgentModelDiscovery } from "../../../hooks/useAgentModelDiscovery";
 import {
   SearchableSelect,
   type SearchableSelectOption,
@@ -41,83 +36,30 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
     onSelectModel,
   } = props;
 
-  const parsedSelected = useMemo(
-    () => parseAgentCommand(selectedAgentCommand),
-    [selectedAgentCommand],
-  );
-  const activeKind = parsedSelected.kind;
-
-  const { data: discoveredAgents, isLoading: loadingAgents } = useQuery({
-    queryKey: ["host-agents", hostId],
-    queryFn: () => window.electronAPI.hosts.discoverAgents(hostId!),
-    enabled: open && !!hostId,
-    staleTime: 60_000,
+  const {
+    agentOptions,
+    agentSelectValue,
+    loadingAgents,
+    showModelLoading,
+    showModelPicker,
+    modelOptions: rawModelOptions,
+    selectedModelLabel,
+  } = useAgentModelDiscovery({
+    enabled: open,
+    hostId,
+    selectedAgentCommand,
+    selectedModel,
   });
 
-  const supportsModel = agentSupportsModelFlag(activeKind);
-  const { data: discoveredModels, isLoading: loadingModels } = useQuery({
-    queryKey: ["host-models", hostId, activeKind],
-    queryFn: () => window.electronAPI.hosts.discoverModels(hostId!, activeKind!),
-    enabled: open && !!hostId && activeKind !== null && supportsModel,
-    staleTime: 120_000,
-  });
-
-  // Build agent options from installed CLIs on the target host, always keeping
-  // the currently active agent/command selectable even before discovery settles
-  // or when a custom non-builtin command is configured.
-  const { agentOptions, agentSelectValue } = useMemo(() => {
-    const discovered = discoveredAgents ?? [];
-    const matched =
-      activeKind !== null ? discovered.find((a) => a.kind === activeKind) : undefined;
-    const opts: SearchableSelectOption[] = discovered.map((a) => ({
-      value: a.command,
-      label: a.name,
-    }));
-    if (!matched) {
-      opts.unshift({
-        value: parsedSelected.baseCommand,
-        label:
-          (activeKind !== null ? AGENT_KIND_LABELS[activeKind] : undefined) ??
-          parsedSelected.baseCommand,
-      });
-    }
-    return {
-      agentOptions: opts,
-      agentSelectValue: matched ? matched.command : parsedSelected.baseCommand,
-    };
-  }, [discoveredAgents, activeKind, parsedSelected.baseCommand]);
-
-  const models = discoveredModels ?? [];
-  const showModelLoading = supportsModel && loadingModels && !selectedModel;
-  const showModelPicker =
-    supportsModel && !showModelLoading && (models.length > 0 || !!selectedModel);
-
-  const modelOptions = useMemo<SearchableSelectOption[]>(() => {
-    if (!showModelPicker) return [];
-    const opts: SearchableSelectOption[] = [
-      { value: "", label: "Default", hint: "Use agent's default model" },
-    ];
-    if (selectedModel && !models.some((m) => m.id === selectedModel)) {
-      opts.push({
-        value: selectedModel,
-        label: selectedModel,
-        hint: "Configured on project",
-      });
-    }
-    for (const m of models) {
-      opts.push({
-        value: m.id,
+  const modelOptions = useMemo<SearchableSelectOption[]>(
+    () =>
+      rawModelOptions.map((m) => ({
+        value: m.value,
         label: m.label,
         hint: m.description,
-      });
-    }
-    return opts;
-  }, [showModelPicker, models, selectedModel]);
-
-  const selectedModelLabel = useMemo(() => {
-    if (!selectedModel) return null;
-    return models.find((m) => m.id === selectedModel)?.label ?? selectedModel;
-  }, [models, selectedModel]);
+      })),
+    [rawModelOptions],
+  );
 
   return (
     <>

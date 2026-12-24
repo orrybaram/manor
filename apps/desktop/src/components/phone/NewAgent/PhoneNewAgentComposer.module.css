@@ -202,14 +202,20 @@
   color: var(--text-primary);
 }
 
-/* ── Target chips: one row above the field, scrolling sideways. ── */
+/* ── Target and agent/model chips: two compact rows above the field. ── */
+
+.chipRows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+}
 
 .chips {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
-  margin-bottom: 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -244,7 +250,12 @@
   text-overflow: ellipsis;
 }
 
-/* The workspace chip: the branch button, a divider, the worktree toggle. */
+.chipDim {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+/* Split pill: e.g. `[⑂ workspace │ ☐ worktree]` or `[🤖 agent │ ✨ model]`. */
 .chipGroup {
   flex-shrink: 0;
   display: inline-flex;
@@ -257,6 +268,52 @@
 :global(:root[data-layout="phone"]) .chipPart.chipPart,
 .chipPart.chipPart {
   padding-right: 8px;
+  border-radius: 8px 0 0 8px;
+}
+
+:global(:root[data-layout="phone"]) .chipPartEnd.chipPartEnd,
+.chipPartEnd.chipPartEnd {
+  padding-left: 8px;
+  border-radius: 0 8px 8px 0;
+}
+
+.modelLoading {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-dim);
+  cursor: default;
+  user-select: none;
+}
+
+.modelLoading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--accent) 22%, transparent) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: model-shimmer 1.1s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes model-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modelLoading::after {
+    animation: none;
+    transform: none;
+    opacity: 0.5;
+  }
 }
 
 .divider {

@@ -95,8 +95,19 @@ export type { Panel, Tab, WorkspaceLayout };
  */
 export type AppSurface = "workspace" | "tasks" | "composer";
 
+/** Agent/model override picked in the phone new-agent composer, scoped to one project-host. */
+export type ComposerAgentPick = {
+  projectId: string;
+  command: string | null;
+  model: string | null;
+};
+
 /** Unsent new-agent composer state, kept so a round trip loses nothing. */
-type ComposerDraft = { text: string; target: NewAgentTarget | null };
+type ComposerDraft = {
+  text: string;
+  target: NewAgentTarget | null;
+  agentPick?: ComposerAgentPick | null;
+};
 
 /**
  * What to open the Tasks view on. `project` is a sidebar entry

@@ -1,14 +1,22 @@
 import ArrowUp from "lucide-react/dist/esm/icons/arrow-up";
+import Bot from "lucide-react/dist/esm/icons/bot";
 import Check from "lucide-react/dist/esm/icons/check";
 import Cloud from "lucide-react/dist/esm/icons/cloud";
 import Folder from "lucide-react/dist/esm/icons/folder";
 import GitBranch from "lucide-react/dist/esm/icons/git-branch";
 import Laptop from "lucide-react/dist/esm/icons/laptop";
+import Sparkles from "lucide-react/dist/esm/icons/sparkles";
 import X from "lucide-react/dist/esm/icons/x";
 import { useMemo, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
 import type { AgentInfo } from "../../../electron.d";
 import { useAgentDisplay } from "../../../hooks/useAgentDisplay";
+import {
+  useAgentModelDiscovery,
+  type AgentModelDiscoveryResult,
+} from "../../../hooks/useAgentModelDiscovery";
 import { useHostDisplay, useSourcedHosts } from "../../../hooks/useHostDisplay";
+import { agentChat } from "../../../lib/agent-chat";
+import { composeAgentCommand, parseAgentCommand } from "../../../lib/agent-model-command";
 import { resumeAgent } from "../../../lib/agent-resume";
 import { greeting } from "../../../lib/greeting";
 import { isRemoteHost, memberHostName } from "../../../lib/hosts";
@@ -18,7 +26,11 @@ import { serverHostName } from "../../../bridge/server-set";
 import { workspaceHostChoices } from "../../../lib/workspace-host-choices";
 import type { WorkspaceKey } from "../../../lib/workspace-key";
 import { useAgentStore } from "../../../store/agent-store";
-import { selectActiveWorkspaceKey, useAppStore } from "../../../store/app-store";
+import {
+  selectActiveWorkspaceKey,
+  useAppStore,
+  type ComposerAgentPick,
+} from "../../../store/app-store";
 import { useHostStore, type HostStatusInfo } from "../../../store/host-store";
 import { useProjectStore, type ProjectInfo } from "../../../store/project-store";
 import { relativeShortThenDate } from "../../../utils/relative-time";
@@ -51,7 +63,7 @@ type PhoneNewAgentComposerProps = {
   closable: boolean;
 };
 
-type ChoiceKind = "host" | "project" | "workspace";
+type ChoiceKind = "host" | "project" | "workspace" | "agent" | "model";
 
 /** Chips and rows act on click; cancelling the press keeps focus (and the soft keyboard) in the textarea. */
 function keepFocus(e: SyntheticEvent) {
@@ -78,9 +90,9 @@ function shownTarget(
 /**
  * The phone's new-agent composer: a chat that hasn't started
  * yet, whose first message is the agent's prompt. Chips above the field pick
- * where it runs (host, project, workspace, or a new worktree off it), the
- * greeting and the recents rail follow that choice, and nothing launches
- * until the message is sent.
+ * where it runs (host, project, workspace, or a new worktree off it) and which
+ * agent + AI model to launch; the greeting, placeholder, and recents rail
+ * follow that choice, and nothing launches until the message is sent.
  *
  * Shown as the "New agent" surface (`closable`) and as an empty workspace.
  */
@@ -100,17 +112,73 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
   // screen belongs to one workspace (its wrapper remounts it per workspace),
   // so its pick is its own.
   const [localPick, setLocalPick] = useState<NewAgentTarget | null>(null);
+  const [localAgentPick, setLocalAgentPick] = useState<ComposerAgentPick | null>(null);
   const picked = closable ? draft.target : localPick;
   const setPicked = (next: NewAgentTarget) => {
     if (closable) setComposerDraft({ target: next });
     else setLocalPick(next);
   };
+  const rawAgentPick = closable ? (draft.agentPick ?? null) : localAgentPick;
+  const setAgentPick = (next: ComposerAgentPick | null) => {
+    if (closable) setComposerDraft({ agentPick: next });
+    else setLocalAgentPick(next);
+  };
   const shown = shownTarget(picked, projects, activeKey, hosts);
 
+  // Scoped to the active project-host so switching projects or hosts (or a
+  // stale target re-seeding) drops any override from the previous project.
+  const activeProjectId = shown?.resolved.project.id ?? null;
+  const activeAgentPick =
+    rawAgentPick && activeProjectId && rawAgentPick.projectId === activeProjectId
+      ? rawAgentPick
+      : null;
+
+  const parsedProjectAgent = useMemo(
+    () => parseAgentCommand(shown?.resolved.project.agentCommand),
+    [shown?.resolved.project.agentCommand],
+  );
+  const effectiveAgentBase = activeAgentPick?.command ?? parsedProjectAgent.baseCommand;
+  const effectiveModel = activeAgentPick?.model ?? parsedProjectAgent.model ?? "";
+
+  const discovery = useAgentModelDiscovery({
+    enabled: shown !== null,
+    hostId: shown?.resolved.hostId,
+    selectedAgentCommand: effectiveAgentBase,
+    selectedModel: effectiveModel,
+  });
+  const agentName = agentChat(discovery.activeKind).name;
+
   const [open, setOpen] = useState<ChoiceKind | null>(null);
+  const openChoice = open === "model" && !discovery.showModelPicker ? null : open;
 
   const pick = (next: NewAgentTarget) => {
+    if (next.projectId !== shown?.target.projectId) {
+      setAgentPick(null);
+    }
     setPicked(next);
+    setOpen(null);
+  };
+
+  const handleSelectAgent = (nextCommand: string) => {
+    if (!shown) return;
+    const prevKind = parseAgentCommand(effectiveAgentBase).kind;
+    const nextKind = parseAgentCommand(nextCommand).kind;
+    setAgentPick({
+      projectId: shown.resolved.project.id,
+      command: nextCommand,
+      // Never carry one agent's model ID across to a different agent.
+      model: nextKind !== prevKind ? "" : effectiveModel,
+    });
+    setOpen(null);
+  };
+
+  const handleSelectModel = (nextModel: string) => {
+    if (!shown) return;
+    setAgentPick({
+      projectId: shown.resolved.project.id,
+      command: activeAgentPick?.command ?? null,
+      model: nextModel,
+    });
     setOpen(null);
   };
 
@@ -130,8 +198,18 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
     (draft.text.trim().length > 0 || images.hasImages) && shown !== null && !images.uploading;
   const submit = () => {
     if (!canSend) return;
+    const composedCommand = composeAgentCommand({
+      currentCommand: shown.resolved.project.agentCommand,
+      selectedAgentCommand: effectiveAgentBase,
+      model: effectiveModel || null,
+    });
+    const agentCommand =
+      activeAgentPick !== null && composedCommand !== parsedProjectAgent.effectiveCommand
+        ? composedCommand
+        : undefined;
     const { message, sent } = images.takeMessage(draft.text);
-    sendNewAgent(message, shown.target);
+    if (agentCommand !== undefined) sendNewAgent(message, shown.target, { agentCommand });
+    else sendNewAgent(message, shown.target);
     sent();
   };
 
@@ -156,25 +234,33 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
             <ManorLogo />
           </div>
         </div>
-        <Greeting resolved={shown?.resolved ?? null} newWorktree={shown?.target.newWorktree ?? false} />
+        <Greeting
+          resolved={shown?.resolved ?? null}
+          newWorktree={shown?.target.newWorktree ?? false}
+          agentName={agentName}
+        />
       </div>
       {shown && <RecentAgents workspacePath={shown.resolved.workspace.path} hostId={shown.resolved.hostId} />}
       <div
         className={chatStyles.composer}
         data-keyboard-lift
         onKeyDown={(e) => {
-          if (e.key === "Escape" && open) {
+          if (e.key === "Escape" && openChoice) {
             e.preventDefault();
             setOpen(null);
           }
         }}
       >
-        {shown && open && (
+        {shown && openChoice && (
           <TargetChoices
-            kind={open}
+            kind={openChoice}
             target={shown.target}
             resolved={shown.resolved}
+            discovery={discovery}
+            selectedModel={effectiveModel}
             onPick={pick}
+            onSelectAgent={handleSelectAgent}
+            onSelectModel={handleSelectModel}
             onDismiss={() => setOpen(null)}
           />
         )}
@@ -182,6 +268,7 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
           <TargetChips
             target={shown.target}
             resolved={shown.resolved}
+            discovery={discovery}
             onOpen={(kind) => setOpen((current) => (current === kind ? null : kind))}
             onToggleWorktree={() => setPicked({ ...shown.target, newWorktree: !shown.target.newWorktree })}
           />
@@ -198,7 +285,7 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
             className={chatStyles.composerInput}
             value={draft.text}
             rows={1}
-            placeholder="Ask Claude…"
+            placeholder={shown ? `Ask ${agentName}…` : "Ask an agent…"}
             aria-label="First message for a new agent"
             data-testid="phone-empty-composer-input"
             onChange={(e) => setComposerDraft({ text: e.target.value })}
@@ -228,8 +315,12 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
 }
 
 /** "Good evening" and where the new agent will run. */
-function Greeting(props: { resolved: ResolvedTarget<ProjectInfo> | null; newWorktree: boolean }) {
-  const { resolved, newWorktree } = props;
+function Greeting(props: {
+  resolved: ResolvedTarget<ProjectInfo> | null;
+  newWorktree: boolean;
+  agentName: string;
+}) {
+  const { resolved, newWorktree, agentName } = props;
 
   // Read once per mount: the screen is short-lived, and a greeting that
   // flips mid-read is worse than one an hour stale.
@@ -240,14 +331,22 @@ function Greeting(props: { resolved: ResolvedTarget<ProjectInfo> | null; newWork
     <div className={styles.greeting}>
       <h1 className={styles.headline}>{firstName ? `${hello}, ${firstName}` : hello}</h1>
       <p className={styles.subline} data-testid="phone-composer-subline">
-        {resolved ? <TargetSentence resolved={resolved} newWorktree={newWorktree} /> : "Add a project to start an agent."}
+        {resolved ? (
+          <TargetSentence resolved={resolved} newWorktree={newWorktree} agentName={agentName} />
+        ) : (
+          "Add a project to start an agent."
+        )}
       </p>
     </div>
   );
 }
 
-function TargetSentence(props: { resolved: ResolvedTarget<ProjectInfo>; newWorktree: boolean }) {
-  const { resolved, newWorktree } = props;
+function TargetSentence(props: {
+  resolved: ResolvedTarget<ProjectInfo>;
+  newWorktree: boolean;
+  agentName: string;
+}) {
+  const { resolved, newWorktree, agentName } = props;
 
   const { project, workspace } = resolved;
   const branch = workspace.branch;
@@ -255,7 +354,7 @@ function TargetSentence(props: { resolved: ResolvedTarget<ProjectInfo>; newWorkt
     const base = baseBranchOf(resolved);
     return (
       <>
-        Claude will start a new worktree off{" "}
+        {agentName} will start a new worktree off{" "}
         {base ? <span className={styles.branch}>{base}</span> : "the default branch"}. What's on your mind?
       </>
     );
@@ -264,7 +363,7 @@ function TargetSentence(props: { resolved: ResolvedTarget<ProjectInfo>; newWorkt
   const name = workspace.isMain ? project.name : workspace.label || branch;
   return (
     <>
-      Claude is ready in <span className={styles.workspaceName}>{name}</span>
+      {agentName} is ready in <span className={styles.workspaceName}>{name}</span>
       {branch && branch !== name ? (
         <>
           {" "}on <span className={styles.branch}>{branch}</span>
@@ -287,13 +386,18 @@ function HostGlyph(props: { hostId: string }) {
 type TargetChipsProps = {
   target: NewAgentTarget;
   resolved: ResolvedTarget<ProjectInfo>;
+  discovery: AgentModelDiscoveryResult;
   onOpen: (kind: ChoiceKind) => void;
   onToggleWorktree: () => void;
 };
 
-/** `[host] [📁 project] [⑂ workspace │ ☐ worktree]`, scrolling sideways. */
+/**
+ * Two compact rows above the field:
+ * - Target: `[host?] [📁 project] [⑂ workspace │ ☐ worktree]`
+ * - Agent & model: `[🤖 agent │ ✨ model]` (model hidden when the agent has none)
+ */
 function TargetChips(props: TargetChipsProps) {
-  const { target, resolved, onOpen, onToggleWorktree } = props;
+  const { target, resolved, discovery, onOpen, onToggleWorktree } = props;
 
   const projects = useProjectStore((s) => s.projects);
   const hosts = useHostStore((s) => s.hosts);
@@ -301,59 +405,110 @@ function TargetChips(props: TargetChipsProps) {
   const showHost = workspaceHostChoices(project, projects, hosts) !== null;
   const hostName = serverHostName(project.hostId) ?? memberHostName(project.hostId, hosts);
   const projectName = project.group?.name ?? project.name;
+  const hasModelSlot = discovery.showModelLoading || discovery.showModelPicker;
 
   return (
-    <div className={styles.chips} data-testid="phone-target-chips">
-      {showHost && (
+    <div className={styles.chipRows} data-testid="phone-target-chips">
+      <div className={styles.chips}>
+        {showHost && (
+          <Button
+            variant="ghost"
+            className={styles.chip}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => onOpen("host")}
+            aria-label={`Host: ${hostName}`}
+            data-testid="phone-target-host"
+          >
+            <HostGlyph hostId={project.hostId} />
+            <span className={styles.chipLabel}>{hostName}</span>
+          </Button>
+        )}
         <Button
           variant="ghost"
           className={styles.chip}
           onPointerDown={keepFocus}
           onMouseDown={keepFocus}
-          onClick={() => onOpen("host")}
-          aria-label={`Host: ${hostName}`}
-          data-testid="phone-target-host"
+          onClick={() => onOpen("project")}
+          aria-label={`Project: ${projectName}`}
+          data-testid="phone-target-project"
         >
-          <HostGlyph hostId={project.hostId} />
-          <span className={styles.chipLabel}>{hostName}</span>
+          <Folder size={14} aria-hidden />
+          <span className={styles.chipLabel}>{projectName}</span>
         </Button>
-      )}
-      <Button
-        variant="ghost"
-        className={styles.chip}
-        onPointerDown={keepFocus}
-        onMouseDown={keepFocus}
-        onClick={() => onOpen("project")}
-        aria-label={`Project: ${projectName}`}
-        data-testid="phone-target-project"
-      >
-        <Folder size={14} aria-hidden />
-        <span className={styles.chipLabel}>{projectName}</span>
-      </Button>
-      <span className={styles.chipGroup}>
-        <Button
-          variant="ghost"
-          className={`${styles.chip} ${styles.chipPart}`}
-          onPointerDown={keepFocus}
-          onMouseDown={keepFocus}
-          onClick={() => onOpen("workspace")}
-          aria-label={`Workspace: ${workspace.label || workspace.branch}`}
-          data-testid="phone-target-workspace"
-        >
-          <GitBranch size={14} aria-hidden />
-          <span className={styles.chipLabel}>{workspace.label || workspace.branch}</span>
-        </Button>
-        <span className={styles.divider} aria-hidden />
-        <label className={styles.worktree} onPointerDown={keepFocus} onMouseDown={keepFocus}>
-          <Checkbox
-            size="md"
-            checked={target.newWorktree}
-            onCheckedChange={onToggleWorktree}
-            data-testid="phone-target-worktree"
-          />
-          worktree
-        </label>
-      </span>
+        <span className={styles.chipGroup}>
+          <Button
+            variant="ghost"
+            className={`${styles.chip} ${styles.chipPart}`}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => onOpen("workspace")}
+            aria-label={`Workspace: ${workspace.label || workspace.branch}`}
+            data-testid="phone-target-workspace"
+          >
+            <GitBranch size={14} aria-hidden />
+            <span className={styles.chipLabel}>{workspace.label || workspace.branch}</span>
+          </Button>
+          <span className={styles.divider} aria-hidden />
+          <label className={styles.worktree} onPointerDown={keepFocus} onMouseDown={keepFocus}>
+            <Checkbox
+              size="md"
+              checked={target.newWorktree}
+              onCheckedChange={onToggleWorktree}
+              data-testid="phone-target-worktree"
+            />
+            worktree
+          </label>
+        </span>
+      </div>
+      <div className={styles.chips}>
+        <span className={styles.chipGroup}>
+          <Button
+            variant="ghost"
+            className={hasModelSlot ? `${styles.chip} ${styles.chipPart}` : styles.chip}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => onOpen("agent")}
+            aria-label={`Agent: ${discovery.selectedAgentLabel}`}
+            data-testid="phone-target-agent"
+          >
+            <Bot size={14} aria-hidden />
+            <span className={styles.chipLabel}>{discovery.selectedAgentLabel}</span>
+          </Button>
+          {hasModelSlot && (
+            <>
+              <span className={styles.divider} aria-hidden />
+              {discovery.showModelLoading ? (
+                <span
+                  className={`${styles.chip} ${styles.chipPartEnd} ${styles.modelLoading}`}
+                  aria-live="polite"
+                  data-testid="phone-target-model-loading"
+                >
+                  <Sparkles size={13} aria-hidden />
+                  <span className={styles.chipDim}>Models…</span>
+                </span>
+              ) : (
+                <Button
+                  variant="ghost"
+                  className={`${styles.chip} ${styles.chipPartEnd}`}
+                  onPointerDown={keepFocus}
+                  onMouseDown={keepFocus}
+                  onClick={() => onOpen("model")}
+                  aria-label={`Model: ${discovery.selectedModelLabel ?? "Default"}`}
+                  data-testid="phone-target-model"
+                >
+                  <Sparkles size={13} aria-hidden />
+                  <span
+                    className={`${styles.chipLabel} ${discovery.selectedModelLabel ? "" : styles.chipDim}`}
+                  >
+                    {discovery.selectedModelLabel ?? "Default"}
+                  </span>
+                </Button>
+              )}
+            </>
+          )}
+        </span>
+      </div>
     </div>
   );
 }
@@ -365,14 +520,18 @@ type ChoiceRow = {
   leading?: ReactNode;
   checked: boolean;
   disabled?: boolean;
-  next: NewAgentTarget;
+  onSelect: () => void;
 };
 
 type TargetChoicesProps = {
   kind: ChoiceKind;
   target: NewAgentTarget;
   resolved: ResolvedTarget<ProjectInfo>;
+  discovery: AgentModelDiscoveryResult;
+  selectedModel: string;
   onPick: (next: NewAgentTarget) => void;
+  onSelectAgent: (command: string) => void;
+  onSelectModel: (modelId: string) => void;
   onDismiss: () => void;
 };
 
@@ -380,22 +539,62 @@ const CHOICE_HEADINGS: Record<ChoiceKind, string> = {
   host: "Run on",
   project: "Project",
   workspace: "Workspace",
+  agent: "Agent",
+  model: "Model",
 };
 
 function colorDotStyle(color: string | null): CSSProperties | undefined {
   return color ? { background: `var(--${color})` } : undefined;
 }
 
-/** The rows of `kind`'s choice list, each with the target picking it leads to. */
-function choiceRows(
-  kind: ChoiceKind,
-  target: NewAgentTarget,
-  resolved: ResolvedTarget<ProjectInfo>,
-  projects: readonly ProjectInfo[],
-  hosts: readonly HostStatusInfo[],
+/** The rows of `kind`'s choice list, each with the action picking it runs. */
+function choiceRows(params: {
+  kind: ChoiceKind;
+  target: NewAgentTarget;
+  resolved: ResolvedTarget<ProjectInfo>;
+  projects: readonly ProjectInfo[];
+  hosts: readonly HostStatusInfo[];
   /** `hosts` as this page sees them (`useSourcedHosts`): what a choice is disabled by. */
-  sourcedHosts: readonly HostStatusInfo[],
-): ChoiceRow[] {
+  sourcedHosts: readonly HostStatusInfo[];
+  discovery: AgentModelDiscoveryResult;
+  selectedModel: string;
+  onPick: (next: NewAgentTarget) => void;
+  onSelectAgent: (command: string) => void;
+  onSelectModel: (modelId: string) => void;
+}): ChoiceRow[] {
+  const {
+    kind,
+    target,
+    resolved,
+    projects,
+    hosts,
+    sourcedHosts,
+    discovery,
+    selectedModel,
+    onPick,
+    onSelectAgent,
+    onSelectModel,
+  } = params;
+
+  if (kind === "agent") {
+    return discovery.agentOptions.map((option) => ({
+      key: option.value,
+      label: option.label,
+      leading: <Bot size={14} aria-hidden />,
+      checked: option.value === discovery.agentSelectValue,
+      onSelect: () => onSelectAgent(option.value),
+    }));
+  }
+  if (kind === "model") {
+    return discovery.modelOptions.map((option) => ({
+      key: option.value || "__default__",
+      label: option.label,
+      description: option.description ?? null,
+      leading: <Sparkles size={13} aria-hidden />,
+      checked: option.value === selectedModel,
+      onSelect: () => onSelectModel(option.value),
+    }));
+  }
   if (kind === "host") {
     return (workspaceHostChoices(resolved.project, projects, sourcedHosts) ?? []).map((choice) => ({
       key: choice.projectId,
@@ -404,7 +603,7 @@ function choiceRows(
       leading: <HostGlyph hostId={choice.hostId} />,
       checked: choice.projectId === target.projectId,
       disabled: choice.disabledReason !== null,
-      next: selectHost(target, choice.projectId, projects),
+      onSelect: () => onPick(selectHost(target, choice.projectId, projects)),
     }));
   }
   if (kind === "project") {
@@ -414,7 +613,7 @@ function choiceRows(
       label: choice.name,
       leading: <span className={styles.dot} style={colorDotStyle(choice.color)} aria-hidden />,
       checked: choice.isGroup ? choice.id === groupId : choice.id === target.projectId,
-      next: selectProject(target, choice.id, projects, sourcedHosts),
+      onSelect: () => onPick(selectProject(target, choice.id, projects, sourcedHosts)),
     }));
   }
   return workspaceChoices(target, projects).map((choice) => ({
@@ -422,7 +621,7 @@ function choiceRows(
     label: choice.label || choice.branch,
     description: choice.label && choice.branch && choice.branch !== choice.label ? choice.branch : null,
     checked: choice.path === target.workspacePath,
-    next: { ...target, workspacePath: choice.path },
+    onSelect: () => onPick({ ...target, workspacePath: choice.path }),
   }));
 }
 
@@ -431,13 +630,35 @@ function choiceRows(
  * stays in the textarea, and a tap outside (or Escape) dismisses it.
  */
 function TargetChoices(props: TargetChoicesProps) {
-  const { kind, target, resolved, onPick, onDismiss } = props;
+  const {
+    kind,
+    target,
+    resolved,
+    discovery,
+    selectedModel,
+    onPick,
+    onSelectAgent,
+    onSelectModel,
+    onDismiss,
+  } = props;
 
   const projects = useProjectStore((s) => s.projects);
   const hosts = useHostStore((s) => s.hosts);
   const sourcedHosts = useSourcedHosts();
 
-  const rows = choiceRows(kind, target, resolved, projects, hosts, sourcedHosts);
+  const rows = choiceRows({
+    kind,
+    target,
+    resolved,
+    projects,
+    hosts,
+    sourcedHosts,
+    discovery,
+    selectedModel,
+    onPick,
+    onSelectAgent,
+    onSelectModel,
+  });
 
   return (
     <>
@@ -457,7 +678,7 @@ function TargetChoices(props: TargetChoicesProps) {
               data-testid="phone-target-choice"
               onPointerDown={keepFocus}
               onMouseDown={keepFocus}
-              onClick={() => onPick(row.next)}
+              onClick={row.onSelect}
             >
               <span className={chatStyles.slashItemHead}>
                 {row.leading}

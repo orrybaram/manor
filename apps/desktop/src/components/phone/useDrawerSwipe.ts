@@ -2,7 +2,7 @@ import { useRef, type TouchEvent } from "react";
 import { useMountEffect } from "../../hooks/useMountEffect";
 
 /** A finger has to travel this far before the swipe picks an axis. */
-const AXIS_SLOP_PX = 8;
+export const AXIS_SLOP_PX = 8;
 /** Dragged further left than this, the drawer closes; short of it, it
  *  springs back. */
 const CLOSE_DISTANCE_PX = 60;

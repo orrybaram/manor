@@ -1,5 +1,7 @@
+import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { PhoneAgentsPanel } from "./AgentsDrawer/PhoneAgentsPanel";
+import { AgentActionsSheet } from "./AgentsDrawer/AgentActionsSheet";
 import { useSwipeToClose } from "./useDrawerSwipe";
 import styles from "./SidebarDrawer.module.css";
 
@@ -27,7 +29,9 @@ type SidebarDrawerProps = {
  * `Dialog.Trigger` of its own — focus returned to whatever had it when the
  * drawer opened (`PhoneTopBar`'s drawer toggle) once it closes.
  *
- * The drawer holds the agents-first view (`PhoneAgentsPanel`).
+ * The drawer holds the agents-first view (`PhoneAgentsPanel`). The sheet a
+ * held agent opens is its sibling, not its child: touches on a child would
+ * bubble through the portal into the drawer's swipe.
  */
 export function SidebarDrawer(props: SidebarDrawerProps) {
   const {
@@ -39,9 +43,11 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
     onOpenNotifications,
     onOpenHosts,
   } = props;
+  const [heldAgentId, setHeldAgentId] = useState<string | null>(null);
   const swipe = useSwipeToClose(() => onOpenChange(false));
 
   return (
+    <>
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className={styles.overlay} />
@@ -68,9 +74,12 @@ export function SidebarDrawer(props: SidebarDrawerProps) {
             onOpenNotifications={onOpenNotifications}
             onOpenHosts={onOpenHosts}
             onNavigate={() => onOpenChange(false)}
+            onHoldAgent={setHeldAgentId}
           />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    <AgentActionsSheet agentId={heldAgentId} onClose={() => setHeldAgentId(null)} />
+    </>
   );
 }

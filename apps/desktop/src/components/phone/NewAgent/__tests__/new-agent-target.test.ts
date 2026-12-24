@@ -4,6 +4,7 @@ import type { ProjectGroupInfo, ProjectInfo } from "../../../../store/project-st
 import { workspaceKey } from "../../../../lib/workspace-key";
 import {
   baseBranchOf,
+  hostChoices,
   projectChoices,
   resolveTarget,
   seedTarget,
@@ -103,6 +104,43 @@ describe("projectChoices", () => {
       { id: "other", name: "other", color: "#f00", isGroup: false },
       { id: "g1", name: "App", color: "#f00", isGroup: true },
     ]);
+  });
+});
+
+describe("away hosts", () => {
+  const boxSolo = project("box-solo", "box", null);
+  const boxAway = new Set(["box"]);
+
+  it("leaves out a project whose every host is away, and keeps a group with one left", () => {
+    const ids = (away: Set<string>) =>
+      projectChoices([boxSolo, local, box, other], away).map((c) => c.id);
+    expect(ids(boxAway)).toEqual(["g1", "other"]);
+    expect(ids(new Set(["box", "local"]))).toEqual([]);
+  });
+
+  it("lists only the group's members on hosts that are up", () => {
+    const ids = (away: Set<string>) => hostChoices(local, [local, box], away).map((p) => p.id);
+    expect(ids(new Set())).toEqual(["local-app", "box-app"]);
+    expect(ids(boxAway)).toEqual(["local-app"]);
+    // This machine too: on a phone it is the desktop, which can be away.
+    expect(ids(new Set(["local"]))).toEqual(["box-app"]);
+  });
+
+  it("seeds past an active workspace on an away host", () => {
+    const key = workspaceKey("box", "/code/box-solo");
+    expect(seedTarget([boxSolo, other], key, hosts, boxAway)?.projectId).toBe("other");
+  });
+
+  it("stays on the active workspace when nothing is up", () => {
+    const key = workspaceKey("box", "/code/box-solo");
+    expect(seedTarget([boxSolo], key, hosts, boxAway)?.projectId).toBe("box-solo");
+  });
+
+  it("moves to a group's available member, whatever it used last", () => {
+    const l = { ...local, group: group("box") };
+    const b = { ...box, group: group("box") };
+    const from = { projectId: "other", workspacePath: "/code/other", newWorktree: false };
+    expect(selectProject(from, "g1", [other, l, b], hosts, boxAway).projectId).toBe("local-app");
   });
 });
 

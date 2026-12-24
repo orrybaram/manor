@@ -50,14 +50,36 @@ export interface ResolvedTarget<P extends TargetProject = TargetProject> {
   hostId: string;
 }
 
-/** The member project an entry starts on: a lone project, or a group's `startingMemberId`. */
+/** The host ids no agent can start on now (`useAwayHosts`). */
+export type AwayHosts = ReadonlySet<string>;
+
+const NONE_AWAY: AwayHosts = new Set();
+
+function isAway(project: TargetProject, away: AwayHosts): boolean {
+  return away.has(normalizeHostId(project.hostId));
+}
+
+/** An entry's projects: the lone one, or a group's members. */
+function entryProjects<P extends TargetProject>(entry: TopLevelEntry<P>): P[] {
+  return entry.kind === "project" ? [entry.project] : entry.sections.map((s) => s.project);
+}
+
+/**
+ * The member project an entry starts on: a lone project, or a group's
+ * `startingMemberId` among the members whose host isn't away. With every
+ * host away, among all of them.
+ */
 function entryMemberId<P extends TargetProject>(
   entry: TopLevelEntry<P>,
   projects: readonly P[],
   hosts: readonly HostStatusInfo[],
+  away: AwayHosts,
 ): string {
   if (entry.kind === "project") return entry.project.id;
-  return startingMemberId(entry.sections[0].project.id, projects, hosts);
+  const members = entryProjects(entry);
+  const available = members.filter((p) => !isAway(p, away));
+  if (available.length === 0) return startingMemberId(members[0].id, projects, hosts);
+  return startingMemberId(available[0].id, available, hosts);
 }
 
 /** The target at `project`'s main checkout. */
@@ -69,29 +91,52 @@ function mainTarget(projectId: string, projects: readonly TargetProject[], newWo
 /**
  * Where a fresh composer starts: the active workspace, else the first
  * project (a group resolves through its starting member) at its main
- * checkout. Null when there are no projects.
+ * checkout. One on an `away` host is passed over while any project isn't.
+ * Null when there are no projects.
  */
 export function seedTarget(
   projects: readonly TargetProject[],
   activeKey: WorkspaceKey | null,
   hosts: readonly HostStatusInfo[],
+  away: AwayHosts = NONE_AWAY,
 ): NewAgentTarget | null {
+  const entries = buildTopLevelEntries(projects);
+  const firstAvailable = entries.find((e) => entryProjects(e).some((p) => !isAway(p, away)));
   const active = activeKey ? find(projects, activeKey) : undefined;
-  if (active) {
+  if (active && (!isAway(active.project, away) || !firstAvailable)) {
     return { projectId: active.project.id, workspacePath: active.workspace.path, newWorktree: false };
   }
-  const first = buildTopLevelEntries(projects)[0];
+  const first = firstAvailable ?? entries[0];
   if (!first) return null;
-  return mainTarget(entryMemberId(first, projects, hosts), projects, false);
+  return mainTarget(entryMemberId(first, projects, hosts, away), projects, false);
 }
 
-/** One choice per top-level entry, a linked group standing for all its members. */
-export function projectChoices(projects: readonly TargetProject[]): ProjectChoice[] {
-  return buildTopLevelEntries(projects).map((entry) =>
+/**
+ * One choice per top-level entry, a linked group standing for all its
+ * members. An entry whose every host is `away` is left out.
+ */
+export function projectChoices(
+  projects: readonly TargetProject[],
+  away: AwayHosts = NONE_AWAY,
+): ProjectChoice[] {
+  const entries = buildTopLevelEntries(projects).filter((entry) =>
+    entryProjects(entry).some((p) => !isAway(p, away)),
+  );
+  return entries.map((entry) =>
     entry.kind === "project"
       ? { id: entry.project.id, name: entry.project.name, color: entry.project.color, isGroup: false }
       : { id: entry.group.id, name: entry.group.name, color: entry.sections[0].project.color, isGroup: true },
   );
+}
+
+/** The members of `project`'s linked group an agent can start on now, in group order. */
+export function hostChoices<P extends TargetProject>(
+  project: P,
+  projects: readonly P[],
+  away: AwayHosts,
+): P[] {
+  const entry = buildTopLevelEntries(projects).find((e) => e.key === project.group?.id);
+  return entry ? entryProjects(entry).filter((p) => !isAway(p, away)) : [];
 }
 
 /** The main checkout's choice for `project`, whether or not it lists itself. */
@@ -117,10 +162,11 @@ export function selectProject(
   idOrGroupId: string,
   projects: readonly TargetProject[],
   hosts: readonly HostStatusInfo[],
+  away: AwayHosts = NONE_AWAY,
 ): NewAgentTarget {
   const entry = buildTopLevelEntries(projects).find((e) => e.key === idOrGroupId);
   if (!entry) return target;
-  return mainTarget(entryMemberId(entry, projects, hosts), projects, target.newWorktree) ?? target;
+  return mainTarget(entryMemberId(entry, projects, hosts, away), projects, target.newWorktree) ?? target;
 }
 
 /** Move to another member of the linked group, staying on the same branch when it has one. */

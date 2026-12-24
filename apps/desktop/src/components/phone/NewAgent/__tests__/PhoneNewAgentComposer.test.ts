@@ -43,7 +43,7 @@ vi.mock("../../../../lib/paste-image-upload", () => ({ uploadPastedImage }));
 import type { ProjectGroupInfo, ProjectInfo } from "../../../../store/project-store";
 import { useProjectStore } from "../../../../store/project-store";
 import { useAppStore } from "../../../../store/app-store";
-import { useHostStore } from "../../../../store/host-store";
+import { useHostStore, type HostStatusInfo } from "../../../../store/host-store";
 import { useAgentStore } from "../../../../store/agent-store";
 import { PhoneNewAgentComposer } from "../PhoneNewAgentComposer";
 
@@ -242,6 +242,73 @@ describe("PhoneNewAgentComposer — chips", () => {
 
     expect(one("phone-composer-subline")?.textContent).toContain("new worktree off main");
     expect(useAppStore.getState().composerDraft.target).toBeNull();
+  });
+});
+
+describe("PhoneNewAgentComposer — away hosts", () => {
+  function boxIs(status: HostStatusInfo["status"]): void {
+    useHostStore.setState({
+      hosts: [{ hostId: "box", label: "box", spec: { kind: "ssh", target: "box" }, status }],
+    });
+  }
+  const sendDisabled = () => (one("phone-empty-send") as HTMLButtonElement).disabled;
+  const labels = () => all("phone-target-choice").map((r) => r.textContent);
+
+  it.each(["error", "sleeping", "connecting", "reconnecting", "disconnected"] as const)(
+    "leaves a host that is %s out of the host list",
+    async (status) => {
+      boxIs(status);
+      activate("/code/local-app");
+      await render();
+      await click(one("phone-target-host"));
+      expect(labels()).toEqual(["This machine"]);
+    },
+  );
+
+  it("leaves a project that is only on an away host out of the project list", async () => {
+    useProjectStore.setState({ projects: [solo, project("box-solo", "box", null)] });
+    boxIs("error");
+    activate("/code/solo");
+    await render();
+    await click(one("phone-target-project"));
+    expect(labels()).toEqual(["solo"]);
+  });
+
+  it("opens on an available host when the active workspace's is away", async () => {
+    boxIs("error");
+    activate("/code/box-app", "box");
+    await render();
+    expect(one("phone-target-project")?.textContent).toContain("solo");
+    expect(one("phone-composer-host-away")).toBeNull();
+  });
+
+  it.each([
+    ["picked", { projectId: "box-app", workspacePath: "/code/box-app", newWorktree: false }],
+    ["never picked", null],
+  ])("keeps a target %s whose host drops, and blocks the send until it is back", async (_n, target) => {
+    boxIs("connected");
+    activate("/code/box-app", "box");
+    useAppStore.setState({ composerDraft: { text: "fix it", target } });
+    await render();
+    expect(sendDisabled()).toBe(false);
+
+    await act(async () => boxIs("reconnecting"));
+    expect(one("phone-target-host")?.textContent).toContain("box");
+    expect(one("phone-composer-host-away")?.textContent).toContain("box isn't connected");
+    expect(sendDisabled()).toBe(true);
+
+    await act(async () => boxIs("connected"));
+    expect(one("phone-composer-host-away")).toBeNull();
+    expect(sendDisabled()).toBe(false);
+  });
+
+  it("still sends from an empty workspace on an asleep host, which wakes it", async () => {
+    boxIs("sleeping");
+    activate("/code/box-app", "box");
+    useAppStore.setState({ composerDraft: { text: "fix it", target: null } });
+    await render(false);
+    expect(one("phone-target-host")?.textContent).toContain("box");
+    expect(sendDisabled()).toBe(false);
   });
 });
 

@@ -14,6 +14,7 @@ import {
   useAgentModelDiscovery,
   type AgentModelDiscoveryResult,
 } from "../../../hooks/useAgentModelDiscovery";
+import { useAwayHosts } from "../../../hooks/useHostAway";
 import { useHostDisplay, useSourcedHosts } from "../../../hooks/useHostDisplay";
 import { agentChat } from "../../../lib/agent-chat";
 import { composeAgentCommand, parseAgentCommand } from "../../../lib/agent-model-command";
@@ -46,12 +47,14 @@ import { recentStatus, recentWorkspaceAgents } from "../phone-empty-state";
 import { useViewerFirstName } from "../useViewerFirstName";
 import {
   baseBranchOf,
+  hostChoices,
   projectChoices,
   resolveTarget,
   seedTarget,
   selectHost,
   selectProject,
   workspaceChoices,
+  type AwayHosts,
   type NewAgentTarget,
   type ResolvedTarget,
 } from "./new-agent-target";
@@ -70,21 +73,48 @@ function keepFocus(e: SyntheticEvent) {
   e.preventDefault();
 }
 
-/**
- * The target the composer shows, resolved: `picked` while it still resolves,
- * else the active workspace (`seedTarget`). Null with no projects.
- */
+type ShownTarget = { target: NewAgentTarget; resolved: ResolvedTarget<ProjectInfo> };
+
+/** The first of `candidates` that still resolves. Null with no projects. */
 function shownTarget(
-  picked: NewAgentTarget | null,
+  candidates: readonly (NewAgentTarget | null)[],
   projects: readonly ProjectInfo[],
-  activeKey: WorkspaceKey | null,
-  hosts: readonly HostStatusInfo[],
-): { target: NewAgentTarget; resolved: ResolvedTarget<ProjectInfo> } | null {
-  for (const target of [picked, seedTarget(projects, activeKey, hosts)]) {
+): ShownTarget | null {
+  for (const target of candidates) {
     const resolved = target && resolveTarget(target, projects);
     if (target && resolved) return { target, resolved };
   }
   return null;
+}
+
+const NO_HOSTS: AwayHosts = new Set();
+
+/** The hosts of `projects` no agent can start on now. */
+function useAwayProjectHosts(projects: readonly ProjectInfo[]): AwayHosts {
+  return useAwayHosts(useMemo(() => projects.map((p) => p.hostId), [projects]));
+}
+
+/**
+ * What the composer shows until the user picks a target. An empty workspace's
+ * screen stays on that workspace. The "New agent" surface starts somewhere an
+ * agent can start now, and then keeps to it: a host dropping while a message
+ * is being typed must not send that message to another machine.
+ */
+function useSeedTarget(params: {
+  closable: boolean;
+  projects: readonly ProjectInfo[];
+  activeKey: WorkspaceKey | null;
+  hosts: readonly HostStatusInfo[];
+  away: AwayHosts;
+}): NewAgentTarget | null {
+  const { closable, projects, activeKey, hosts, away } = params;
+
+  const [kept, setKept] = useState<NewAgentTarget | null>(null);
+  if (closable && kept && resolveTarget(kept, projects)) return kept;
+  const seed = seedTarget(projects, activeKey, hosts, closable ? away : NO_HOSTS);
+  // Set while rendering, once per seed: from here on it resolves above.
+  if (closable && seed && resolveTarget(seed, projects)) setKept(seed);
+  return seed;
 }
 
 /**
@@ -101,13 +131,14 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
 
   const projects = useProjectStore((s) => s.projects);
   const hosts = useSourcedHosts();
+  const away = useAwayProjectHosts(projects);
   const activeKey = useAppStore(selectActiveWorkspaceKey);
   const draft = useAppStore((s) => s.composerDraft);
   const setComposerDraft = useAppStore((s) => s.setComposerDraft);
   const closeComposer = useAppStore((s) => s.closeComposer);
 
   // Which target the composer shows: the one the user picked, until then (or
-  // once it went stale) the active workspace. The "New agent" surface keeps
+  // once it went stale) the seed. The "New agent" surface keeps
   // its pick in the draft, across close and reopen. The empty-workspace
   // screen belongs to one workspace (its wrapper remounts it per workspace),
   // so its pick is its own.
@@ -123,7 +154,8 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
     if (closable) setComposerDraft({ agentPick: next });
     else setLocalAgentPick(next);
   };
-  const shown = shownTarget(picked, projects, activeKey, hosts);
+  const seed = useSeedTarget({ closable, projects, activeKey, hosts, away });
+  const shown = shownTarget([picked, seed], projects);
 
   // Scoped to the active project-host so switching projects or hosts (or a
   // stale target re-seeding) drops any override from the previous project.
@@ -194,8 +226,19 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
     buttonClassName: chatStyles.composerAttach,
   });
 
+  // An asleep host isn't offered, but a send to one already shown wakes it.
+  const awayHost =
+    hostId !== undefined &&
+    away.has(hostId) &&
+    hosts.find((h) => h.hostId === hostId)?.status !== "sleeping"
+      ? (serverHostName(hostId) ?? memberHostName(hostId, hosts))
+      : null;
+
   const canSend =
-    (draft.text.trim().length > 0 || images.hasImages) && shown !== null && !images.uploading;
+    (draft.text.trim().length > 0 || images.hasImages) &&
+    shown !== null &&
+    awayHost === null &&
+    !images.uploading;
   const submit = () => {
     if (!canSend) return;
     const composedCommand = composeAgentCommand({
@@ -256,6 +299,7 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
             kind={openChoice}
             target={shown.target}
             resolved={shown.resolved}
+            away={away}
             discovery={discovery}
             selectedModel={effectiveModel}
             onPick={pick}
@@ -272,6 +316,11 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
             onOpen={(kind) => setOpen((current) => (current === kind ? null : kind))}
             onToggleWorktree={() => setPicked({ ...shown.target, newWorktree: !shown.target.newWorktree })}
           />
+        )}
+        {awayHost !== null && (
+          <div className={styles.hostAway} role="status" data-testid="phone-composer-host-away">
+            {awayHost} isn't connected. Pick another host or project, or wait for it.
+          </div>
         )}
         {error && <div className={chatStyles.composerError}>{error}</div>}
         <div className={chatStyles.composerField} {...(shown ? images.dropProps : {})}>
@@ -519,7 +568,6 @@ type ChoiceRow = {
   description?: string | null;
   leading?: ReactNode;
   checked: boolean;
-  disabled?: boolean;
   onSelect: () => void;
 };
 
@@ -527,6 +575,7 @@ type TargetChoicesProps = {
   kind: ChoiceKind;
   target: NewAgentTarget;
   resolved: ResolvedTarget<ProjectInfo>;
+  away: AwayHosts;
   discovery: AgentModelDiscoveryResult;
   selectedModel: string;
   onPick: (next: NewAgentTarget) => void;
@@ -554,8 +603,10 @@ function choiceRows(params: {
   resolved: ResolvedTarget<ProjectInfo>;
   projects: readonly ProjectInfo[];
   hosts: readonly HostStatusInfo[];
-  /** `hosts` as this page sees them (`useSourcedHosts`): what a choice is disabled by. */
+  /** `hosts` as this page sees them (`useSourcedHosts`). */
   sourcedHosts: readonly HostStatusInfo[];
+  /** The hosts left out of the choices. */
+  away: AwayHosts;
   discovery: AgentModelDiscoveryResult;
   selectedModel: string;
   onPick: (next: NewAgentTarget) => void;
@@ -569,6 +620,7 @@ function choiceRows(params: {
     projects,
     hosts,
     sourcedHosts,
+    away,
     discovery,
     selectedModel,
     onPick,
@@ -596,24 +648,22 @@ function choiceRows(params: {
     }));
   }
   if (kind === "host") {
-    return (workspaceHostChoices(resolved.project, projects, sourcedHosts) ?? []).map((choice) => ({
-      key: choice.projectId,
-      label: serverHostName(choice.hostId) ?? memberHostName(choice.hostId, hosts),
-      description: choice.disabledReason,
-      leading: <HostGlyph hostId={choice.hostId} />,
-      checked: choice.projectId === target.projectId,
-      disabled: choice.disabledReason !== null,
-      onSelect: () => onPick(selectHost(target, choice.projectId, projects)),
+    return hostChoices(resolved.project, projects, away).map((member) => ({
+      key: member.id,
+      label: serverHostName(member.hostId) ?? memberHostName(member.hostId, hosts),
+      leading: <HostGlyph hostId={member.hostId} />,
+      checked: member.id === target.projectId,
+      onSelect: () => onPick(selectHost(target, member.id, projects)),
     }));
   }
   if (kind === "project") {
     const groupId = resolved.project.group?.id;
-    return projectChoices(projects).map((choice) => ({
+    return projectChoices(projects, away).map((choice) => ({
       key: choice.id,
       label: choice.name,
       leading: <span className={styles.dot} style={colorDotStyle(choice.color)} aria-hidden />,
       checked: choice.isGroup ? choice.id === groupId : choice.id === target.projectId,
-      onSelect: () => onPick(selectProject(target, choice.id, projects, sourcedHosts)),
+      onSelect: () => onPick(selectProject(target, choice.id, projects, sourcedHosts, away)),
     }));
   }
   return workspaceChoices(target, projects).map((choice) => ({
@@ -634,6 +684,7 @@ function TargetChoices(props: TargetChoicesProps) {
     kind,
     target,
     resolved,
+    away,
     discovery,
     selectedModel,
     onPick,
@@ -653,6 +704,7 @@ function TargetChoices(props: TargetChoicesProps) {
     projects,
     hosts,
     sourcedHosts,
+    away,
     discovery,
     selectedModel,
     onPick,
@@ -666,6 +718,11 @@ function TargetChoices(props: TargetChoicesProps) {
       <div className={chatStyles.slashMenu} data-testid="phone-target-choices">
         <div className={`${chatStyles.choiceHeader} ${styles.choiceHeader}`}>{CHOICE_HEADINGS[kind]}</div>
         <div className={chatStyles.slashMenuList} role="listbox" aria-label={CHOICE_HEADINGS[kind]}>
+          {rows.length === 0 && (
+            <div className={styles.noChoices}>
+              {kind === "host" ? "No host is connected." : "No project is on a connected host."}
+            </div>
+          )}
           {rows.map((row) => (
             <Button
               key={row.key}
@@ -673,7 +730,6 @@ function TargetChoices(props: TargetChoicesProps) {
               role="option"
               aria-selected={row.checked}
               tabIndex={-1}
-              disabled={row.disabled}
               className={`${chatStyles.slashItem} ${row.checked ? chatStyles.slashItemSelected : ""}`}
               data-testid="phone-target-choice"
               onPointerDown={keepFocus}

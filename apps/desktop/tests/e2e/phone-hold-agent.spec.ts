@@ -264,4 +264,27 @@ test("the phone's new-agent composer offers only hosts that are up", async ({
   await expect(rows).toContainText("test-project");
   await shots(window, "07-projects-away-hidden");
   await dismiss();
+
+  // A host that drops mid-message keeps the target and holds the send.
+  await stubHosts(app, { box: "connected", pod: "sleeping" });
+  await openComposer();
+  await window.getByTestId("phone-target-host").click();
+  await rows.filter({ hasText: "wsl-box" }).click();
+  await window.getByTestId("phone-empty-composer-input").fill("Fix the login redirect");
+  await expect(window.getByTestId("phone-empty-send")).toBeEnabled();
+  await app.evaluate(({ BrowserWindow }) => {
+    const box = {
+      hostId: "wsl-box", label: "wsl-box", spec: { kind: "ssh", target: "wsl-box" },
+      status: "reconnecting",
+    };
+    BrowserWindow.getAllWindows()[0]?.webContents.send("bridge:event", {
+      kind: "event", ns: "hosts", event: "statusChanged", args: [[box]],
+    });
+  });
+  await expect(window.getByTestId("phone-composer-host-away")).toContainText(
+    "wsl-box isn't connected",
+  );
+  await expect(window.getByTestId("phone-target-host")).toContainText("wsl-box");
+  await expect(window.getByTestId("phone-empty-send")).toBeDisabled();
+  await shots(window, "08-host-dropped");
 });

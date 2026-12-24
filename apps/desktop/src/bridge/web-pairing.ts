@@ -144,6 +144,53 @@ export function forgetPairing(pairing: Pairing): void {
 /** A version that can be put in a path without saying anything else. */
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/;
 
+/** Numeric semver core (`major.minor.patch`) with optional prerelease. */
+const SEMVER_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+function parseSemver(version: string): { core: [number, number, number]; pre: string | null } | null {
+  const match = SEMVER_PATTERN.exec(version);
+  if (!match) return null;
+  return {
+    core: [Number(match[1]), Number(match[2]), Number(match[3])],
+    pre: match[4] ?? null,
+  };
+}
+
+/**
+ * Whether `candidate` is a strictly newer semver than `current`. Used when the
+ * desktop (home) is unreachable so a connected host server on a newer release
+ * can upgrade an older PWA/tab without ever downgrading to an older host.
+ */
+export function isNewerVersion(candidate: string | null, current: string): boolean {
+  if (candidate === null || candidate === current) return false;
+  const a = parseSemver(candidate);
+  const b = parseSemver(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a.core[i] !== b.core[i]) return a.core[i] > b.core[i];
+  }
+  // Same core: a stable release is newer than a prerelease.
+  if (a.pre === null && b.pre !== null) return true;
+  if (a.pre !== null && b.pre === null) return false;
+  if (a.pre === null || b.pre === null) return false;
+  const aParts = a.pre.split(".");
+  const bParts = b.pre.split(".");
+  const len = Math.max(aParts.length, bParts.length);
+  for (let i = 0; i < len; i++) {
+    const ap = aParts[i];
+    const bp = bParts[i];
+    if (ap === undefined) return false;
+    if (bp === undefined) return true;
+    if (ap === bp) continue;
+    const an = /^\d+$/.test(ap) ? Number(ap) : null;
+    const bn = /^\d+$/.test(bp) ? Number(bp) : null;
+    if (an !== null && bn !== null) return an > bn;
+    if (an !== null || bn !== null) return an === null;
+    return ap > bp;
+  }
+  return false;
+}
+
 /**
  * Where a relay-served page should go when the desktop runs a different
  * version from the one it was built as, or null to stay.

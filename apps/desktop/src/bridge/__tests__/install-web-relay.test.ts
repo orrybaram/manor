@@ -404,7 +404,7 @@ describe("install-web on a relay-served page", () => {
       expect((await import("../connection")).getActiveRoom()).toBe(DESK);
     });
 
-    it("follows only home's version", async () => {
+    it("follows only home's version while home is reachable", async () => {
       store({ roomId: DESK, lastUsedAt: 1, hostServer: false }, { roomId: BOX, lastUsedAt: 2 });
       const { api } = await install("");
       const { servers } = await import("../server-set");
@@ -413,6 +413,58 @@ describe("install-web on a relay-served page", () => {
       expect(replace).not.toHaveBeenCalled();
       expect(servers.facts(BOX).hello.version).toBe("0.9.0");
       socketFor(DESK).handshake({ appVersion: "1.1.0" });
+      expect(replace).toHaveBeenCalledExactlyOnceWith("/app/1.1.0/");
+    });
+
+    it("upgrades to a newer connected host server when home is unreachable, without downgrading", async () => {
+      store({ roomId: DESK, lastUsedAt: 1, hostServer: false }, { roomId: BOX, lastUsedAt: 2 });
+      const { api } = await install("");
+      void api.projects.getAll().catch(() => {});
+      // Home is away first; an older host server never triggers a downgrade.
+      socketFor(DESK).drop(4404);
+      socketFor(BOX).handshake({ hostServer: true, appVersion: "0.9.0" });
+      expect(replace).not.toHaveBeenCalled();
+
+      // A newer host server upgrades the page even while home stays away.
+      vi.resetModules();
+      FakeRelaySocket.instances = [];
+      store({ roomId: DESK, lastUsedAt: 1, hostServer: false }, { roomId: BOX, lastUsedAt: 2 });
+      const second = await install("");
+      void second.api.projects.getAll().catch(() => {});
+      socketFor(BOX).handshake({ hostServer: true, appVersion: "1.1.0" });
+      expect(replace).not.toHaveBeenCalled();
+      socketFor(DESK).drop(4404);
+      expect(replace).toHaveBeenCalledExactlyOnceWith("/app/1.1.0/");
+    });
+
+    it("emits a resync when a host server drops with 1006 before its first hello and reconnects quickly", async () => {
+      store({ roomId: DESK, lastUsedAt: 1, hostServer: false }, { roomId: BOX, lastUsedAt: 2 });
+      const { api } = await install("");
+      const { onBridgeResync } = await import("../resync");
+      const resync = vi.fn();
+      onBridgeResync(resync);
+
+      const load = api.projects.getAll();
+      socketFor(DESK).drop(4404);
+      // 1006 is not in unreachableCodes: drops boot fetches and reconnects in 1s,
+      // well before DROP_GRACE_MS (4s).
+      socketFor(BOX).drop(1006);
+      await expect(load).rejects.toThrow("The connection to Manor dropped");
+
+      vi.advanceTimersByTime(1_000);
+      socketFor(BOX).handshake({ hostServer: true });
+      expect(resync).toHaveBeenCalledExactlyOnceWith(BOX);
+    });
+
+    it("marks a silent home unreachable after the first-hello deadline when other pairings exist", async () => {
+      store({ roomId: DESK, lastUsedAt: 1, hostServer: false }, { roomId: BOX, lastUsedAt: 2 });
+      const { api } = await install("");
+      const { servers } = await import("../server-set");
+      void api.projects.getAll().catch(() => {});
+      socketFor(BOX).handshake({ hostServer: true, appVersion: "1.1.0" });
+      expect(servers.facts(DESK).reachability).toBe("unknown");
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(servers.facts(DESK).reachability).toBe("unreachable");
       expect(replace).toHaveBeenCalledExactlyOnceWith("/app/1.1.0/");
     });
 

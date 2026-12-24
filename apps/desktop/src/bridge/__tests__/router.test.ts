@@ -1388,6 +1388,47 @@ describe("the selected project on the merged list", () => {
     expect(await api.projects.getSelectedIndex()).toBe(order.indexOf("c"));
   });
 
+  it("selects projects and workspaces on the box while the desktop is away", async () => {
+    const desk = fakeServer({
+      "projects.getAll": () => [
+        { id: "a", hostId: "local" },
+        { id: "c", hostId: "h1" },
+      ],
+      "projects.getSelectedIndex": () => 0,
+      "projects.select": () => {
+        throw new Error("The connection to Manor dropped");
+      },
+      "projects.selectWorkspace": () => {
+        throw new Error("The connection to Manor dropped");
+      },
+    });
+    const box = fakeServer({
+      "projects.getAll": () => [{ id: "c", hostId: "local" }],
+      "projects.selectWorkspace": undefined,
+    });
+    const set = createServerSet();
+    set.add(DESK, desk.transport, { home: true, roomId: DESK });
+    set.recordHello(DESK, { hostName: "desk.local", hostServer: false });
+    set.setAliases(DESK, [["h1", BOX]]);
+    set.setLists(DESK, [BOX]);
+    set.add(BOX, box.transport, { roomId: BOX });
+    set.recordHello(BOX, { hostName: "wsl-box", hostServer: true });
+    set.setReachability(BOX, "connected");
+    const api = createRouter(set, fakeResolver({ project: { a: DESK, c: BOX } }));
+
+    const order = await ids(api);
+    set.setReachability(DESK, "unreachable");
+    const deskInvokesBefore = desk.invokes.length;
+
+    await expect(api.projects.select(order.indexOf("c"))).resolves.toBeUndefined();
+    expect(await api.projects.getSelectedIndex()).toBe(order.indexOf("c"));
+    await expect(api.projects.selectWorkspace("c", 2)).resolves.toBeUndefined();
+    expect(desk.invokes).toHaveLength(deskInvokesBefore);
+    expect(box.invokes.filter((i) => i.key === "projects.selectWorkspace")).toEqual([
+      { key: "projects.selectWorkspace", args: ["c", 2] },
+    ]);
+  });
+
   it("follows a page-only project when the merged list shifts", async () => {
     const { api, added } = setup();
     const before = await ids(api);

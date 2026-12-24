@@ -893,6 +893,9 @@ const remoteRefresh = sharedRefresh(async () => {
   }
 }, REMOTE_REFRESH_MIN_INTERVAL);
 
+/** Monotonic counter so a slow/stale `loadProjects` cannot clobber a newer one. */
+let loadProjectsSeq = 0;
+
 export const useProjectStore = create<ProjectState>((set, get) => ({
   projects: [],
   selectedProjectIndex: 0,
@@ -911,6 +914,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   collapsedFolderKeys: loadCollapsedFolderKeys(),
 
   loadProjects: async () => {
+    const seq = ++loadProjectsSeq;
     set({ loading: true });
     try {
       // Together, not one after the other: over the relay each is a round
@@ -919,11 +923,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         window.electronAPI.projects.getAll(),
         window.electronAPI.projects.getSelectedIndex(),
       ]);
+      const stale = seq !== loadProjectsSeq;
+      // A newer load already finished; don't overwrite it with older data.
+      if (stale && get().initialLoadDone) return;
       const firstLoad = !get().initialLoadDone;
       set((s) => ({
         projects: reconcile(projects, s.projects),
         selectedProjectIndex: selectedIndex,
-        loading: false,
+        loading: stale ? s.loading : false,
         initialLoadDone: true,
         loadError: null,
       }));
@@ -931,6 +938,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       // remote host first connects.
       if (firstLoad) void startAutoJoin(autoJoinDeps());
     } catch (err) {
+      if (seq !== loadProjectsSeq) return;
       console.error("[projects] failed to load:", err);
       // A failed first load is not an empty list: `initialLoadDone` stays
       // false and `loadError` says why. A later re-read that fails keeps the
@@ -1310,12 +1318,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   selectProject: (index: number) => {
-    window.electronAPI.projects.select(index);
+    void Promise.resolve(window.electronAPI.projects.select(index)).catch(() => {});
     set({ selectedProjectIndex: index });
   },
 
   selectWorkspace: (projectId: string, workspaceIndex: number) => {
-    window.electronAPI.projects.selectWorkspace(projectId, workspaceIndex);
+    void Promise.resolve(
+      window.electronAPI.projects.selectWorkspace(projectId, workspaceIndex),
+    ).catch(() => {});
     const projectIndex = get().projects.findIndex((p) => p.id === projectId);
     set((s) => ({
       selectedProjectIndex:

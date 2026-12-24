@@ -1162,14 +1162,53 @@ export function createRouter(
     const index = args[0];
     const orders = await projectOrders();
     const id = typeof index === "number" ? orders.merged[index] : undefined;
-    if (id === undefined) return callHome("projects", "select", args);
+    const others = () => set.list().length > 1;
+    if (id === undefined) {
+      if (!reachable(set.home()) && others()) return undefined;
+      return callHome("projects", "select", args);
+    }
     const at = orders.home.indexOf(id);
-    if (at < 0) {
+    if (at < 0 || (!reachable(set.home()) && others())) {
       pageSelectionId = id;
       return undefined;
     }
     pageSelectionId = null;
-    return callHome("projects", "select", [at, ...args.slice(1)]);
+    try {
+      return await callHome("projects", "select", [at, ...args.slice(1)]);
+    } catch (err) {
+      if (others()) {
+        pageSelectionId = id;
+        return undefined;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * `projects.selectWorkspace`: goes home when reachable (home records both
+   * the selected project and forwards to a remote host); when home is away
+   * among other servers, sends it straight to the project's own server so
+   * selecting a workspace on a connected host doesn't fail on an offline home.
+   */
+  async function selectWorkspace(args: unknown[]): Promise<unknown> {
+    const others = () => set.list().length > 1;
+    const fallbackToProjectHost = async (): Promise<unknown> => {
+      const hostId = resolver.hostOf({ by: "project", arg: 0 }, args);
+      const target = hostId !== null ? sourceOf(hostId) : null;
+      if (!target || isHome(target)) return undefined;
+      try {
+        return await call(target, "projects", "selectWorkspace", toServerArgs(target, args));
+      } catch {
+        return undefined;
+      }
+    };
+    if (!reachable(set.home()) && others()) return fallbackToProjectHost();
+    try {
+      return await callHome("projects", "selectWorkspace", args);
+    } catch (err) {
+      if (others()) return fallbackToProjectHost();
+      throw err;
+    }
   }
 
   // ── claims ──
@@ -1576,6 +1615,7 @@ export function createRouter(
     if (!passThrough()) {
       if (key === "projects.getSelectedIndex") return selectedIndex();
       if (key === "projects.select") return selectProject(args);
+      if (key === "projects.selectWorkspace") return selectWorkspace(args);
     }
     const route = Object.prototype.hasOwnProperty.call(ROUTES, key)
       ? ROUTES[key]

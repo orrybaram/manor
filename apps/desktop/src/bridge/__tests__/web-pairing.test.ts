@@ -10,6 +10,7 @@ import { LEGACY_RELAY_KEY, PAIRINGS_KEY, declinedRooms, listPairings } from "../
 import {
   VERSION_REDIRECT_KEY,
   forgetPairing,
+  isNewerVersion,
   parseFragment,
   readPairing,
   versionRedirectTarget,
@@ -350,5 +351,22 @@ describe("versionRedirectTarget", () => {
     });
     expect(versionRedirectTarget("1.0.0", "1.1.0")).toBeNull();
     expect(versionRedirectTarget("1.0.0", "1.0.0")).toBeNull();
+  });
+});
+
+describe("isNewerVersion", () => {
+  it("recognizes strictly newer semver versions and refuses older, equal or invalid ones", () => {
+    expect(isNewerVersion("0.29.0", "0.28.6")).toBe(true);
+    expect(isNewerVersion("0.29.1", "0.29.0")).toBe(true);
+    expect(isNewerVersion("1.0.0", "0.29.0")).toBe(true);
+    expect(isNewerVersion("1.0.0", "1.0.0-beta.1")).toBe(true);
+    expect(isNewerVersion("1.0.0-beta.2", "1.0.0-beta.1")).toBe(true);
+    expect(isNewerVersion("1.0.0-beta.10", "1.0.0-beta.2")).toBe(true);
+
+    expect(isNewerVersion("0.28.6", "0.29.0")).toBe(false);
+    expect(isNewerVersion("0.29.0", "0.29.0")).toBe(false);
+    expect(isNewerVersion("1.0.0-beta.1", "1.0.0")).toBe(false);
+    expect(isNewerVersion(null, "0.29.0")).toBe(false);
+    expect(isNewerVersion("not-a-version", "0.29.0")).toBe(false);
   });
 });

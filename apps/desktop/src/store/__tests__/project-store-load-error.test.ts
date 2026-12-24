@@ -67,6 +67,35 @@ describe("project store failures", () => {
     expect(useProjectStore.getState().loadError).toBeNull();
   });
 
+  it("ignores a stale failed boot load once a newer load has started", async () => {
+    const p = { id: "p1", name: "app", path: "/r", hostId: "local", workspaces: [] };
+    let rejectFirst!: (err: Error) => void;
+    let resolveSecond!: (value: unknown) => void;
+    const getAll = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise((_res, rej) => (rejectFirst = rej)))
+      .mockImplementationOnce(() => new Promise((res) => (resolveSecond = res)));
+    electronAPI.projects = {
+      getAll,
+      getSelectedIndex: vi.fn().mockResolvedValue(0),
+    };
+
+    const first = useProjectStore.getState().loadProjects();
+    const second = useProjectStore.getState().loadProjects();
+
+    rejectFirst(new Error("The connection to Manor dropped"));
+    await first;
+    expect(useProjectStore.getState().loadError).toBeNull();
+    expect(useProjectStore.getState().loading).toBe(true);
+
+    resolveSecond([p]);
+    await second;
+    expect(useProjectStore.getState().projects).toEqual([p]);
+    expect(useProjectStore.getState().loadError).toBeNull();
+    expect(useProjectStore.getState().initialLoadDone).toBe(true);
+    expect(useProjectStore.getState().loading).toBe(false);
+  });
+
   it("removeProject toasts and rethrows, removing nothing", async () => {
     const p = { id: "p1", name: "app", path: "/r", hostId: "local", workspaces: [] };
     useProjectStore.setState({ projects: [p] } as never);

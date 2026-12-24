@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppStore } from "../../store/app-store";
 import { useProjectStore } from "../../store/project-store";
-import { launch, resyncAfterReconnect } from "../launch";
+import { launch, resyncAfterReconnect, retryLoadProjects } from "../launch";
 
 const electronAPI = (window as unknown as { electronAPI: Record<string, Record<string, unknown>> })
   .electronAPI;
@@ -109,5 +109,27 @@ describe("launch", () => {
 
     expect(useAppStore.getState().activeWorkspacePath).toBe("/repo");
     expect(electronAPI.projects.getAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-runs launch when a resync arrives before the initial boot load finishes", async () => {
+    desktopBack();
+    // initialLoadDone is still false, loadError is still null (boot in flight).
+    await resyncAfterReconnect();
+    expect(useProjectStore.getState().initialLoadDone).toBe(true);
+    expect(useAppStore.getState().activeWorkspacePath).toBe(WS_PATH);
+  });
+
+  it("retryLoadProjects re-runs launch when layout also failed to load at boot", async () => {
+    desktopAway();
+    await launch();
+    expect(useProjectStore.getState().loadError).not.toBeNull();
+    expect(useAppStore.getState().layoutLoadError).not.toBeNull();
+
+    desktopBack();
+    await retryLoadProjects();
+
+    expect(useProjectStore.getState().loadError).toBeNull();
+    expect(useAppStore.getState().layoutLoadError).toBeNull();
+    expect(useAppStore.getState().activeWorkspacePath).toBe(WS_PATH);
   });
 });

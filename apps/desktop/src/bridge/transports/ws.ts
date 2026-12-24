@@ -262,6 +262,13 @@ class WsTransport implements WsBridgeTransport {
   private ticket: string | null;
   /** Whether the hello in flight carried `previousId`. */
   private resuming = false;
+  /**
+   * True when a dial tore down in-flight invokes before any hello succeeded
+   * (e.g. a transient `1006` that reconnects inside `DROP_GRACE_MS`): those
+   * boot fetches were rejected and cleared from `outbox`, so the first
+   * accepted hello must still signal `resumed` to trigger a resync.
+   */
+  private droppedPending = false;
   /** The probe in flight, so a burst of foreground events sends only one. */
   private probing: Promise<ProbeOutcome> | null = null;
   /** When the far server last sent a frame, by `Date.now()`. */
@@ -513,7 +520,7 @@ class WsTransport implements WsBridgeTransport {
    * Not said at all over a `preAuthenticated` pipe.
    */
   private sayHello(): void {
-    this.resuming = this.rendererId !== null;
+    this.resuming = this.rendererId !== null || this.droppedPending;
     // Said already, at the far end: what comes back is the reply to it. No
     // `previousId` can go with it, so a resumed connection there is a new
     // id — which a layout command's origin tolerates (see `rendererId`).
@@ -549,6 +556,7 @@ class WsTransport implements WsBridgeTransport {
           typeof reply.rendererId === "string" ? reply.rendererId : null;
         // Redeemed, or the token was already known: the ticket is spent.
         this.ticket = null;
+        this.droppedPending = false;
         this.onReady();
         this.options.onStatus?.("connected");
         this.options.onHello?.({
@@ -615,6 +623,7 @@ class WsTransport implements WsBridgeTransport {
     if (this.silenceTimer) clearTimeout(this.silenceTimer);
     this.silenceTimer = null;
     for (const heard of [...this.heardWaiters]) heard(false);
+    if (this.pending.size > 0) this.droppedPending = true;
     const dropped = new BridgeDisconnectedError();
     for (const pending of [...this.pending.values()]) pending.reject(dropped);
     this.pending.clear();

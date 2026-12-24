@@ -100,6 +100,7 @@ import {
 } from "./transports/ws";
 import {
   forgetPairing,
+  isNewerVersion,
   readPairing,
   versionRedirectTarget,
 } from "./web-pairing";
@@ -280,6 +281,24 @@ function followVersion(version: string | null): boolean {
   return true;
 }
 
+/**
+ * When home is unreachable, follow the newest connected server's version if it
+ * is newer than this build — so a PWA installed on an older release still
+ * upgrades when only a host server is reachable, without ever downgrading.
+ */
+function followFallbackVersion(): boolean {
+  if (servers.facts(servers.homeId).reachability !== "unreachable") return false;
+  let newest: string | null = null;
+  for (const roomId of held.keys()) {
+    if (roomId === servers.homeId) continue;
+    const facts = servers.facts(roomId);
+    if (facts.reachability !== "connected") continue;
+    const v = facts.hello.version;
+    if (v && isNewerVersion(v, newest ?? __APP_VERSION__)) newest = v;
+  }
+  return newest !== null && followVersion(newest);
+}
+
 // ── a desktop's hosts ──
 
 /**
@@ -376,8 +395,13 @@ function onHello(entry: Held, reply: HelloReply): void {
   if (rehome) {
     servers.setHome(roomId);
   }
-  // The version redirect is home's alone; anyone else's is just recorded.
-  if (servers.homeId === roomId && followVersion(reply.appVersion)) return;
+  // The version redirect follows home; while home is unreachable, a connected
+  // host server on a newer release can still upgrade an older build.
+  if (servers.homeId === roomId) {
+    if (followVersion(reply.appVersion)) return;
+  } else if (followFallbackVersion()) {
+    return;
+  }
 
   // The first hello of a server the stores booted with is the cold start
   // their boot fetches cover; a resumed one is a reconnect after which pushes
@@ -462,6 +486,9 @@ function open(pairing: StoredPairing, options: { home?: boolean; joined: boolean
       if (held.get(roomId) !== entry) return;
       if (status === "unreachable") entry.needsResync = true;
       hooks.onStatus(status);
+      if (status === "unreachable" && servers.homeId === roomId) {
+        followFallbackVersion();
+      }
     },
     onHello: (reply) => onHello(entry, reply),
   });
@@ -470,10 +497,15 @@ function open(pairing: StoredPairing, options: { home?: boolean; joined: boolean
   applyHosts(roomId, pairing.hosts ?? {});
   entry.helloDeadline = setTimeout(() => {
     entry.helloDeadline = null;
-    if (held.get(roomId) !== entry || servers.homeId === roomId) return;
+    if (held.get(roomId) !== entry) return;
+    // A lone server is kept as unknown/reachable for its own transport to own;
+    // among several pairings, a silent home must also step aside so connected
+    // host servers aren't blocked waiting on it.
+    if (servers.homeId === roomId && held.size === 1) return;
     if (servers.facts(roomId).reachability !== "unknown") return;
     entry.needsResync = true;
     hooks.onStatus("unreachable");
+    if (servers.homeId === roomId) followFallbackVersion();
   }, FIRST_HELLO_DEADLINE_MS);
   if (options.joined) entry.transport.start();
 }

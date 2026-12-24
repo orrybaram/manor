@@ -72,10 +72,14 @@ export async function launch(): Promise<void> {
 }
 
 /**
- * Retry a project load that failed at launch. Once it works,
- * reopen what the launch would have, since the launch found nothing to open.
+ * Retry a project load that failed at launch. If the layout also failed to
+ * load at boot, re-run the whole launch so workspaces and panes restore too;
+ * otherwise reload projects and reopen what the launch would have.
  */
 export async function retryLoadProjects(): Promise<void> {
+  if (useAppStore.getState().layoutLoadError !== null) {
+    return launch();
+  }
   await useProjectStore.getState().loadProjects();
   if (useProjectStore.getState().loadError !== null) return;
   if (!useAppStore.getState().activeWorkspacePath) openSelectedProjectWorkspace();
@@ -85,13 +89,15 @@ export async function retryLoadProjects(): Promise<void> {
 /**
  * A reconnected browser missed whatever was pushed while it was gone:
  * re-read the projects and every workspace. The layout's resync is not its
- * boot read — see `resyncLayout` — unless the boot's reads failed, and then
- * the whole launch runs again, reopening what this window had open.
+ * boot read — see `resyncLayout` — unless the boot's reads failed or haven't
+ * completed yet, and then the whole launch runs again, reopening what this
+ * window had open.
  */
 export function resyncAfterReconnect(): Promise<unknown> {
-  const bootFailed =
+  const bootIncomplete =
+    !useProjectStore.getState().initialLoadDone ||
     useProjectStore.getState().loadError !== null ||
     useAppStore.getState().layoutLoadError !== null;
-  if (bootFailed) return launch();
+  if (bootIncomplete) return launch();
   return Promise.all([useProjectStore.getState().loadProjects(), resyncLayout()]);
 }

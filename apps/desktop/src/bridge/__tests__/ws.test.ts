@@ -221,6 +221,24 @@ describe("the socket transport", () => {
       );
       expect(FakeSocket.instances).toHaveLength(0);
     });
+
+    it("marks the first accepted hello as resumed after a pre-hello drop rejected pending calls", async () => {
+      const hellos: boolean[] = [];
+      const api = bridge({ onHello: (reply) => hellos.push(reply.resumed) });
+      const pending = api.projects.getAll();
+      // Drop with 1006 before any hello succeeds: rejects the queued boot call
+      // and clears the outbox, then reconnects inside DROP_GRACE_MS.
+      FakeSocket.last.drop(1006);
+      await expect(pending).rejects.toBeInstanceOf(BridgeDisconnectedError);
+
+      vi.advanceTimersByTime(1_000);
+      const next = FakeSocket.last;
+      next.accept();
+      // Never had a rendererId, so no previousId goes on the wire.
+      expect(next.frames[0]).toEqual({ type: "hello", token: "full-token" });
+      next.deliver({ type: "hello", ok: true, v: 1, rendererId: "r1" });
+      expect(hellos).toEqual([true]);
+    });
   });
 
   describe("invoke", () => {

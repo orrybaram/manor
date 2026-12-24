@@ -4,7 +4,7 @@ import { localExec } from "./exec";
 import { mkdir, mkdtemp, writeFile, rm, realpath } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 
 function git(cwd: string, ...args: string[]) {
   return execFileSync("git", args, { cwd, encoding: "utf-8" });
@@ -343,6 +343,54 @@ describe("ExecGitBackend", () => {
       await backend.worktreeRemove(tmpDir, wtPath, true);
       const after = await backend.worktreeList(tmpDir);
       expect(after).toHaveLength(1);
+    });
+
+    describe("a locked worktree", () => {
+      let wtPath: string;
+      const lock = (reason: string) =>
+        git(tmpDir, "worktree", "lock", "--reason", reason, wtPath);
+
+      beforeEach(() => {
+        wtPath = path.join(tmpDir, "wt-locked");
+        git(tmpDir, "worktree", "add", "-b", "locked", wtPath);
+      });
+
+      it("is removed when the Claude session that locked it is gone", async () => {
+        const { pid } = spawnSync("true");
+        lock(`claude session wt-locked (pid ${pid} start 23674992)`);
+        await backend.worktreeRemove(tmpDir, wtPath, true);
+        expect(await backend.worktreeList(tmpDir)).toHaveLength(1);
+      });
+
+      it("is removed once a session that is just exiting has gone", async () => {
+        const session = spawn("sleep", ["0.5"]);
+        lock(`claude session wt-locked (pid ${session.pid} start 1)`);
+        await backend.worktreeRemove(tmpDir, wtPath, true);
+        expect(await backend.worktreeList(tmpDir)).toHaveLength(1);
+      });
+
+      it("is kept while the session is still running", async () => {
+        lock(`claude session wt-locked (pid ${process.pid} start 1)`);
+        await expect(backend.worktreeRemove(tmpDir, wtPath, true)).rejects.toThrow(
+          `A Claude session (pid ${process.pid}) is still using this worktree`,
+        );
+        expect(await backend.worktreeList(tmpDir)).toHaveLength(2);
+      });
+
+      it("is kept when someone else locked it", async () => {
+        lock("on a portable drive");
+        await expect(backend.worktreeRemove(tmpDir, wtPath, true)).rejects.toThrow(
+          /on a portable drive/,
+        );
+        expect(await backend.worktreeList(tmpDir)).toHaveLength(2);
+      });
+
+      it("is kept without force, even when the session is gone", async () => {
+        const { pid } = spawnSync("true");
+        lock(`claude session wt-locked (pid ${pid} start 1)`);
+        await expect(backend.worktreeRemove(tmpDir, wtPath)).rejects.toThrow();
+        expect(await backend.worktreeList(tmpDir)).toHaveLength(2);
+      });
     });
   });
 

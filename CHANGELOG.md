@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.30.0] - 2026-12-24
+
+### Features
+
+- **New agents on the phone**
+  - Pick a different agent and AI model before sending when you start a new agent from the phone.
+  - The new-agent composer now names your project's configured agent instead of always saying "Claude".
+
+### Fixes
+
+- The phone app now loads and controls a connected host directly while your desktop is away.
+
 ## [0.29.0] - 2026-12-23
 
 ### Features

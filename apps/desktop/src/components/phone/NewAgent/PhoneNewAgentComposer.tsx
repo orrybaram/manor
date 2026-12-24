@@ -23,7 +23,7 @@ import { greeting } from "../../../lib/greeting";
 import { isRemoteHost, memberHostName } from "../../../lib/hosts";
 import { newPaneId } from "../../../lib/layout/ids";
 import { uploadPastedImage } from "../../../lib/paste-image-upload";
-import { serverHostName } from "../../../bridge/server-set";
+import { serverHostName, viaReachability } from "../../../bridge/server-set";
 import { workspaceHostChoices } from "../../../lib/workspace-host-choices";
 import type { WorkspaceKey } from "../../../lib/workspace-key";
 import { useAgentStore } from "../../../store/agent-store";
@@ -226,11 +226,13 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
     buttonClassName: chatStyles.composerAttach,
   });
 
-  // An asleep host isn't offered, but a send to one already shown wakes it.
+  // An asleep host isn't offered, but a send to one already shown wakes it,
+  // as long as whoever would wake it can be reached.
   const awayHost =
     hostId !== undefined &&
     away.has(hostId) &&
-    hosts.find((h) => h.hostId === hostId)?.status !== "sleeping"
+    (hosts.find((h) => h.hostId === hostId)?.status !== "sleeping" ||
+      viaReachability(hostId) === "unreachable")
       ? (serverHostName(hostId) ?? memberHostName(hostId, hosts))
       : null;
 

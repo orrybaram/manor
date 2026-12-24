@@ -232,6 +232,10 @@ test("the phone's new-agent composer offers only hosts that are up", async ({
 
   const choices = window.getByTestId("phone-target-choices");
   const rows = choices.getByTestId("phone-target-choice");
+  const dismiss = async () => {
+    await window.mouse.click(PHONE.width / 2, 120);
+    await expect(choices).toHaveCount(0);
+  };
   const openComposer = async () => {
     await expect(window.getByTestId("phone-top-bar")).toBeVisible({ timeout: 30_000 });
     await window.getByTestId("phone-drawer-toggle").click();
@@ -244,7 +248,7 @@ test("the phone's new-agent composer offers only hosts that are up", async ({
   await window.getByTestId("phone-target-host").click();
   await expect(rows).toHaveCount(2);
   await shots(window, "05-hosts-all-up");
-  await window.keyboard.press("Escape");
+  await dismiss();
   await window.getByTestId("phone-target-project").click();
   await expect(rows).toHaveCount(2);
 
@@ -254,10 +258,10 @@ test("the phone's new-agent composer offers only hosts that are up", async ({
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("This machine");
   await shots(window, "06-hosts-away-hidden");
-  await window.keyboard.press("Escape");
+  await dismiss();
   await window.getByTestId("phone-target-project").click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("test-project");
   await shots(window, "07-projects-away-hidden");
-  await window.keyboard.press("Escape");
+  await dismiss();
 });

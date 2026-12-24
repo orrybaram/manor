@@ -89,6 +89,15 @@ describe("useLongPress", () => {
     expect(send("touchend").defaultPrevented).toBe(false);
   });
 
+  it("eats the rest of the touch when Android's contextmenu beats the timer", () => {
+    pointer("pointerdown");
+    wait(400);
+    send("contextmenu");
+    wait(1000);
+    expect(onHold).toHaveBeenCalledTimes(1);
+    expect(send("touchend").defaultPrevented).toBe(true);
+  });
+
   it("answers a mouse's right click, not its press", () => {
     pointer("pointerdown", { pointerType: "mouse" });
     wait(1000);

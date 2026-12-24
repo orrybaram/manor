@@ -21,6 +21,13 @@ export function useLongPress(onHold: () => void) {
   };
   useMountEffect(() => cancel);
 
+  /** The finger on `el` has held: the rest of its touch is spent. */
+  const hold = (el: HTMLElement) => {
+    cancel();
+    held.current = true;
+    swallowTouch(el);
+    onHold();
+  };
   const release = () => {
     cancel();
     held.current = false;
@@ -31,12 +38,7 @@ export function useLongPress(onHold: () => void) {
       release();
       if (e.pointerType === "mouse" || !e.isPrimary) return;
       const el = e.currentTarget;
-      const timer = window.setTimeout(() => {
-        press.current = null;
-        held.current = true;
-        swallowTouch(el);
-        onHold();
-      }, HOLD_MS);
+      const timer = window.setTimeout(() => hold(el), HOLD_MS);
       press.current = { x: e.clientX, y: e.clientY, timer };
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
@@ -49,10 +51,11 @@ export function useLongPress(onHold: () => void) {
     onPointerCancel: release,
     onContextMenu: (e: MouseEvent<HTMLElement>) => {
       e.preventDefault();
-      // Android sends one for the touch the timer already answered.
+      // Android sends one for a held touch, before or after the timer
+      // depending on the system's own long-press delay.
       if (held.current) return;
-      cancel();
-      onHold();
+      if (press.current) hold(e.currentTarget);
+      else onHold();
     },
   };
 }

@@ -112,6 +112,8 @@ describe("AgentActionsSheet", () => {
     open();
     press("Copy Branch Name");
     expect(writeText).toHaveBeenCalledWith("box-feat");
+    press("Copy Pull Request Link");
+    expect(writeText).toHaveBeenLastCalledWith("https://pr/box-feat");
     press("Rename Workspace");
     press("Delete Workspace");
     press("Rename Agent");
@@ -120,7 +122,13 @@ describe("AgentActionsSheet", () => {
       { type: "delete-worktree", projectId: "box-app", path: WT },
       { type: "rename-agent", agentId: "a1" },
     ]);
-    expect(onClose).toHaveBeenCalledTimes(4);
+    expect(onClose).toHaveBeenCalledTimes(5);
+  });
+
+  it("stays with the agent's project when its pane moved to a host with the same path", () => {
+    open({ hostId: "local" });
+    press("Delete Workspace");
+    expect(requests).toEqual([{ type: "delete-worktree", projectId: "box-app", path: WT }]);
   });
 
   it("closes an agent's pane in a workspace that isn't the active one", () => {

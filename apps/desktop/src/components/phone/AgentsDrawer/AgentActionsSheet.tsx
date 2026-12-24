@@ -10,7 +10,7 @@ import { useAgentDisplay } from "../../../hooks/useAgentDisplay";
 import { find } from "../../../lib/workspace-directory";
 import { useAgentStore } from "../../../store/agent-store";
 import { useAppStore } from "../../../store/app-store";
-import { useProjectStore } from "../../../store/project-store";
+import { useProjectStore, type ProjectInfo, type WorkspaceInfo } from "../../../store/project-store";
 import { agentWorkspaceKey } from "../../../utils/agent-navigation";
 import { requestUi } from "../../../utils/ui-request";
 import { Button } from "../../ui/Button/Button";
@@ -50,6 +50,22 @@ export function AgentActionsSheet(props: AgentActionsSheetProps) {
   );
 }
 
+/**
+ * The workspace `agent` runs in: its own project's, even when its pane has
+ * moved to a host where another project lists the same path — Delete acts on
+ * this. Failing that, by the agent's host and path.
+ */
+function agentWorkspace(
+  agent: AgentInfo,
+  projects: readonly ProjectInfo[],
+): { project: ProjectInfo; workspace: WorkspaceInfo } | undefined {
+  const project = projects.find((p) => p.id === agent.projectId);
+  const workspace = project?.workspaces.find((w) => w.path === agent.workspacePath);
+  if (project && workspace) return { project, workspace };
+  const key = agentWorkspaceKey(agent, projects);
+  return key ? find(projects, key) : undefined;
+}
+
 function closeAgent(agent: AgentInfo): void {
   if (agent.paneId) useAppStore.getState().closePaneAnywhere(agent.paneId);
   void useAgentStore.getState().removeAgent(agent.id);
@@ -60,9 +76,7 @@ function AgentActions(props: { agent: AgentInfo; onClose: () => void }) {
 
   const { title } = useAgentDisplay(agent);
   const projects = useProjectStore((s) => s.projects);
-  // By host and path: two hosts can list the same path.
-  const key = agentWorkspaceKey(agent, projects);
-  const found = key ? find(projects, key) : undefined;
+  const found = agentWorkspace(agent, projects);
   const ws = found?.workspace;
   const wsName = ws ? ws.name || ws.branch || "main" : null;
   // The main checkout keeps its name and can't be deleted, as in the sidebar.

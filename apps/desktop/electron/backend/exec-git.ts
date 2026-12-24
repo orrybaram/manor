@@ -5,6 +5,10 @@ import { localFacts, type MachineFacts } from "./machine-facts";
 import { MergeBaseCache, resolveBasePoint } from "./merge-base";
 import { parseBlamePorcelain, parseCommitMessages } from "./git-blame";
 
+/** How long a removed worktree's Claude session gets to exit: 10 × 300 ms. */
+const LOCK_EXIT_CHECKS = 10;
+const LOCK_EXIT_INTERVAL_MS = 300;
+
 /** Git run through an `Exec`, on whichever machine that reaches. */
 export class ExecGitBackend implements GitBackend {
   /** Each workspace's merge-base for `getFullDiff`, by path. */
@@ -370,10 +374,60 @@ export class ExecGitBackend implements GitBackend {
     wtPath: string,
     force?: boolean,
   ): Promise<void> {
-    const args = ["worktree", "remove"];
-    if (force) args.push("--force");
-    args.push(wtPath);
-    await this.execGit(cwd, args, { timeout: 300_000 });
+    const remove = (...flags: string[]) =>
+      this.execGit(cwd, ["worktree", "remove", ...flags, wtPath], { timeout: 300_000 });
+    if (!force) {
+      await remove();
+      return;
+    }
+    try {
+      await remove("--force");
+    } catch (err) {
+      // One `--force` never removes a locked worktree. Claude Code locks the
+      // ones it makes and leaves the lock behind when it doesn't exit cleanly.
+      const pid = await this.claudeLockPid(cwd, wtPath);
+      if (pid === null) throw err;
+      if (!(await this.waitForExit(pid))) {
+        throw new Error(
+          `A Claude session (pid ${pid}) is still using this worktree. End it, then try again.`,
+          { cause: err },
+        );
+      }
+      await remove("--force", "--force");
+    }
+  }
+
+  /** The pid of the Claude session that locked `wtPath`; null for no lock, or anyone else's. */
+  private async claudeLockPid(cwd: string, wtPath: string): Promise<number | null> {
+    try {
+      const { stdout } = await this.execGit(cwd, ["worktree", "list", "--porcelain"], {
+        timeout: 5000,
+      });
+      const entry = stdout.split("\n\n").find((e) => e.split("\n")[0] === `worktree ${wtPath}`);
+      const pid = entry?.match(/^locked "?claude (?:session|agent) .*\(pid (\d+)\b/m)?.[1];
+      return pid ? Number(pid) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Whether `pid` is gone from the exec's machine, given a moment to go: the
+   * session may be in a pane that was killed just before this. A check that
+   * could not run counts as still there.
+   */
+  private async waitForExit(pid: number): Promise<boolean> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.execImpl.file("ps", ["-p", String(pid), "-o", "pid="], { timeout: 5000 });
+      } catch (err) {
+        // `ps` exits 1 and says nothing when there is no such process.
+        const { code, stderr } = err as ExecError;
+        return code === 1 && !stderr;
+      }
+      if (attempt === LOCK_EXIT_CHECKS) return false;
+      await new Promise((resolve) => setTimeout(resolve, LOCK_EXIT_INTERVAL_MS));
+    }
   }
 
   async currentBranch(repoPath: string): Promise<string | null> {

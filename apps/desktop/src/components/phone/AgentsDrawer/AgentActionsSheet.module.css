@@ -1,0 +1,65 @@
+/* A held agent's actions (`AgentActionsSheet`): 48px rows for a thumb. */
+.body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 8px 12px;
+}
+
+.header {
+  padding: 0 12px 6px;
+}
+
+.title,
+.where {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-selected);
+}
+
+.where {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.section + .section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.sectionLabel {
+  padding: 8px 12px 2px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+button.action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+button.action:focus-visible {
+  outline-offset: -2px;
+}
+
+button.danger,
+button.danger:hover:not(:disabled) {
+  color: var(--red);
+}

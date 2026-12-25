@@ -9,9 +9,13 @@ import { EnableNotifications } from "./EnableNotifications";
 import { KeyboardLift } from "./KeyboardLift";
 import { RenameDialog, type RenameTarget } from "./RenameDialog";
 import { useMountEffect } from "../../hooks/useMountEffect";
+import { selectionKey } from "../../utils/sidebar-items";
 import { onUiRequest, type UiRequest } from "../../utils/ui-request";
 import { useAgentStore } from "../../store/agent-store";
-import { useProjectStore } from "../../store/project-store";
+import { useDeletingWorkspacesStore } from "../../store/deleting-workspaces-store";
+import { useProjectStore, type ProjectInfo, type WorkspaceInfo } from "../../store/project-store";
+import { removeWorktreeWithToast } from "../../store/workspace-actions";
+import { DeleteWorktreeDialog } from "../sidebar/DeleteWorktreeDialog";
 
 type PhoneChromeProps = {
   onNewAgent: () => void;
@@ -47,6 +51,27 @@ function renameTarget(request: UiRequest): RenameTarget | null {
   return null;
 }
 
+type DeleteTarget = { project: ProjectInfo; workspace: WorkspaceInfo };
+
+/** The workspace a delete request names; null for anything else, and for a
+ *  main checkout, which can't be deleted. */
+function deleteTarget(request: UiRequest): DeleteTarget | null {
+  if (request.type !== "delete-worktree") return null;
+  const project = useProjectStore.getState().projects.find((p) => p.id === request.projectId);
+  const workspace = project?.workspaces.find((w) => w.path === request.path);
+  return project && workspace && !workspace.isMain ? { project, workspace } : null;
+}
+
+/** As the desk sidebar's: the row reads as deleting until the teardown ends. */
+function deleteWorkspace({ project, workspace }: DeleteTarget, deleteBranch: boolean): void {
+  const key = selectionKey(project.id, workspace.path);
+  const deleting = useDeletingWorkspacesStore.getState();
+  deleting.mark([key]);
+  void removeWorktreeWithToast(project, workspace, deleteBranch).then(() =>
+    deleting.unmark([key]),
+  );
+}
+
 /**
  * The phone shell — the top bar, the sidebar drawer it
  * opens, and the notifications and (in a browser) hosts sheets the drawer
@@ -59,9 +84,9 @@ function renameTarget(request: UiRequest): RenameTarget | null {
  *
  * Swiping right from the left half of the screen opens the drawer too.
  *
- * It also owns the phone's one rename prompt, for a tab's long-press menu
- * and the palette's Rename Workspace — the desk answers the latter inline in
- * the sidebar, which a phone doesn't mount.
+ * It also owns the phone's one rename prompt and its delete-workspace prompt,
+ * for a tab's long-press menu, a held agent's actions and the palette — the
+ * desk answers them in the sidebar, which a phone doesn't mount.
  *
  * A phone moves between panes with the tab strip, and to another panel
  * through the palette (Next Pane, Focus Next Panel).
@@ -79,6 +104,8 @@ export function PhoneChrome(props: PhoneChromeProps) {
   // Pairings are a browser's: the desktop window is the machine itself.
   const web = isWebApp();
   const [renaming, setRenaming] = useState<RenameTarget | null>(null);
+
+  const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
 
   useSwipeToOpenDrawer(() => setDrawerOpen(true));
 
@@ -99,6 +126,12 @@ export function PhoneChrome(props: PhoneChromeProps) {
       if (request.type === "open-notifications") {
         setDrawerOpen(false);
         setNotificationsOpen(true);
+        return;
+      }
+      const toDelete = deleteTarget(request);
+      if (toDelete) {
+        setDrawerOpen(false);
+        setDeleting(toDelete);
         return;
       }
       const target = renameTarget(request);
@@ -132,6 +165,16 @@ export function PhoneChrome(props: PhoneChromeProps) {
           onDone={() => setRenaming(null)}
         />
       )}
+      <DeleteWorktreeDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+        workspace={deleting?.workspace ?? null}
+        onConfirm={(_ws, deleteBranch) => {
+          if (deleting) deleteWorkspace(deleting, deleteBranch);
+        }}
+      />
       <KeyboardLift />
     </>
   );

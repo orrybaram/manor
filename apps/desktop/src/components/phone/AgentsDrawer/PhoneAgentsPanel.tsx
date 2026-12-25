@@ -23,6 +23,7 @@ import { UnreadBadge } from "../../notifications/UnreadBadge";
 import { AgentDot } from "../../ui/AgentDot/AgentDot";
 import { Button } from "../../ui/Button/Button";
 import { Tooltip } from "../../ui/Tooltip/Tooltip";
+import { useLongPress } from "../useLongPress";
 import { PullToRefresh } from "../PullToRefresh";
 import {
   buildAgentsDrawerModel,
@@ -40,6 +41,8 @@ type PhoneAgentsPanelProps = {
   onOpenHosts?: () => void;
   /** Closes the drawer after any navigation. */
   onNavigate: () => void;
+  /** An agent was held: show its actions. */
+  onHoldAgent: (agentId: string) => void;
 };
 
 const NEEDS_YOU_FALLBACK = "Waiting for your input";
@@ -47,7 +50,8 @@ const NEEDS_YOU_FALLBACK = "Waiting for your input";
 /**
  * The phone drawer's agents-first content. Agents waiting on the
  * user are pinned at the top as cards, the rest are grouped by project, and
- * the bottom holds an icon nav.
+ * the bottom holds an icon nav. Holding an agent asks for its actions
+ * (`AgentActionsSheet`).
  */
 export function PhoneAgentsPanel(props: PhoneAgentsPanelProps) {
   const {
@@ -57,6 +61,7 @@ export function PhoneAgentsPanel(props: PhoneAgentsPanelProps) {
     onOpenNotifications,
     onOpenHosts,
     onNavigate,
+    onHoldAgent,
   } = props;
 
   const agents = useVisibleAgents();
@@ -128,6 +133,7 @@ export function PhoneAgentsPanel(props: PhoneAgentsPanelProps) {
                       item={item}
                       pulse={shouldPulse(item.agent)}
                       onOpen={openAgent}
+                      onHold={onHoldAgent}
                     />
                   ))}
                 </div>
@@ -155,6 +161,7 @@ export function PhoneAgentsPanel(props: PhoneAgentsPanelProps) {
                     row={row}
                     pulse={shouldPulse(row.agent)}
                     onOpen={openAgent}
+                    onHold={onHoldAgent}
                   />
                 ))}
               </section>
@@ -193,12 +200,15 @@ type NeedsYouCardProps = {
   item: AgentsDrawerNeedsYou;
   pulse: boolean;
   onOpen: (agent: AgentInfo) => void;
+  onHold: (agentId: string) => void;
 };
 
 /** One "Needs you" card: title and age, the agent's ask, and where it runs. */
 function NeedsYouCard(props: NeedsYouCardProps) {
-  const { item, pulse, onOpen } = props;
+  const { item, pulse, onOpen, onHold } = props;
   const { agent, projectName, color, workspaceLabel } = item;
+
+  const hold = useLongPress(() => onHold(agent.id));
 
   const { title, status, reason } = useAgentDisplay(agent);
   // Newest first, so the first match is the latest. Selecting the body alone
@@ -218,6 +228,7 @@ function NeedsYouCard(props: NeedsYouCardProps) {
       data-agent-id={agent.id}
       data-needs-you=""
       onClick={() => onOpen(agent)}
+      {...hold}
     >
       <span className={styles.cardLine}>
         <span className={styles.dotCell}>
@@ -241,12 +252,15 @@ type AgentRowProps = {
   row: AgentsDrawerRow;
   pulse: boolean;
   onOpen: (agent: AgentInfo) => void;
+  onHold: (agentId: string) => void;
 };
 
 /** One agent in a project group: dot, title and a trailing status or age. */
 function AgentRow(props: AgentRowProps) {
-  const { row, pulse, onOpen } = props;
+  const { row, pulse, onOpen, onHold } = props;
   const { agent, trailing, error } = row;
+
+  const hold = useLongPress(() => onHold(agent.id));
 
   const { title, status, reason } = useAgentDisplay(agent);
 
@@ -257,6 +271,7 @@ function AgentRow(props: AgentRowProps) {
       data-testid="drawer-agent-row"
       data-agent-id={agent.id}
       onClick={() => onOpen(agent)}
+      {...hold}
     >
       <span className={styles.dotCell}>
         {status && status !== "idle" ? (

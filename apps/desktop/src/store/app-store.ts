@@ -401,6 +401,11 @@ export interface AppState {
   extractPaneToTab: (paneId: string, targetPanelId?: string) => string | null;
   closePane: () => void;
   closePaneById: (paneId: string) => void;
+  /**
+   * Close a pane in whichever workspace holds it. `closePaneById` only sees
+   * the active one; an agent list spans them all.
+   */
+  closePaneAnywhere: (paneId: string) => void;
   reopenClosedPane: () => void;
   requestClosePane: () => void;
   requestClosePaneById: (paneId: string) => void;
@@ -2365,6 +2370,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     // pane's agent when the close lands.
     if (!ctx || !findPanelWithPane(ctx.layout, paneId)) return;
     sendLayoutCommand(ctx.path, { type: "close-pane", paneId });
+  },
+
+  closePaneAnywhere: (paneId: string) => {
+    const path = workspaceOfPane(get(), paneId);
+    if (path) sendLayoutCommand(path, { type: "close-pane", paneId });
   },
 
   /**

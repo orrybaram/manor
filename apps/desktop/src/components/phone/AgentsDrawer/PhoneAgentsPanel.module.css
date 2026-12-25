@@ -11,6 +11,9 @@
   background: var(--bg-deep);
   color: var(--text-primary);
   user-select: none;
+  -webkit-user-select: none;
+  /* A held row opens its actions, not iOS's callout. */
+  -webkit-touch-callout: none;
 }
 
 /* ── Top bar ── */

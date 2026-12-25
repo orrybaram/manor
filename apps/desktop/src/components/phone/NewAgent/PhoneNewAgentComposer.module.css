@@ -363,3 +363,16 @@
   border-radius: 50%;
   background: var(--text-dim);
 }
+
+/* The target's host is away, so nothing can be sent to it. */
+.hostAway {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--yellow);
+}
+
+.noChoices {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--text-dim);
+}

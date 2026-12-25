@@ -1,9 +1,12 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { useAppStore } from "../app-store";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { selectSelectedTabId, useAppStore } from "../app-store";
+import { createTab } from "../../lib/layout/ids";
 import { useProjectStore, type ProjectInfo } from "../project-store";
 import {
   fakeLayoutApi,
+  FAKE_RENDERER_ID,
   fakeViewportApi,
+  layoutServer,
   queuedCommands,
   resetFakeLayoutServer,
   settled,
@@ -137,5 +140,56 @@ describe("createWorktree reports the agent pane id", () => {
 
     expect(queuedCommands).toEqual([]);
     expect(onAgentPane).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The server opens the setup script's tab before it answers, so the agent's
+ * tab is the second one and has to be selected over it.
+ */
+describe("createWorktree shows the agent, not the setup script", () => {
+  const api = window.electronAPI as { rendererId?: string | null };
+
+  beforeEach(() => {
+    resetFakeLayoutServer();
+    useProjectStore.setState({ projects: [], selectedProjectIndex: 0 });
+    useAppStore.setState({ workspaceLayouts: {}, activeWorkspacePath: null });
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    delete api.rendererId;
+  });
+
+  // A phone whose desktop is away has no id of its own (`rendererId` is its
+  // home server's), so the broadcast's hint reads as somebody else's.
+  it.each([
+    ["knows its own id", FAKE_RENDERER_ID],
+    ["has no id", null],
+    ["is named by another id", "someone-else"],
+  ])("when the renderer %s", async (label, rendererId) => {
+    api.rendererId = rendererId;
+    const path = `/worktrees/test-project/${label.split(" ").join("-")}`;
+    seedWorktree(makeProject({ worktreeStartScript: "pnpm install" }), path, "feat");
+    const answer = await window.electronAPI.projects.createWorktree("proj-1", "feat");
+    vi.mocked(window.electronAPI.projects.createWorktree).mockImplementation(async () => {
+      await layoutServer().apply(
+        path,
+        { type: "new-tab", tab: createTab("Setup"), select: true },
+        { kind: "route", id: "setup-script" },
+      );
+      return answer;
+    });
+
+    await useProjectStore
+      .getState()
+      .createWorktree("proj-1", "feat", { agentPrompt: "Fix the bug" });
+    await settled();
+
+    const state = useAppStore.getState();
+    const [panel] = Object.values(state.workspaceLayouts[path].panels);
+    expect(panel.tabs).toHaveLength(2);
+    expect(panel.tabs[0].title).toBe("Setup");
+    expect(selectSelectedTabId(state, panel.id)).toBe(panel.tabs[1].id);
   });
 });

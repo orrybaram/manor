@@ -125,8 +125,10 @@ test.describe("phone new agent target picker", () => {
       await expect(page.getByTestId("phone-target-project")).toBeVisible();
       // A project linked to no other host offers no host choice.
       await expect(page.getByTestId("phone-target-host")).toHaveCount(0);
-      // The composer seeds from the active workspace.
-      await expect(page.getByTestId("phone-composer-subline")).toContainText(WORKSPACE_A);
+      // The composer starts on the project's main, not the active workspace.
+      await expect(page.getByTestId("phone-target-workspace")).toContainText("main");
+      await expect(page.getByTestId("phone-composer-subline")).not.toContainText(WORKSPACE_A);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-new-agent-default-main.png` });
 
       // Opening it created no tab and no pane.
       expect(await tabs.count()).toBe(tabsBefore);

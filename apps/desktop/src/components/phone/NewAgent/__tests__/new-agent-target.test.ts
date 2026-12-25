@@ -70,9 +70,14 @@ const local = project("local-app", "local", group(), [{ path: "/wt/x", branch: "
 const box = project("box-app", "box", group(), [{ path: "/box/x", branch: "Feat-X" }], "master");
 
 describe("seedTarget", () => {
-  it("starts on the active workspace", () => {
+  it("starts on the active project's main, or on the active workspace itself", () => {
     const key = workspaceKey("local", "/wt/feat");
-    expect(seedTarget([other, solo], key, hosts)).toEqual({
+    expect(seedTarget([other, solo], key, hosts, "main")).toEqual({
+      projectId: "solo",
+      workspacePath: "/code/solo",
+      newWorktree: false,
+    });
+    expect(seedTarget([other, solo], key, hosts, "active")).toEqual({
       projectId: "solo",
       workspacePath: "/wt/feat",
       newWorktree: false,
@@ -80,7 +85,7 @@ describe("seedTarget", () => {
   });
 
   it("falls back to the first project's main when Home is active", () => {
-    expect(seedTarget([other, solo], null, hosts)).toEqual({
+    expect(seedTarget([other, solo], null, hosts, "main")).toEqual({
       projectId: "other",
       workspacePath: "/code/other",
       newWorktree: false,
@@ -88,13 +93,13 @@ describe("seedTarget", () => {
   });
 
   it("resolves a first-entry group through its starting member", () => {
-    const target = seedTarget([local, box], null, hosts);
+    const target = seedTarget([local, box], null, hosts, "main");
     expect(target?.projectId).toBe("local-app");
     expect(target?.workspacePath).toBe("/code/local-app");
   });
 
   it("is null with no projects", () => {
-    expect(seedTarget([], null, hosts)).toBeNull();
+    expect(seedTarget([], null, hosts, "main")).toBeNull();
   });
 });
 
@@ -128,12 +133,12 @@ describe("away hosts", () => {
 
   it("seeds past an active workspace on an away host", () => {
     const key = workspaceKey("box", "/code/box-solo");
-    expect(seedTarget([boxSolo, other], key, hosts, boxAway)?.projectId).toBe("other");
+    expect(seedTarget([boxSolo, other], key, hosts, "main", boxAway)?.projectId).toBe("other");
   });
 
   it("stays on the active workspace when nothing is up", () => {
     const key = workspaceKey("box", "/code/box-solo");
-    expect(seedTarget([boxSolo], key, hosts, boxAway)?.projectId).toBe("box-solo");
+    expect(seedTarget([boxSolo], key, hosts, "main", boxAway)?.projectId).toBe("box-solo");
   });
 
   it("moves to a group's available member, whatever it used last", () => {

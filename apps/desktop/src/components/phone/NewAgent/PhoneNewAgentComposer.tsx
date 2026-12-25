@@ -87,8 +87,6 @@ function shownTarget(
   return null;
 }
 
-const NO_HOSTS: AwayHosts = new Set();
-
 /** The hosts of `projects` no agent can start on now. */
 function useAwayProjectHosts(projects: readonly ProjectInfo[]): AwayHosts {
   return useAwayHosts(useMemo(() => projects.map((p) => p.hostId), [projects]));
@@ -96,9 +94,9 @@ function useAwayProjectHosts(projects: readonly ProjectInfo[]): AwayHosts {
 
 /**
  * What the composer shows until the user picks a target. An empty workspace's
- * screen stays on that workspace. The "New agent" surface starts somewhere an
- * agent can start now, and then keeps to it: a host dropping while a message
- * is being typed must not send that message to another machine.
+ * screen stays on that workspace. The "New agent" surface starts on a main
+ * checkout where an agent can start now, and then keeps to it: a host dropping
+ * while a message is being typed must not send that message to another machine.
  */
 function useSeedTarget(params: {
   closable: boolean;
@@ -111,7 +109,9 @@ function useSeedTarget(params: {
 
   const [kept, setKept] = useState<NewAgentTarget | null>(null);
   if (closable && kept && resolveTarget(kept, projects)) return kept;
-  const seed = seedTarget(projects, activeKey, hosts, closable ? away : NO_HOSTS);
+  const seed = closable
+    ? seedTarget(projects, activeKey, hosts, "main", away)
+    : seedTarget(projects, activeKey, hosts, "active");
   // Set while rendering, once per seed: from here on it resolves above.
   if (closable && seed && resolveTarget(seed, projects)) setKept(seed);
   return seed;
@@ -138,10 +138,10 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
   const closeComposer = useAppStore((s) => s.closeComposer);
 
   // Which target the composer shows: the one the user picked, until then (or
-  // once it went stale) the seed. The "New agent" surface keeps
-  // its pick in the draft, across close and reopen. The empty-workspace
-  // screen belongs to one workspace (its wrapper remounts it per workspace),
-  // so its pick is its own.
+  // once it went stale) a default. The "New agent" surface defaults to the
+  // active project's main and keeps its pick in the draft, across close and
+  // reopen. The empty-workspace screen belongs to one workspace (its wrapper
+  // remounts it per workspace), so it defaults there and its pick is its own.
   const [localPick, setLocalPick] = useState<NewAgentTarget | null>(null);
   const [localAgentPick, setLocalAgentPick] = useState<ComposerAgentPick | null>(null);
   const picked = closable ? draft.target : localPick;

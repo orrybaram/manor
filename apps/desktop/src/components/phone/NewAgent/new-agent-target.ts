@@ -89,22 +89,26 @@ function mainTarget(projectId: string, projects: readonly TargetProject[], newWo
 }
 
 /**
- * Where a fresh composer starts: the active workspace, else the first
- * project (a group resolves through its starting member) at its main
- * checkout. One on an `away` host is passed over while any project isn't.
- * Null when there are no projects.
+ * Where a fresh composer starts: in the active workspace's project, at its
+ * main checkout (`"main"`) or at that workspace itself (`"active"`). With no
+ * active workspace, the first project (a group resolves through its starting
+ * member) at its main checkout. One on an `away` host is passed over while any
+ * project isn't. Null when there are no projects.
  */
 export function seedTarget(
   projects: readonly TargetProject[],
   activeKey: WorkspaceKey | null,
   hosts: readonly HostStatusInfo[],
+  startAt: "main" | "active",
   away: AwayHosts = NONE_AWAY,
 ): NewAgentTarget | null {
   const entries = buildTopLevelEntries(projects);
   const firstAvailable = entries.find((e) => entryProjects(e).some((p) => !isAway(p, away)));
   const active = activeKey ? find(projects, activeKey) : undefined;
   if (active && (!isAway(active.project, away) || !firstAvailable)) {
-    return { projectId: active.project.id, workspacePath: active.workspace.path, newWorktree: false };
+    const { project, workspace } = active;
+    const workspacePath = startAt === "main" ? project.path : workspace.path;
+    return { projectId: project.id, workspacePath, newWorktree: false };
   }
   const first = firstAvailable ?? entries[0];
   if (!first) return null;

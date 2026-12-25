@@ -220,6 +220,21 @@ describe("PhoneNewAgentComposer — chips", () => {
     });
   });
 
+  it("starts on main when another workspace is active", async () => {
+    activate("/wt/feat");
+    await render();
+
+    expect(one("phone-target-project")?.textContent).toContain("solo");
+    expect(one("phone-target-workspace")?.textContent).toContain("main");
+  });
+
+  it("the empty-workspace screen starts on its own workspace", async () => {
+    activate("/wt/feat");
+    await render(false);
+
+    expect(one("phone-target-workspace")?.textContent).toContain("feat");
+  });
+
   it("the empty-workspace screen follows its workspace, not a target picked elsewhere", async () => {
     activate("/code/solo");
     useAppStore.setState({

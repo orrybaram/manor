@@ -1,7 +1,7 @@
 {
   "name": "manor",
   "private": true,
-  "version": "0.30.0",
+  "version": "0.30.1",
   "description": "The workspace for parallel coding agents",
   "homepage": "https://manor.sh",
   "desktopName": "manor-desktop.desktop",

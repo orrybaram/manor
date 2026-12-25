@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.30.1] - 2026-12-24
+
+### Features
+
+- **Phone app**
+  - Hold an agent in the drawer to open a sheet of actions for it and its workspace.
+  - The new-agent composer now offers only hosts that are up.
+
+### Fixes
+
+- The phone's "New agent" screen now starts on the active project's main checkout instead of the workspace you were last in, and ticking "worktree" there branches from main. A workspace you pick yourself is still kept when you close and reopen the screen.
+- Manor can now remove a worktree that a finished Claude Code session left locked, on local and remote projects.
+
 ## [0.30.0] - 2026-12-24
 
 ### Features

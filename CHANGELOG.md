@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.30.2] - 2026-12-24
+
+### Fixes
+
+- **Phone app**
+  - Tapping a "Jump back in" card now opens its agent, including when your desktop is away. The card shows "Opening…" while it loads, and any failure appears above the message box.
+  - "Jump back in" now shows only cards that can open something, and is hidden when there are none. Cards on a sleeping host stay visible.
+  - Resuming a finished agent on a remote host, from the phone or the desktop, needs that host's server updated to this version.
+  - Starting an agent in a new workspace now shows the agent's tab instead of staying on the setup script's.
+  - The message composer now starts on an available host when a paired host is offline, both in an empty workspace and in "New agent". Once you start a message or pick an agent, it stays on that host and warns you if the host drops.
+  - Refreshing no longer spins endlessly when a paired host is offline.
+
 ## [0.30.1] - 2026-12-24
 
 ### Features

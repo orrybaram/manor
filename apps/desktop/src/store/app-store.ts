@@ -37,6 +37,7 @@ import {
 } from "../lib/layout/tab-builders";
 import { requestSourceControl } from "../lib/source-control-request";
 import {
+  type LayoutHint,
   type WorkspaceViewport,
   EMPTY_VIEWPORT,
   applyHint,
@@ -1445,10 +1446,12 @@ function refuseLayoutWrite(err: unknown): boolean {
  * command's selection hint for this one. A command naming an id the server
  * does not have is a no-op there, not an error.
  *
- * The one thing read off the answer is a hint for a command that changed
- * nothing: no broadcast follows it, so the hint is applied here instead. A
+ * The one thing read off the answer is the hint, for when no broadcast
+ * brought it here. A command that changed nothing broadcasts nothing: a
  * version that did not move past the one held when the command went out is
- * how that is told.
+ * how that is told. And a broadcast that names its sender by an id this
+ * renderer does not know as its own (a phone whose desktop is away has no
+ * `rendererId`) arrives as somebody else's: `takeAnsweredHint`.
  */
 /**
  * Send a command that closes panes, once the file panes among them have no
@@ -1542,6 +1545,47 @@ function releaseRefusedTab(workspacePath: string, tabId: string | null): void {
   void window.electronAPI?.layout?.releaseTab?.(workspacePath, tabId)?.catch(() => {});
 }
 
+/** Fold a hint into this window's viewport of the layout it holds. */
+function applyHintNow(workspacePath: string, hint: LayoutHint): void {
+  useAppStore.setState((state) => {
+    const layout = state.workspaceLayouts[workspacePath];
+    if (!layout) return {};
+    return withViewport(state, workspacePath, (vp) =>
+      applyHint(layout, vp, hint, visibilityOf(state, workspacePath)),
+    );
+  });
+}
+
+/** The version of the last own hint applied, by workspace key. */
+const hintedVersions = new Map<string, number>();
+
+/** Hints answered before the layout they are about arrived, by workspace key. */
+const awaitedHints = new Map<string, { version: number; hint: LayoutHint }>();
+
+/**
+ * The hint of a command this window sent, off its answer: applied unless
+ * its broadcast (or a later command's) already did, once the replica is at
+ * `version`.
+ */
+function takeAnsweredHint(workspacePath: string, version: number, hint: LayoutHint): void {
+  if ((awaitedHints.get(workspacePath)?.version ?? 0) > version) return;
+  awaitedHints.set(workspacePath, { version, hint });
+  settleAnsweredHint(workspacePath);
+}
+
+/** Apply the workspace's awaited hint if its layout is here, or drop it if applied. */
+function settleAnsweredHint(workspacePath: string): void {
+  const awaited = awaitedHints.get(workspacePath);
+  if (!awaited) return;
+  const { version, hint } = awaited;
+  if ((hintedVersions.get(workspacePath) ?? 0) < version) {
+    if ((useAppStore.getState().layoutVersions[workspacePath] ?? 0) < version) return;
+    hintedVersions.set(workspacePath, version);
+    applyHintNow(workspacePath, hint);
+  }
+  awaitedHints.delete(workspacePath);
+}
+
 function sendLayoutCommand(
   workspacePath: string,
   command: LayoutCommand,
@@ -1565,14 +1609,9 @@ function sendLayoutCommand(
         return;
       }
       const { hint } = result;
-      if (!hint || result.version !== held) return;
-      useAppStore.setState((state) => {
-        const layout = state.workspaceLayouts[workspacePath];
-        if (!layout) return {};
-        return withViewport(state, workspacePath, (vp) =>
-          applyHint(layout, vp, hint, visibilityOf(state, workspacePath)),
-        );
-      });
+      if (!hint) return;
+      if (result.version === held) applyHintNow(workspacePath, hint);
+      else takeAnsweredHint(workspacePath, result.version, hint);
     })
     .catch((err: unknown) => {
       releaseRefusedTab(workspacePath, claimedTabId);
@@ -1653,10 +1692,14 @@ function applyLayoutChanged(payload: LayoutChangedPayload): void {
   const { workspacePath, version, layout, restored, origin, hint } = payload;
   const claims = payload.claims ?? NO_CLAIMS;
   if (payload.removed) {
+    hintedVersions.delete(workspacePath);
+    awaitedHints.delete(workspacePath);
     useAppStore.setState((state) => withoutWorkspace(state, workspacePath));
     afterReplicaChange([], [], [workspacePath]);
     return;
   }
+  // The command's selection hint applies only to the renderer that sent it.
+  const ownHint = hint && origin.id === rendererId() ? hint : undefined;
   let gone: string[] = [];
   useAppStore.setState((state) => {
     const result = adoptLayout(
@@ -1665,16 +1708,14 @@ function applyLayoutChanged(payload: LayoutChangedPayload): void {
       {
         visibilityOf,
         activeKey: selectActiveWorkspaceKey(state),
-        // The command's selection hint applies only to the renderer that
-        // sent it.
         hint:
-          hint && origin.id === rendererId()
-            ? (tree, viewport, visibility) =>
-                applyHint(tree, viewport, hint, visibility)
-            : undefined,
+          ownHint &&
+          ((tree, viewport, visibility) =>
+            applyHint(tree, viewport, ownHint, visibility)),
       },
     );
     if (!result) return {};
+    if (ownHint) hintedVersions.set(workspacePath, version);
     gone = result.gone;
     const { patch } = result;
     // A reopen inside the server's grace hands the pane back its still-warm
@@ -1694,6 +1735,7 @@ function applyLayoutChanged(payload: LayoutChangedPayload): void {
     }
     return patch;
   });
+  settleAnsweredHint(workspacePath);
   afterReplicaChange(gone, [], []);
   checkOwnClaim(workspacePath, claims, layout);
 }
@@ -1726,6 +1768,7 @@ async function loadLayoutSnapshot(
     return result.next;
   });
   const { gone, adopted, removed } = result!;
+  for (const workspacePath of adopted) settleAnsweredHint(workspacePath);
   afterReplicaChange(gone, adopted, removed);
 }
 

@@ -179,13 +179,19 @@ test.describe("phone new agent target picker", () => {
     }
   });
 
-  test("ticking worktree on main and sending makes a prompt-named workspace and starts the agent in it", async ({
+  test("ticking worktree on main and sending makes a prompt-named workspace and shows the agent in it, not its setup script", async ({
     app,
     window,
     tempHome,
   }) => {
     const { client, page, paneA } = await openPhone({ app, window, tempHome });
     try {
+      // Long enough that its tab is still open when the agent's arrives.
+      await window.evaluate(async (name) => {
+        const { projects } = window.electronAPI;
+        const project = (await projects.getAll()).find((p) => p.name === name)!;
+        await projects.update(project.id, { worktreeStartScript: "sleep 60" });
+      }, PROJECT_NAME);
       const prompt = "fix the login bug";
       await openComposer(page);
       await pickChoice(page, "phone-target-workspace", /main/);
@@ -209,10 +215,15 @@ test.describe("phone new agent target picker", () => {
       await expect
         .poll(() => activePaneId(page), { timeout: 60_000 })
         .not.toBe(paneA);
-      const newPane = await activePaneId(page);
+      // Setup's pane may be up for a moment first: wait for the agent's.
       await expect
-        .poll(() => paneText(page, newPane), { timeout: 60_000 })
+        .poll(async () => paneText(page, await activePaneId(page)), { timeout: 60_000 })
         .toContain(prompt);
+      const newPane = await activePaneId(page);
+      // The setup script's tab opened first and is still there, unselected.
+      await expect(page.locator('[data-testid="tab"]:visible')).toHaveCount(2);
+      expect(await activePaneId(page)).toBe(newPane);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-new-worktree-agent.png` });
     } finally {
       await client.close();
     }

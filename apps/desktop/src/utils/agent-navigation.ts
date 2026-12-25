@@ -5,7 +5,7 @@ import { useAgentStore } from "../store/agent-store";
 import { toast } from "../toast";
 import { hasPaneId } from "../lib/layout/pane-tree";
 import { workspaceKey, type WorkspaceKey } from "../lib/workspace-key";
-import { ownerOf } from "../lib/workspace-directory";
+import { find, ownerOf } from "../lib/workspace-directory";
 import type { ProjectInfo } from "../store/project-store";
 
 /**
@@ -30,16 +30,16 @@ export function navigateToAgent(agent: AgentInfo) {
   const { selectProject, setProjectExpanded, selectWorkspace, projects } =
     useProjectStore.getState();
 
-  // Find the project by projectId
-  const projectIndex = projects.findIndex((p) => p.id === agent.projectId);
-  if (projectIndex < 0) return;
-  const project = projects[projectIndex];
-
-  // Find the workspace index by workspacePath
-  const workspaceIndex = project.workspaces.findIndex(
-    (ws) => ws.path === agent.workspacePath,
-  );
-  if (workspaceIndex < 0) return;
+  // The agent's own project; failing that (none recorded, or an id this
+  // window's list doesn't have), whichever lists its workspace on its host.
+  const own = projects.find((p) => p.id === agent.projectId);
+  const ownIndex = own?.workspaces.findIndex((ws) => ws.path === agent.workspacePath) ?? -1;
+  const agentKey = agentWorkspaceKey(agent, projects);
+  const byKey = agentKey ? find(projects, agentKey) : undefined;
+  const found = own && ownIndex >= 0 ? { project: own, index: ownIndex } : byKey;
+  if (!found) return;
+  const { project, index: workspaceIndex } = found;
+  const projectIndex = projects.indexOf(project);
 
   // Activate project and workspace (handles IPC and layout initialization)
   selectProject(projectIndex);
@@ -49,7 +49,7 @@ export function navigateToAgent(agent: AgentInfo) {
   if (agent.workspacePath && agent.paneId) {
     // Find the tab containing agent.paneId by searching all panels of the
     // agent's workspace, on its host.
-    const key = agentWorkspaceKey(agent, projects) ?? workspaceKey(project.hostId, agent.workspacePath);
+    const key = agentKey ?? workspaceKey(project.hostId, agent.workspacePath);
     const layout = useAppStore.getState().workspaceLayouts[key];
     let tabId: string | null = null;
     if (layout) {

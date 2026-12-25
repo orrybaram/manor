@@ -98,6 +98,7 @@ import {
   layoutSetPendingCommand,
 } from "../bridge/handlers/layout";
 import {
+  agentsBuildResumeCommand,
   agentsDelete,
   agentsMarkResumed,
   agentsMarkSeen,
@@ -600,6 +601,8 @@ const METHODS = flatten({
     getPaneStatuses: method(agentsGetPaneStatuses),
     // Which of this host's agents wrote each file of a workspace.
     getFileAuthors: method(agentsGetFileAuthors),
+    // Read-only: the line that resumes one of this host's agents.
+    buildResumeCommand: method(agentsBuildResumeCommand),
     // A renderer's word on a pane's project overrides the server's own.
     setPaneContext: method(agentsSetPaneContext, { mutating: true }),
     // The desktop forwards its writes by agent id for the host's agents here.

@@ -7,6 +7,7 @@ import GitBranch from "lucide-react/dist/esm/icons/git-branch";
 import Laptop from "lucide-react/dist/esm/icons/laptop";
 import Sparkles from "lucide-react/dist/esm/icons/sparkles";
 import X from "lucide-react/dist/esm/icons/x";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
 import type { AgentInfo } from "../../../electron.d";
 import { useAgentDisplay } from "../../../hooks/useAgentDisplay";
@@ -18,7 +19,7 @@ import { useAwayHosts } from "../../../hooks/useHostAway";
 import { useHostDisplay, useSourcedHosts } from "../../../hooks/useHostDisplay";
 import { agentChat } from "../../../lib/agent-chat";
 import { composeAgentCommand, parseAgentCommand } from "../../../lib/agent-model-command";
-import { resumeAgent } from "../../../lib/agent-resume";
+import { canResumeAgent, resumeAgent } from "../../../lib/agent-resume";
 import { greeting } from "../../../lib/greeting";
 import { isRemoteHost, memberHostName } from "../../../lib/hosts";
 import { newPaneId } from "../../../lib/layout/ids";
@@ -285,7 +286,14 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
           agentName={agentName}
         />
       </div>
-      {shown && <RecentAgents workspacePath={shown.resolved.workspace.path} hostId={shown.resolved.hostId} />}
+      {shown && awayHost === null && (
+        <RecentAgents
+          workspacePath={shown.resolved.workspace.path}
+          hostId={shown.resolved.hostId}
+          asleep={hosts.find((h) => h.hostId === hostId)?.status === "sleeping"}
+          setError={setError}
+        />
+      )}
       <div
         className={chatStyles.composer}
         data-keyboard-lift
@@ -756,15 +764,39 @@ function TargetChoices(props: TargetChoicesProps) {
   );
 }
 
-/** The target workspace's past agents, newest first, as a sideways-scrolling rail. */
-function RecentAgents(props: { workspacePath: string; hostId: string }) {
-  const { workspacePath, hostId } = props;
+/**
+ * Those of `agents` a tap would open; none until that is known. An `asleep`
+ * host isn't asked, since asking would wake it: a tap does, so all are offered.
+ */
+function useResumable(agents: AgentInfo[], asleep: boolean): AgentInfo[] {
+  const { data: ids } = useQuery({
+    queryKey: ["resumable-agents", agents.map((a) => [a.id, a.status, a.paneId])],
+    queryFn: async () => {
+      const can = await Promise.all(agents.map(canResumeAgent));
+      return agents.filter((_, i) => can[i]).map((a) => a.id);
+    },
+    enabled: !asleep && agents.length > 0,
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+  });
+  return asleep ? agents : agents.filter((a) => ids?.includes(a.id));
+}
+
+/** The target workspace's past agents that can be opened, newest first, as a sideways-scrolling rail. */
+function RecentAgents(props: {
+  workspacePath: string;
+  hostId: string;
+  asleep: boolean;
+  setError: (message: string | null) => void;
+}) {
+  const { workspacePath, hostId, asleep, setError } = props;
 
   const agents = useAgentStore((s) => s.agents);
-  const recents = useMemo(
+  const past = useMemo(
     () => recentWorkspaceAgents(agents, workspacePath, hostId),
     [agents, workspacePath, hostId],
   );
+  const recents = useResumable(past, asleep);
 
   if (recents.length === 0) return null;
 
@@ -775,32 +807,46 @@ function RecentAgents(props: { workspacePath: string; hostId: string }) {
       </h2>
       <div className={styles.rail} data-testid="phone-recent-agents">
         {recents.map((agent) => (
-          <RecentAgentCard key={agent.id} agent={agent} />
+          <RecentAgentCard key={agent.id} agent={agent} setError={setError} />
         ))}
       </div>
     </section>
   );
 }
 
-function RecentAgentCard(props: { agent: AgentInfo }) {
-  const { agent } = props;
+function RecentAgentCard(props: { agent: AgentInfo; setError: (message: string | null) => void }) {
+  const { agent, setError } = props;
 
   const { title } = useAgentDisplay(agent);
   const { label, tone } = recentStatus(agent);
   const when = relativeShortThenDate(Date.parse(agent.updatedAt));
 
+  // Resuming may first wake the agent's host; and the phone shows no toasts,
+  // so what went wrong is said here.
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    setOpening(true);
+    setError(null);
+    try {
+      setError(await resumeAgent(agent));
+    } finally {
+      setOpening(false);
+    }
+  };
+
   return (
     <Button
       variant="ghost"
       className={styles.card}
+      disabled={opening}
       data-tone={tone}
-      onClick={() => resumeAgent(agent)}
+      onClick={() => void open()}
       data-testid="phone-recent-agent"
     >
       <span className={styles.cardTitle}>{title}</span>
       <span className={styles.cardStatus}>
         <span className={styles.cardDot} aria-hidden="true" />
-        {label} · {when}
+        {opening ? "Opening…" : `${label} · ${when}`}
       </span>
     </Button>
   );

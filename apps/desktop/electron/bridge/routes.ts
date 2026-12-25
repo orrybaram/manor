@@ -203,7 +203,8 @@ export const ROUTES: Record<string, RouteRule | "merge" | "split" | "home"> = {
   "agents.getUnseen": "merge",
   "agents.getPaneStatuses": "merge",
   "agents.consumePruneNotice": "home",
-  "agents.buildResumeCommand": "home",
+  // The host that holds the agent, so a phone can resume it with no desktop.
+  "agents.buildResumeCommand": byAgent(0),
   "agents.buildSessionCommand": "home",
   "agents.setPaneContext": byPane(0),
   "agents.update": byAgent(0),

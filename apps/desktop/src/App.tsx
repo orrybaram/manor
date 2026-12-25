@@ -910,7 +910,7 @@ function App() {
         const agent = useAgentStore
           .getState()
           .agents.find((a) => a.id === agentId);
-        if (agent) resumeAgent(agent);
+        if (agent) void resumeAgent(agent);
       },
       showGhosts: triggerGhosts,
       toggleRemoteControl: () => void useRemoteControlStore.getState().toggle(),

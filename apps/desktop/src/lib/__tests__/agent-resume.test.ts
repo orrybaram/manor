@@ -36,8 +36,7 @@ describe("resumeAgent, for an Agent with no open pane", () => {
       workspacePath: "/repo",
       hostId: "local",
     });
-    resumeAgent(agent);
-    await vi.waitFor(() => expect(addTerminalTab).toHaveBeenCalled());
+    expect(await resumeAgent(agent)).toBeNull();
     expect(buildResumeCommand).toHaveBeenCalledWith("a1");
     expect(setActiveWorkspace).toHaveBeenCalledWith("/repo", "local");
     expect(addTerminalTab).toHaveBeenCalledWith(command, { kind: "agent-startup", agentKind: kind });
@@ -46,8 +45,10 @@ describe("resumeAgent, for an Agent with no open pane", () => {
 
   it("opens nothing when main can't build a command", async () => {
     buildResumeCommand.mockResolvedValue(null);
-    resumeAgent(makeAgent({ status: "completed", paneId: null, workspacePath: "/repo" }));
-    await new Promise((r) => setTimeout(r, 0));
+    const failure = await resumeAgent(
+      makeAgent({ status: "completed", paneId: null, workspacePath: "/repo" }),
+    );
+    expect(failure).toBe("This agent's session can't be resumed");
     expect(addTerminalTab).not.toHaveBeenCalled();
   });
 });

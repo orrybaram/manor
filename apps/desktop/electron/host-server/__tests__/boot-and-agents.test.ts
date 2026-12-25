@@ -76,6 +76,11 @@ describe("host server", () => {
       expect.objectContaining({ paneId: "pane-1", status: "thinking" }),
     );
 
+    // Resumable here, for a phone with no desktop to ask.
+    expect(await client.invoke("agents", "buildResumeCommand", agents[0].id)).toMatch(
+      /^claude .*--resume sess-1$/,
+    );
+
     // Down: the hook only reaches the journal.
     await h.stop();
     h.daemon.emitHook(hook("Stop"));

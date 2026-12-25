@@ -255,7 +255,7 @@ export function runRowAction(row: ModalRow, action: RowAction): void {
       goToPane(plan.paneId);
       return;
     case "resume-agent":
-      resumeAgent(plan.agent);
+      void resumeAgent(plan.agent);
       return;
     case "launch":
       void launchSession(plan.launch, plan.action);

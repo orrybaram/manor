@@ -272,10 +272,12 @@ describe("routed calls", () => {
     await api.layout.apply("box:/b", { type: "noop" } as never);
     await api.chat.send("pane-b", "hi");
     await api.agents.markSeen("agent-b");
+    await api.agents.buildResumeCommand("agent-b");
     expect(box.invokes.map((i) => [i.key, i.args[0]])).toEqual([
       ["layout.apply", "/b"],
       ["chat.send", "pane-b"],
       ["agents.markSeen", "agent-b"],
+      ["agents.buildResumeCommand", "agent-b"],
     ]);
     expect(home.invokes).toEqual([]);
   });

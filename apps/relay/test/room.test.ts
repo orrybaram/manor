@@ -48,7 +48,7 @@ function roomStub(roomId: string) {
 }
 
 describe("routing", () => {
-  it("404s malformed room ids, unknown paths and /app", async () => {
+  it("404s malformed room ids, and unknown paths", async () => {
     for (const path of [
       "/host/short",
       "/join/aaaaaaaaaaaaaaaaaaaaaaa", // 23 chars
@@ -56,7 +56,6 @@ describe("routing", () => {
       "/host/aaaaaaaaaaaaaaaaaaaaaa/extra",
       "/",
       "/app/0.13.2/index.html",
-      "/app",
     ]) {
       const res = await upgrade(path);
       expect(res.status, path).toBe(404);

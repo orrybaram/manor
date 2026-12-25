@@ -10,6 +10,7 @@ version. It cannot read what it forwards. For what it can and cannot see, see
 ```
 GET /host/<roomId>      desktop; challenge-response with its Ed25519 key
 GET /join/<roomId>      viewer; 4404 if no host is connected
+GET /app/               the launcher: goes to a version (the installed app's start_url)
 GET /app/<version>/*    the web app build for that Manor version, from R2
 POST /jev/folder        hosted Jev's sidebar-folder pick, signed
 ```

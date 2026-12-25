@@ -3,7 +3,7 @@
   "short_name": "Manor",
   "description": "Your Manor desktop, from your phone.",
   "id": "/app/",
-  "start_url": "./",
+  "start_url": "/app/",
   "scope": "/app/",
   "display": "standalone",
   "background_color": "#1e1e2e",

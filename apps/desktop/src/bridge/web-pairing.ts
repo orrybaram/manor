@@ -34,6 +34,7 @@
  * Anything else is `none`: left in the URL, nothing read, nothing forgotten.
  */
 
+import { LAUNCH_VERSION_KEY } from "@manor/protocol/web-launch";
 import {
   isRelayCredentials,
   lastUsedPairing,
@@ -226,6 +227,20 @@ export function versionRedirectTarget(
     return null;
   }
   return `/app/${hostVersion}/`;
+}
+
+/**
+ * Have the relay's launcher (`/app/`, the installed app's `start_url`) open
+ * this build next time. Called with the page's own version once it has said
+ * hello and is staying, never with a host's: a host can run a version that
+ * was never published, and the launcher must not open on that.
+ */
+export function rememberLaunchVersion(ownVersion: string): void {
+  try {
+    localStorage.setItem(LAUNCH_VERSION_KEY, ownVersion);
+  } catch {
+    // No storage: the launcher opens the latest release.
+  }
 }
 
 /** Plenty for real updates; bounds the guard if something goes very wrong. */

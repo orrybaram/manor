@@ -7,6 +7,7 @@
  *
  * Both socket routes are rate-limited per client IP before the upgrade (one
  * limiter, keyed `join:<ip>` / `host:<ip>` so they count separately).
+ *   GET /app/             the launcher: goes to a version, in `launcher.ts`
  *   GET /app/<version>/*  the per-version web app, from R2
  *   POST /jev/folder      hosted Jev's folder pick, in `jev.ts`
  */
@@ -17,6 +18,7 @@ import {
 } from "@manor/protocol/web-headers";
 import type { Env } from "./env";
 import { handleJevFolder } from "./jev";
+import { launcherResponse } from "./launcher";
 
 export { JevBudget } from "./jev-budget";
 export { Room } from "./room";
@@ -86,6 +88,9 @@ async function serveWebApp(
 ): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return plain(405, "Method not allowed");
+  }
+  if (pathname === "/app" || pathname === "/app/") {
+    return launcherResponse(request.method, VERSION_PATTERN);
   }
   const parts = pathname.slice("/app/".length).split("/");
   const version = parts[0] ?? "";

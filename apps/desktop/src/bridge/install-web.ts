@@ -102,6 +102,7 @@ import {
   forgetPairing,
   isNewerVersion,
   readPairing,
+  rememberLaunchVersion,
   versionRedirectTarget,
 } from "./web-pairing";
 
@@ -416,6 +417,7 @@ function onHello(entry: Held, reply: HelloReply): void {
   } else if (followFallbackVersion()) {
     return;
   }
+  rememberLaunchVersion(__APP_VERSION__);
 
   // The first hello of a server the stores booted with is the cold start
   // their boot fetches cover; a resumed one is a reconnect after which pushes

@@ -215,28 +215,42 @@ export function subscribeReachability(cb: () => void): () => void {
   return subscribeSelected(servers, getReachability, cb);
 }
 
-/** How long a refresh waits for a redial's hello and its resync. */
-const REFRESH_REDIAL_TIMEOUT_MS = 10_000;
+/** The longest a refresh takes, whatever its re-fetches still wait on. */
+const REFRESH_TIMEOUT_MS = 10_000;
+
+/**
+ * The same while some server is away: calls that only it answers wait out its
+ * redials, and what the live servers answer has landed well before this.
+ */
+const PARTIAL_REFRESH_TIMEOUT_MS = 3_000;
 
 /** Refreshes waiting on the next hello, handed that hello's resync. */
 const helloWaiters: ((resynced: Promise<void>) => void)[] = [];
 
-/**
- * The next hello's resync settling — true — or `timeoutMs` passing — false
- * — whichever is first.
- */
-function nextHelloResync(timeoutMs: number): Promise<boolean> {
+/** `work` settling or `timeoutMs` passing, whichever is first. */
+function settledWithin(work: Promise<void>, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    void work.finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/** The next hello's resync settling or `timeoutMs` passing, whichever is first. */
+function nextHelloResync(timeoutMs: number): Promise<void> {
   return new Promise((resolve) => {
     const waiter = (resynced: Promise<void>): void => {
       void resynced.then(() => {
         clearTimeout(timer);
-        resolve(true);
+        resolve();
       });
     };
     const timer = setTimeout(() => {
       const at = helloWaiters.indexOf(waiter);
       if (at !== -1) helloWaiters.splice(at, 1);
-      resolve(false);
+      resolve();
     }, timeoutMs);
     helloWaiters.push(waiter);
   });
@@ -585,22 +599,25 @@ if (typeof document !== "undefined") {
 }
 
 /**
- * The manual refresh: probe every line, and re-fetch everything
- * over them if they are alive. A line that is not is redialling, and the
- * hello that ends that emits the resync itself; this waits for it (or a
- * redial that takes too long), then re-fetches over the live ones if that
- * hello never came. Resolves once the stores have re-fetched.
+ * The manual refresh: probe every line, and re-fetch everything over the live
+ * ones at once. A line that is not alive is redialling, and the hello that
+ * ends that emits the resync itself; with no live line, this waits for it.
+ * Resolves once the stores have re-fetched, or at a deadline: a call queued
+ * for a server that is away may wait on dial after dial, and the refresh (and
+ * its spinner) must not.
  */
 export async function refreshBridge(): Promise<void> {
   const outcomes = await Promise.all(
     [...held.values()].map((entry) => entry.transport.probeNow()),
   );
-  const alive = outcomes.includes("alive");
-  if (outcomes.includes("redialing")) {
-    const resynced = await nextHelloResync(REFRESH_REDIAL_TIMEOUT_MS);
-    if (!resynced && alive) await emitBridgeResync();
-  } else if (alive) {
-    await emitBridgeResync();
+  const redialing = outcomes.includes("redialing");
+  if (outcomes.includes("alive")) {
+    await settledWithin(
+      emitBridgeResync(),
+      redialing ? PARTIAL_REFRESH_TIMEOUT_MS : REFRESH_TIMEOUT_MS,
+    );
+  } else if (redialing) {
+    await nextHelloResync(REFRESH_TIMEOUT_MS);
   }
 }
 registerRefresh(refreshBridge);

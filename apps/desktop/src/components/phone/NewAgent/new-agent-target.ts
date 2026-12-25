@@ -90,10 +90,12 @@ function mainTarget(projectId: string, projects: readonly TargetProject[], newWo
 
 /**
  * Where a fresh composer starts: in the active workspace's project, at its
- * main checkout (`"main"`) or at that workspace itself (`"active"`). With no
- * active workspace, the first project (a group resolves through its starting
- * member) at its main checkout. One on an `away` host is passed over while any
- * project isn't. Null when there are no projects.
+ * main checkout (`"main"`) or at that workspace itself (`"active"`). When its
+ * host is `away`, the same linked project on a host that isn't: at main, or
+ * for `"active"` on the same branch when it has one. Failing that, or with no
+ * active workspace, the first project not on an away host (a group resolves
+ * through its starting member) at its main checkout. With every host away it
+ * stays on the active workspace. Null when there are no projects.
  */
 export function seedTarget(
   projects: readonly TargetProject[],
@@ -109,6 +111,16 @@ export function seedTarget(
     const { project, workspace } = active;
     const workspacePath = startAt === "main" ? project.path : workspace.path;
     return { projectId: project.id, workspacePath, newWorktree: false };
+  }
+  if (active) {
+    const { project, workspace } = active;
+    const entry = entries.find((e) => e.key === project.group?.id);
+    if (entry && entryProjects(entry).some((p) => !isAway(p, away))) {
+      const memberId = entryMemberId(entry, projects, hosts, away);
+      if (startAt === "main") return mainTarget(memberId, projects, false);
+      const from = { projectId: project.id, workspacePath: workspace.path, newWorktree: false };
+      return selectHost(from, memberId, projects);
+    }
   }
   const first = firstAvailable ?? entries[0];
   if (!first) return null;

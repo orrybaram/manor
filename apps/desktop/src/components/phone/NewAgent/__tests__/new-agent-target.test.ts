@@ -136,6 +136,19 @@ describe("away hosts", () => {
     expect(seedTarget([boxSolo, other], key, hosts, "main", boxAway)?.projectId).toBe("other");
   });
 
+  it("seeds the same linked project on a host that is up, before any other", () => {
+    const all = [other, local, box];
+    const seed = (path: string, startAt: "main" | "active") =>
+      seedTarget(all, workspaceKey("box", path), hosts, startAt, boxAway);
+    expect(seed("/box/x", "main")).toMatchObject({ projectId: "local-app", workspacePath: "/code/local-app" });
+    // An empty workspace's screen stays on its branch.
+    expect(seed("/box/x", "active")).toMatchObject({ projectId: "local-app", workspacePath: "/wt/x" });
+    expect(seed("/code/box-app", "active")).toMatchObject({
+      projectId: "local-app",
+      workspacePath: "/code/local-app",
+    });
+  });
+
   it("stays on the active workspace when nothing is up", () => {
     const key = workspaceKey("box", "/code/box-solo");
     expect(seedTarget([boxSolo], key, hosts, "main", boxAway)?.projectId).toBe("box-solo");

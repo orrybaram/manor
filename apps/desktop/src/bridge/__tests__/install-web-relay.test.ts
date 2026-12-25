@@ -309,6 +309,21 @@ describe("install-web on a relay-served page", () => {
     expect(await isSettled(refreshed)).toBe(true);
   });
 
+  it("refreshBridge stops waiting on a re-fetch that never settles", async () => {
+    const { mod, api } = await install(relayHash());
+    const { onBridgeResync } = await import("../resync");
+    onBridgeResync(() => new Promise<void>(() => {}));
+    void api.projects.getAll().catch(() => {});
+    FakeRelaySocket.last.handshake();
+
+    const refreshed = mod.refreshBridge();
+    FakeRelaySocket.last.pong();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(await isSettled(refreshed)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await isSettled(refreshed)).toBe(true);
+  });
+
   it("keeps the pairing on a message 2 that does not authenticate", async () => {
     const { mod, api } = await install(relayHash());
     const outcome = vi.fn();
@@ -466,6 +481,26 @@ describe("install-web on a relay-served page", () => {
       await vi.advanceTimersByTimeAsync(15_000);
       expect(servers.facts(DESK).reachability).toBe("unreachable");
       expect(replace).toHaveBeenCalledExactlyOnceWith("/app/1.1.0/");
+    });
+
+    it("refreshes over the live servers while home is away, without waiting on it", async () => {
+      store({ roomId: DESK, lastUsedAt: 1, hostServer: false }, { roomId: BOX, lastUsedAt: 2 });
+      const { mod, api } = await install("");
+      const { onBridgeResync } = await import("../resync");
+      void api.projects.getAll().catch(() => {});
+      socketFor(DESK).drop(4404);
+      socketFor(BOX).handshake({ hostServer: true });
+      // What a store does on a resync: a read only home answers.
+      const resync = vi.fn(() => api.preferences.getAll());
+      onBridgeResync(resync);
+
+      const refreshed = mod.refreshBridge();
+      socketFor(BOX).pong();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(resync).toHaveBeenCalledOnce();
+      expect(await isSettled(refreshed)).toBe(false);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(await isSettled(refreshed)).toBe(true);
     });
 
     it("names a desktop's hosts by their rooms", async () => {

@@ -94,12 +94,23 @@ function useAwayProjectHosts(projects: readonly ProjectInfo[]): AwayHosts {
 }
 
 /**
- * What the composer shows until the user picks a target. An empty workspace's
- * screen stays on that workspace. The "New agent" surface starts on a main
- * checkout where an agent can start now, and then keeps to it: a host dropping
- * while a message is being typed must not send that message to another machine.
+ * Whether a send to `hostId` can't go through now. An asleep host is away, so
+ * it isn't offered, but a send to one already shown wakes it, as long as
+ * whoever would wake it can be reached.
  */
-function useSeedTarget(params: {
+function isBlocked(hostId: string, away: AwayHosts, hosts: readonly HostStatusInfo[]): boolean {
+  if (!away.has(hostId)) return false;
+  const asleep = hosts.find((h) => h.hostId === hostId)?.status === "sleeping";
+  return !asleep || viaReachability(hostId) === "unreachable";
+}
+
+/**
+ * What the composer shows until the user picks a target. The "New agent"
+ * surface starts on a main checkout, an empty workspace's screen on that
+ * workspace; either starts on an available host instead when that one's is
+ * away, and only stays there when none is up.
+ */
+function defaultTarget(params: {
   closable: boolean;
   projects: readonly ProjectInfo[];
   activeKey: WorkspaceKey | null;
@@ -108,14 +119,11 @@ function useSeedTarget(params: {
 }): NewAgentTarget | null {
   const { closable, projects, activeKey, hosts, away } = params;
 
-  const [kept, setKept] = useState<NewAgentTarget | null>(null);
-  if (closable && kept && resolveTarget(kept, projects)) return kept;
-  const seed = closable
-    ? seedTarget(projects, activeKey, hosts, "main", away)
-    : seedTarget(projects, activeKey, hosts, "active");
-  // Set while rendering, once per seed: from here on it resolves above.
-  if (closable && seed && resolveTarget(seed, projects)) setKept(seed);
-  return seed;
+  if (closable) return seedTarget(projects, activeKey, hosts, "main", away);
+  const own = seedTarget(projects, activeKey, hosts, "active");
+  const ownHost = own && resolveTarget(own, projects)?.hostId;
+  if (!ownHost || !isBlocked(ownHost, away, hosts)) return own;
+  return seedTarget(projects, activeKey, hosts, "active", away);
 }
 
 /**
@@ -155,8 +163,13 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
     if (closable) setComposerDraft({ agentPick: next });
     else setLocalAgentPick(next);
   };
-  const seed = useSeedTarget({ closable, projects, activeKey, hosts, away });
-  const shown = shownTarget([picked, seed], projects);
+  // The default follows which hosts are up only while the message is empty: a
+  // host dropping under a started one must not send it to another machine.
+  const [kept, setKept] = useState<NewAgentTarget | null>(null);
+  const shown = shownTarget(
+    [picked, kept, defaultTarget({ closable, projects, activeKey, hosts, away })],
+    projects,
+  );
 
   // Scoped to the active project-host so switching projects or hosts (or a
   // stale target re-seeding) drops any override from the previous project.
@@ -227,13 +240,13 @@ export function PhoneNewAgentComposer(props: PhoneNewAgentComposerProps) {
     buttonClassName: chatStyles.composerAttach,
   });
 
-  // An asleep host isn't offered, but a send to one already shown wakes it,
-  // as long as whoever would wake it can be reached.
+  // Set while rendering: once when the message is started, once when it's gone.
+  const started = draft.text.trim().length > 0 || images.hasImages || activeAgentPick !== null;
+  const nextKept = started ? (shown?.target ?? null) : null;
+  if (nextKept !== kept) setKept(nextKept);
+
   const awayHost =
-    hostId !== undefined &&
-    away.has(hostId) &&
-    (hosts.find((h) => h.hostId === hostId)?.status !== "sleeping" ||
-      viaReachability(hostId) === "unreachable")
+    hostId !== undefined && isBlocked(hostId, away, hosts)
       ? (serverHostName(hostId) ?? memberHostName(hostId, hosts))
       : null;
 

@@ -70,9 +70,9 @@ self.addEventListener("notificationclick", (event) => {
           return;
         }
       }
-      // The registration scope is the base this worker was built for (a
-      // version path under the relay), so this never opens `/`.
-      await self.clients.openWindow(self.registration.scope);
+      // The launcher, not this worker's own version path: a worker outlives
+      // the version it was registered by.
+      await self.clients.openWindow("/app/");
     })(),
   );
 });

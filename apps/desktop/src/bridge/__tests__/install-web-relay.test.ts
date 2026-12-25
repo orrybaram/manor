@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { base64urlEncode } from "@manor/protocol/relay-crypto";
+import { LAUNCH_VERSION_KEY } from "@manor/protocol/web-launch";
 import type { ElectronAPI } from "../../electron";
 import { PAIRINGS_KEY } from "../pairings";
 import { desktopKey, FakeRelaySocket } from "./fake-relay";
@@ -124,6 +125,21 @@ describe("install-web on a relay-served page", () => {
     void again.api.projects.getAll().catch(() => {});
     FakeRelaySocket.last.handshake({ appVersion: "1.1.0" });
     expect(replace).toHaveBeenCalledOnce();
+  });
+
+  it("has the launcher open the build that stayed, not one it is leaving", async () => {
+    const { api } = await install(relayHash());
+    void api.projects.getAll().catch(() => {});
+    FakeRelaySocket.last.handshake({ appVersion: "1.1.0" });
+    expect(replace).toHaveBeenLastCalledWith("/app/1.1.0/");
+    expect(local.has(LAUNCH_VERSION_KEY)).toBe(false);
+
+    vi.resetModules();
+    vi.stubGlobal("__APP_VERSION__", "1.1.0");
+    const arrived = await install("", "/app/1.1.0/");
+    void arrived.api.projects.getAll().catch(() => {});
+    FakeRelaySocket.last.handshake({ appVersion: "1.1.0" });
+    expect(local.get(LAUNCH_VERSION_KEY)).toBe("1.1.0");
   });
 
   it("follows a later desktop update once the page has arrived", async () => {

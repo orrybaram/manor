@@ -2,6 +2,8 @@ import { SELF, env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { WEB_CSP } from "@manor/protocol/web-headers";
+import { LAUNCH_VERSION_KEY } from "@manor/protocol/web-launch";
+import { version as LATEST } from "../../desktop/package.json";
 
 const ORIGIN = "https://relay.test";
 
@@ -13,6 +15,32 @@ beforeAll(async () => {
   await env.WEB.put("app/1.2.3/manifest.webmanifest", "{}");
   await env.WEB.put("app/1.2.3+build.7/web.html", "<html>build</html>");
   await env.WEB.put("x", "secret outside the version");
+});
+
+// Where it goes is `relay.spec.ts`'s to test: workerd cannot run the script.
+describe("GET /app/", () => {
+  it("serves a launcher that falls back to the latest release", async () => {
+    for (const p of ["/app", "/app/"]) {
+      const res = await SELF.fetch(ORIGIN + p);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const page = await res.text();
+      expect(page).toContain(JSON.stringify(LAUNCH_VERSION_KEY));
+      expect(page).toContain(JSON.stringify(LATEST));
+      const nonce = /<script nonce="([^"]+)">/.exec(page)?.[1];
+      expect(nonce).toBeTruthy();
+      expect(res.headers.get("content-security-policy")).toBe(
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`,
+      );
+    }
+  });
+
+  it("refuses anything but a read", async () => {
+    const res = await SELF.fetch(`${ORIGIN}/app/`, { method: "POST" });
+    expect(res.status).toBe(405);
+    await res.arrayBuffer();
+  });
 });
 
 describe("GET /app/<version>/*", () => {

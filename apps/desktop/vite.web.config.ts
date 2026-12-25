@@ -40,10 +40,12 @@ const ICONS = [
  * `PushManager`, and the "Add to Home Screen" strip could never go away.
  *
  * Emits `manifest.webmanifest` (`src/web/manifest.webmanifest`, whose
- * `start_url` and icons are relative, so they resolve under whatever base
- * this build has — `/app/<version>/` on the relay)
+ * icons are relative, so they resolve under whatever base this build has —
+ * `/app/<version>/` on the relay)
  * and the icons beside it, and links them from the HTML with the base
- * spelled out. `scope` and `id` are `/app/` on purpose: an installed relay
+ * spelled out. `start_url` is `/app/`, the relay's launcher, so an installed
+ * app is not tied to the version it was installed from
+ * (`apps/relay/src/launcher.ts`). `scope` and `id` are `/app/` on purpose: an installed relay
  * app that the version redirect moves to `/app/<new>/` stays inside its own
  * scope (and stays the same installed app) instead of leaving it. Not via `publicDir`: that is the repo-root `public/` the
  * desktop renderer shares.

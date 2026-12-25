@@ -10,6 +10,7 @@ import {
   OP_OPEN,
   RELAY_HEADER_BYTES,
 } from "@manor/protocol/relay-crypto/protocol";
+import { LAUNCH_VERSION_KEY } from "@manor/protocol/web-launch";
 import {
   createWorkspace,
   expect,
@@ -487,6 +488,24 @@ test.describe("relay", () => {
       expect(fs.readFileSync(relay.logFile, "utf8")).toContain(
         `/app/${OTHER_VERSION}/`,
       );
+
+      // The installed app's start_url names no version: the launcher goes to
+      // the build that stayed, and to the latest release with none stored.
+      const launch = async (): Promise<string> => {
+        await client.page.goto(`${relay.url}/app/`);
+        await client.page.waitForURL(/\/app\/\d[^/]*\/$/);
+        return new URL(client.page.url()).pathname;
+      };
+      const stored = (): Promise<string | null> =>
+        client.page.evaluate((k) => localStorage.getItem(k), LAUNCH_VERSION_KEY);
+      expect(await stored()).toBe(version);
+      expect(await launch()).toBe(`/app/${version}/`);
+      await expect(projectHeader(client.page)).toBeVisible({ timeout: 45_000 });
+      await client.page.evaluate(
+        (k) => localStorage.removeItem(k),
+        LAUNCH_VERSION_KEY,
+      );
+      expect(await launch()).toBe(`/app/${version}/`);
     } finally {
       await client.close();
     }

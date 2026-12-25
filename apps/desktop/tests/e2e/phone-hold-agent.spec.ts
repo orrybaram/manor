@@ -170,11 +170,12 @@ type HostStatus = "connected" | "error" | "sleeping";
 
 /**
  * Widen main's answers with a linked checkout of the project on `wsl-box` and
- * a project only on `build-pod`, each host in the state given.
+ * a project only on `build-pod`, each host in the state given. With `openOnBox`
+ * the window reopens on the `wsl-box` checkout, which has no tabs.
  */
 async function stubHosts(
   app: ElectronApplication,
-  status: { box: HostStatus; pod: HostStatus },
+  status: { box: HostStatus; pod: HostStatus; openOnBox?: boolean },
 ): Promise<void> {
   await app.evaluate(({ ipcMain, BrowserWindow }, states) => {
     type Frame = { ns: string; method: string };
@@ -200,6 +201,7 @@ async function stubHosts(
         ];
         return { ...answer, result: list };
       }
+      if (call === "projects.getSelectedIndex" && states.openOnBox) return { ...answer, result: 1 };
       if (call !== "projects.getAll") return answer;
       const [project] = answer.result as { id: string; name: string; path: string; workspaces: { isMain: boolean }[] }[];
       const group = {
@@ -287,4 +289,16 @@ test("the phone's new-agent composer offers only hosts that are up", async ({
   await expect(window.getByTestId("phone-target-host")).toContainText("wsl-box");
   await expect(window.getByTestId("phone-empty-send")).toBeDisabled();
   await shots(window, "08-host-dropped");
+
+  // An empty workspace on a host that is down starts on one that is up.
+  await stubHosts(app, { box: "connected", pod: "sleeping", openOnBox: true });
+  await expect(window.getByTestId("phone-target-host")).toContainText("wsl-box", { timeout: 30_000 });
+  await expect(window.getByTestId("phone-composer-close")).toHaveCount(0);
+  await stubHosts(app, { box: "error", pod: "sleeping", openOnBox: true });
+  await expect(window.getByTestId("phone-target-host")).toContainText("This machine", {
+    timeout: 30_000,
+  });
+  await expect(window.getByTestId("phone-composer-close")).toHaveCount(0);
+  await expect(window.getByTestId("phone-composer-host-away")).toHaveCount(0);
+  await shots(window, "09-empty-workspace-host-away");
 });

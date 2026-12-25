@@ -293,8 +293,43 @@ describe("PhoneNewAgentComposer — away hosts", () => {
     boxIs("error");
     activate("/code/box-app", "box");
     await render();
-    expect(one("phone-target-project")?.textContent).toContain("solo");
+    expect(one("phone-target-project")?.textContent).toContain("App");
+    expect(one("phone-target-host")?.textContent).toContain("This machine");
     expect(one("phone-composer-host-away")).toBeNull();
+  });
+
+  it.each([
+    ["the New agent surface", true],
+    ["an empty workspace", false],
+  ])("%s moves to an available host when its own turns out to be away", async (_n, closable) => {
+    boxIs("connected");
+    activate("/code/box-app", "box");
+    await render(closable);
+    expect(one("phone-target-host")?.textContent).toContain("box");
+
+    await act(async () => boxIs("error"));
+    expect(one("phone-target-host")?.textContent).toContain("This machine");
+    expect(one("phone-composer-host-away")).toBeNull();
+  });
+
+  it("an empty workspace keeps its host, and says so, when no host is up", async () => {
+    useProjectStore.setState({ projects: [project("box-solo", "box", null)] });
+    boxIs("error");
+    activate("/code/box-solo", "box");
+    await render(false);
+    expect(one("phone-target-project")?.textContent).toContain("box-solo");
+    expect(one("phone-composer-host-away")?.textContent).toContain("box isn't connected");
+  });
+
+  it("an empty workspace keeps a started message on its host when that drops", async () => {
+    boxIs("connected");
+    activate("/code/box-app", "box");
+    useAppStore.setState({ composerDraft: { text: "fix it", target: null } });
+    await render(false);
+    await act(async () => boxIs("error"));
+    expect(one("phone-target-host")?.textContent).toContain("box");
+    expect(one("phone-composer-host-away")).not.toBeNull();
+    expect(sendDisabled()).toBe(true);
   });
 
   it.each([
@@ -412,8 +447,8 @@ describe("PhoneNewAgentComposer — images", () => {
     await render(false);
     await pick(png());
 
-    activate("/code/solo");
-    await render(false);
+    await click(one("phone-target-project"));
+    await click(all("phone-target-choice").find((r) => r.textContent === "solo"));
     expect(uploadPastedImage).toHaveBeenLastCalledWith(expect.any(String), expect.any(File), {
       hostId: "local",
       signal: expect.any(AbortSignal),

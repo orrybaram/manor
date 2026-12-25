@@ -20,6 +20,7 @@ import {
   agentsGetUnseen,
   agentsReconcileStale,
   findAgent,
+  type AgentReadDeps,
 } from "./agents-read";
 
 const ALLOWED_RENDERER_TASK_FIELDS: ReadonlySet<string> = new Set([
@@ -66,12 +67,14 @@ export interface PaneContext {
   agentCommand: string | null;
 }
 
+/** What building a resume command reads: shared with the host server's table. */
+type ResumeCommandDeps = AgentReadDeps & Pick<ServerDeps, "projectManager">;
+
 export async function agentsBuildResumeCommand(
-  ctx: HandlerCtx<ServerDeps>,
+  ctx: HandlerCtx<ResumeCommandDeps>,
   agentId: string,
 ): Promise<string | null> {
   assertString(agentId, "agentId");
-  // A remote host's agent too: resuming one is a command typed into a pane.
   const agent = findAgent(ctx.deps, agentId);
   if (!agent) return null;
   const base =
@@ -87,7 +90,7 @@ export async function agentsBuildResumeCommand(
  * same kind of agent, else the kind's default.
  */
 async function kindCommandIn(
-  ctx: HandlerCtx<ServerDeps>,
+  ctx: HandlerCtx<Pick<ServerDeps, "projectManager">>,
   kind: AgentKind,
   hostId: string,
   workspacePath: string | null,
@@ -369,7 +372,7 @@ export const agents = {
   // some were already sent — a browser always is one.
   getPaneStatuses: method(agentsGetPaneStatuses, { route: LOCAL_ROUTE }),
   consumePruneNotice: method(agentsConsumePruneNotice, { route: LOCAL_ROUTE }),
-  buildResumeCommand: method(agentsBuildResumeCommand, { route: LOCAL_ROUTE }),
+  buildResumeCommand: method(agentsBuildResumeCommand, { route: byAgent(0) }),
   buildSessionCommand: method(agentsBuildSessionCommand, { route: LOCAL_ROUTE }),
   // Called after every `pty.create` that has a `cwd` — without it, a pane
   // opened from a browser never gets the project context the sidebar reads.

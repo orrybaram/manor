@@ -45,6 +45,7 @@ import { useProjectStore } from "../../../../store/project-store";
 import { useAppStore } from "../../../../store/app-store";
 import { useHostStore, type HostStatusInfo } from "../../../../store/host-store";
 import { useAgentStore } from "../../../../store/agent-store";
+import { makeAgent } from "../../../../test-utils/fixtures";
 import { PhoneNewAgentComposer } from "../PhoneNewAgentComposer";
 
 function project(
@@ -324,6 +325,78 @@ describe("PhoneNewAgentComposer — away hosts", () => {
     await render(false);
     expect(one("phone-target-host")?.textContent).toContain("box");
     expect(sendDisabled()).toBe(false);
+  });
+});
+
+describe("PhoneNewAgentComposer — jump back in", () => {
+  const buildResumeCommand = vi.fn();
+
+  beforeEach(() => {
+    buildResumeCommand.mockReset().mockResolvedValue("claude --resume s1");
+    Object.assign(window.electronAPI.agents, { buildResumeCommand });
+  });
+
+  function past(...ids: string[]): void {
+    useAgentStore.setState({
+      agents: ids.map((id) =>
+        makeAgent({ id, name: id, status: "completed", paneId: null, workspacePath: "/code/solo", hostId: "local" }),
+      ),
+    });
+    activate("/code/solo");
+  }
+
+  it("offers only the agents a tap would open", async () => {
+    buildResumeCommand.mockImplementation((id: string) => {
+      if (id === "refused") return Promise.reject(new Error("unavailable:host"));
+      return Promise.resolve(id === "good" ? "claude --resume s1" : null);
+    });
+    past("good", "gone", "refused");
+    await render();
+    await flushQueries();
+    expect(all("phone-recent-agent")).toHaveLength(1);
+    expect(one("phone-recent-agent")?.textContent).toContain("good");
+  });
+
+  it("shows no section when none can be opened", async () => {
+    buildResumeCommand.mockResolvedValue(null);
+    past("gone");
+    await render();
+    await flushQueries();
+    expect(buildResumeCommand).toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Jump back in");
+  });
+
+  it.each([
+    ["sleeping", 1],
+    ["error", 0],
+  ] as const)("asks nothing of a host that is %s, and offers %i card", async (status, cards) => {
+    useProjectStore.setState({ projects: [project("box-solo", "box", null)] });
+    useHostStore.setState({
+      hosts: [{ hostId: "box", label: "box", spec: { kind: "ssh", target: "box" }, status }],
+    });
+    useAgentStore.setState({
+      agents: [makeAgent({ status: "completed", paneId: null, workspacePath: "/code/box-solo", hostId: "box" })],
+    });
+    activate("/code/box-solo", "box");
+    await render(false);
+    await flushQueries();
+    expect(all("phone-recent-agent")).toHaveLength(cards);
+    expect(buildResumeCommand).not.toHaveBeenCalled();
+  });
+
+  it("says why a tap failed, since the phone has no toasts", async () => {
+    past("a1");
+    await render();
+    await flushQueries();
+    let answer: (command: string | null) => void = () => {};
+    buildResumeCommand.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const card = () => one("phone-recent-agent") as HTMLButtonElement;
+    await click(card());
+    expect(card().disabled).toBe(true);
+    expect(card().textContent).toContain("Opening…");
+    await act(async () => answer(null));
+    expect(card().disabled).toBe(false);
+    expect(container.textContent).toContain("This agent's session can't be resumed");
   });
 });
 

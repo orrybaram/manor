@@ -166,6 +166,15 @@ describe("navigateToAgent toast cleanup", () => {
     expect(toastStore.getState().toasts[0].id).toBe(otherToastId);
   });
 
+  it.each([null, "unknown-project"])("goes by host and path when its project is %s", (projectId) => {
+    useAppStore.setState({ activeWorkspacePath: "/elsewhere", activeSurface: "composer" });
+
+    navigateToAgent(makeAgent({ projectId }));
+
+    expect(useAppStore.getState().activeWorkspacePath).toBe(WS_PATH);
+    expect(useAppStore.getState().activeSurface).toBe("workspace");
+  });
+
   it("does not remove toast when project is not found (early return)", () => {
     useProjectStore.setState({ projects: [] });
     const toastId = `agent-input-${TASK_ID}`;

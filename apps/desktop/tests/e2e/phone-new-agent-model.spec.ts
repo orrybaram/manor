@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, importSeededProject, test } from "./fixtures";
+import { createWorkspace, expect, importSeededProject, test } from "./fixtures";
 import { closeSettings, setAgentCommand } from "./helpers/settings";
 
 /**
@@ -256,5 +256,26 @@ test.describe("Phone New Agent — Agent & Model Picker", () => {
     await expect.poll(() => projectAgentCommand(window), { timeout: 5_000 }).toBe(
       "agy --model gemini-4-carbon",
     );
+  });
+
+  test("New agent starts on main while the empty-workspace screen stays on its workspace", async ({
+    app,
+    window,
+    tempHome,
+  }) => {
+    await importSeededProject(app, window, tempHome);
+    await createWorkspace(window, "side-quest");
+    await app.evaluate(({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height);
+    }, PHONE);
+    const workspace = window.getByTestId("phone-target-workspace");
+    await expect(workspace).toContainText("side-quest", { timeout: 30_000 });
+
+    await window.getByTestId("phone-drawer-toggle").click();
+    await window.getByTestId("drawer-new-agent").click();
+    await expect(window.getByTestId("phone-composer-close")).toBeVisible({ timeout: 10_000 });
+    await expect(workspace).toContainText("main");
+    await expect(window.getByTestId("phone-composer-subline")).toContainText("on main");
+    await shot(window, "05-phone-new-agent-default-main");
   });
 });

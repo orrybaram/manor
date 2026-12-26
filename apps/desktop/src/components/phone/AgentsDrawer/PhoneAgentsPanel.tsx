@@ -8,7 +8,6 @@ import Bell from "lucide-react/dist/esm/icons/bell";
 import Server from "lucide-react/dist/esm/icons/server";
 import { refreshState } from "../../../bridge/resync";
 import type { AgentInfo } from "../../../electron.d";
-import { useVisibleAgents } from "../../../hooks/useVisibleAgents";
 import { useAgentDisplay } from "../../../hooks/useAgentDisplay";
 import { useAgentPulse } from "../../../hooks/useAgentPulse";
 import { projectColorStyle } from "../../../hooks/useProjectHeaderRow";
@@ -30,6 +29,7 @@ import {
   type AgentsDrawerNeedsYou,
   type AgentsDrawerRow,
 } from "./agents-drawer-model";
+import { useReachableAgents } from "./useReachableAgents";
 import styles from "./PhoneAgentsPanel.module.css";
 
 type PhoneAgentsPanelProps = {
@@ -50,7 +50,8 @@ const NEEDS_YOU_FALLBACK = "Waiting for your input";
 /**
  * The phone drawer's agents-first content. Agents waiting on the
  * user are pinned at the top as cards, the rest are grouped by project, and
- * the bottom holds an icon nav. Holding an agent asks for its actions
+ * the bottom holds an icon nav. Agents on a host that is away are left out
+ * until it is back (`useReachableAgents`). Holding an agent asks for its actions
  * (`AgentActionsSheet`).
  */
 export function PhoneAgentsPanel(props: PhoneAgentsPanelProps) {
@@ -64,7 +65,7 @@ export function PhoneAgentsPanel(props: PhoneAgentsPanelProps) {
     onHoldAgent,
   } = props;
 
-  const agents = useVisibleAgents();
+  const { agents, someAway } = useReachableAgents();
   const paneAgentStatus = useAppStore((s) => s.paneAgentStatus);
   const projects = useProjectStore((s) => s.projects);
   const shouldPulse = useAgentPulse();
@@ -113,7 +114,9 @@ export function PhoneAgentsPanel(props: PhoneAgentsPanelProps) {
       <PullToRefresh onRefresh={refreshState} className={styles.scroll}>
         {agents.length === 0 ? (
           <div className={styles.empty} data-testid="drawer-agents-empty">
-            <p className={styles.emptyText}>No agents running</p>
+            <p className={styles.emptyText}>
+              {someAway ? "No agents on connected hosts" : "No agents running"}
+            </p>
             <Button variant="primary" className={styles.emptyAction} onClick={onNewAgent}>
               <Plus size={15} />
               New agent

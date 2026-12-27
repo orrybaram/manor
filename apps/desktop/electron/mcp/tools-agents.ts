@@ -82,7 +82,7 @@ const tools: ToolDef[] = [
   {
     name: "start_agent",
     description:
-      "Launch an agent session in a workspace, optionally with an initial prompt. Waits for confirmation that a pane actually started and returns its id, then waits up to 20s for the agent to register and returns its id too.",
+      "Launch an agent session in a workspace, optionally with an initial prompt. Waits for confirmation that a pane actually started, then waits up to 20s for the agent to register. The last line of output always names the pane, and the agent too when it registered in time. Exits 0 exactly when a pane started, whether or not the agent registered: don't relaunch on a missing agent id, or two agents share the worktree.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -95,6 +95,11 @@ const tools: ToolDef[] = [
         prompt: {
           type: "string",
           description: "Optional initial prompt for the agent.",
+        },
+        json: {
+          type: "boolean",
+          description:
+            'Print one JSON object instead of prose: {"paneId", "agentId" (null until registered), "registered", "warning"?}.',
         },
       },
       required: ["workspacePath"],
@@ -288,13 +293,25 @@ const handlers: ToolModule["handlers"] = {
     };
     if (args.prompt !== undefined) body.prompt = args.prompt;
     const result = (await http.post("/agents", body)) as { paneId: string; warning?: string };
+    const agent = await awaitAgentRow(http, result.paneId);
+    if (args.json) {
+      return text(
+        JSON.stringify({
+          paneId: result.paneId,
+          agentId: agent?.id ?? null,
+          registered: agent !== null,
+          ...(result.warning ? { warning: result.warning } : {}),
+        }),
+      );
+    }
+    // Scripts read the pane from the last line (`| tail -1`), so every
+    // ending names it, registered or not.
     const launched =
       `Launched agent in ${args.workspacePath} (pane ${result.paneId}).` +
       (result.warning ? `\nWarning: ${result.warning}.` : "");
-    const agent = await awaitAgentRow(http, result.paneId);
     return text(
       agent
-        ? `${launched}\nAgent ${agent.id} is running there; it shows in list-agents.`
+        ? `${launched}\nAgent ${agent.id} is running in ${result.paneId}; it shows in list-agents.`
         : `${launched}\nIt hasn't registered yet, so list-agents may not show it for a while. ` +
             `Don't relaunch: check it with \`read-session --target ${result.paneId}\`.`,
     );

@@ -140,3 +140,14 @@ export function scmTree(entries: readonly ScmEntry[]): ScmNode[] {
   };
   return build(root, "");
 }
+
+/** How many files a tree row holds: itself, or everything under a folder. */
+export function scmFileCount(node: ScmNode): number {
+  if (node.kind === "file") return 1;
+  return node.children.reduce((n, child) => n + scmFileCount(child), 0);
+}
+
+/** The entries under the folder at `dir`, whether or not their rows show. */
+export function entriesUnder(entries: readonly ScmEntry[], dir: string): ScmEntry[] {
+  return entries.filter((e) => e.change.path.startsWith(`${dir}/`));
+}

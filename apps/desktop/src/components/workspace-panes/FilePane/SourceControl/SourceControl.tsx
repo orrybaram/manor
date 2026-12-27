@@ -37,7 +37,9 @@ import { CommitBox } from "./CommitBox";
 import { runGitFileAction, type GitFileAction } from "./git-actions";
 import {
   branchEntries,
+  entriesUnder,
   localGroups,
+  scmFileCount,
   scmTree,
   withStaged,
   type ScmEntry,
@@ -100,7 +102,7 @@ type SourceControlProps = {
 /**
  * Source Control, the file pane drawer's second mode. Uncommitted: a commit box,
  * then the working changes in Staged and Changes, with stage, unstage and discard per file
- * and per group. vs main: everything changed since the project's default
+ * and per folder, and stage and unstage per group. vs main: everything changed since the project's default
  * branch, to read only. Both are fetched as the file pane fetches its own
  * (single-flight, again only when the workspace's diff fingerprint moves),
  * through the bridge, so a workspace on a remote host works the same.
@@ -139,6 +141,8 @@ export function SourceControl({
     paths: string[];
     /** The untracked ones: discarding deletes them outright. */
     untracked: ReadonlySet<string>;
+    /** The folder it was asked on; absent for files. */
+    folder?: string;
   } | null>(null);
   // The dialog keeps its words while it fades out after an answer.
   const lastDiscarding = useRef<NonNullable<typeof discarding>>({
@@ -262,12 +266,19 @@ export function SourceControl({
     }
     const files = actionTargets(selectedOf(group), path);
     if (action === "discard") {
-      const untracked = new Set(
-        listed
-          .filter((e) => e.letter === "U" && files.includes(e.change.path))
-          .map((e) => e.change.path),
-      );
-      setDiscarding({ paths: files, untracked });
+      setDiscarding({ paths: files, untracked: untrackedOf(listed, files) });
+    } else void act(action, files);
+  };
+  // A folder's buttons act on every file the group lists under it, folded or not.
+  const onDir = (action: GitFileAction, dir: string, group: RowGroup) => {
+    const under = entriesUnder(groupEntries(group), dir);
+    const files = under.map((e) => e.change.path);
+    if (action === "discard") {
+      setDiscarding({
+        paths: files,
+        untracked: untrackedOf(under, files),
+        folder: dir,
+      });
     } else void act(action, files);
   };
   const onRow = useCallback<OnRow>(
@@ -327,7 +338,12 @@ export function SourceControl({
           path={node.path}
           depth={depth}
           open={open}
+          group={group}
+          count={scmFileCount(node)}
+          webApp={webApp}
+          locked={locked}
           onToggle={() => toggleGroup(id)}
+          onAction={(action) => onDir(action, node.path, group)}
         />,
         ...(open ? rows(node.children, group, selected, depth + 1) : []),
       ];
@@ -518,7 +534,11 @@ export function SourceControl({
       >
         <ConfirmDialog
           open={discarding !== null}
-          {...discardCopy(shownDiscard.paths, shownDiscard.untracked)}
+          {...discardCopy(
+            shownDiscard.paths,
+            shownDiscard.untracked,
+            shownDiscard.folder,
+          )}
           confirmVariant="danger"
           onCancel={() => setDiscarding(null)}
           onConfirm={() => {
@@ -546,22 +566,60 @@ type RowGroup = "staged" | "changes" | "branch";
 const rowIndent = (depth: number, file: boolean) =>
   6 + depth * 12 + (file ? 16 : 0);
 
-/** A folder in the tree: click to fold or unfold what's under it. */
+/** Which of `files` git doesn't track yet. */
+function untrackedOf(
+  entries: readonly ScmEntry[],
+  files: readonly string[],
+): ReadonlySet<string> {
+  const wanted = new Set(files);
+  return new Set(
+    entries
+      .filter((e) => e.letter === "U" && wanted.has(e.change.path))
+      .map((e) => e.change.path),
+  );
+}
+
+/**
+ * A folder in the tree: click to fold or unfold what's under it. It counts
+ * its files, and its buttons act on all of them.
+ */
 function ScmDirRow({
   name,
   path,
   depth,
   open,
+  group,
+  count,
+  webApp,
+  locked,
   onToggle,
+  onAction,
 }: {
   name: string;
   path: string;
   depth: number;
   open: boolean;
+  group: RowGroup;
+  /** How many files are under it. */
+  count: number;
+  webApp: boolean;
+  locked: boolean;
   onToggle: () => void;
+  onAction: (action: GitFileAction) => void;
 }) {
   const Chevron = open ? ChevronDown : ChevronRight;
   const Icon = open ? FolderOpen : Folder;
+  const gitButton = (action: GitFileAction, verb: string, icon: ReactNode) => (
+    <GitButton
+      label={`${verb} ${filesLabel(count)}`}
+      testId={`scm-${action}-dir`}
+      icon={icon}
+      webApp={webApp}
+      locked={locked}
+      destructive={action === "discard"}
+      onClick={() => onAction(action)}
+    />
+  );
   return (
     <div className={styles.row} data-testid="scm-dir" data-path={path}>
       <button
@@ -575,10 +633,24 @@ function ScmDirRow({
         <Chevron size={12} className={styles.chevron} />
         <Icon size={12} className={styles.fileIcon} />
         <span className={styles.dirName}>{name}</span>
+        <span className={styles.groupCount} data-testid="scm-dir-count">
+          {count}
+        </span>
       </button>
+      {group !== "branch" && (
+        <span className={styles.actions}>
+          {group === "changes" &&
+            gitButton("discard", "Discard", <Undo2 size={13} />)}
+          {group === "changes" &&
+            gitButton("stage", "Stage", <Plus size={13} />)}
+          {group === "staged" &&
+            gitButton("unstage", "Unstage", <Minus size={13} />)}
+        </span>
+      )}
     </div>
   );
 }
+
 type RowAction = "open" | "openFile" | GitFileAction;
 type OnRow = (
   action: RowAction,
@@ -597,7 +669,23 @@ const filesLabel = (n: number) => (n === 1 ? "1 file" : `${n} files`);
 function discardCopy(
   paths: readonly string[],
   untracked: ReadonlySet<string> = new Set(),
+  folder?: string,
 ): { title: string; description: string; confirmLabel: string } {
+  if (folder !== undefined) {
+    const allNew = untracked.size === paths.length;
+    const files = filesLabel(paths.length);
+    const newFiles =
+      untracked.size === 1 ? "1 new file" : `${untracked.size} new files`;
+    return {
+      title: allNew
+        ? `Delete ${files} in ${folder}?`
+        : `Discard changes in ${folder}?`,
+      description: allNew
+        ? `Everything listed under ${folder} is new and not tracked by git; discarding deletes it. This can't be undone.`
+        : `Your changes to ${files} will be lost${untracked.size > 0 ? `, including ${newFiles} not tracked by git, which will be deleted` : ""}. This can't be undone.`,
+      confirmLabel: allNew ? "Delete" : "Discard",
+    };
+  }
   if (paths.length === 1) {
     const [path] = paths;
     return untracked.has(path)

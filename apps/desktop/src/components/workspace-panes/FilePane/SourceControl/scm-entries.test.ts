@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { ChangeStatus, FileChange } from "../file-changes";
 import {
   branchEntries,
+  entriesUnder,
   localGroups,
+  scmFileCount,
   scmLetter,
   scmTree,
   withStaged,
@@ -125,5 +127,22 @@ describe("scmTree", () => {
   it("gives a folded folder its full path", () => {
     const [dir] = scmTree(branchEntries([change("a/b/c/d.ts")]));
     expect(dir).toMatchObject({ kind: "dir", path: "a/b/c", name: "a/b/c" });
+  });
+
+  it("counts and lists every file under a folder, not its namesakes' files", () => {
+    const entries = branchEntries([
+      change("src/a.ts"),
+      change("src/deep/b.ts"),
+      change("src/deep/er/c.ts"),
+      change("src-old/d.ts"),
+      change("src.ts"),
+    ]);
+    const src = scmTree(entries).find((n) => n.kind === "dir" && n.path === "src")!;
+    expect(scmFileCount(src)).toBe(3);
+    expect(entriesUnder(entries, "src").map((e) => e.change.path)).toEqual([
+      "src/a.ts",
+      "src/deep/b.ts",
+      "src/deep/er/c.ts",
+    ]);
   });
 });

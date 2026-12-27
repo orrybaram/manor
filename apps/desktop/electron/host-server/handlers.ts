@@ -150,8 +150,11 @@ import {
 } from "../bridge/handlers/branches-diffs";
 import {
   filesCreate,
+  filesCreateFolder,
   filesDelete,
+  filesDeleteFolder,
   filesRename,
+  filesRenameFolder,
   filesResolve,
   filesList,
   filesSearch,
@@ -757,6 +760,9 @@ const METHODS = flatten({
     create: method(filesCreate, { mutating: true }),
     rename: method(filesRename, { mutating: true }),
     delete: method(filesDelete, { mutating: true }),
+    createFolder: method(filesCreateFolder, { mutating: true }),
+    renameFolder: method(filesRenameFolder, { mutating: true }),
+    deleteFolder: method(filesDeleteFolder, { mutating: true }),
     watch: method(filesWatch),
     unwatch: method(filesUnwatch),
   },

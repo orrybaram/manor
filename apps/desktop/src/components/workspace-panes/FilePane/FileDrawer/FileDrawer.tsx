@@ -8,7 +8,9 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import Plus from "lucide-react/dist/esm/icons/plus";
+import FilePlus from "lucide-react/dist/esm/icons/file-plus";
+import Folder from "lucide-react/dist/esm/icons/folder";
+import FolderPlus from "lucide-react/dist/esm/icons/folder-plus";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { buildFileTree } from "../../FileTree/file-tree";
 import { DirRow } from "../../FileTree/DirRow/DirRow";
@@ -23,9 +25,12 @@ import { useLayoutMode } from "../../../../hooks/useLayoutMode";
 import {
   cursorIndex,
   expandedForFiles,
+  movedPath,
   revealFolder,
   treeKey,
   visibleTreeRows,
+  withDraft,
+  type DraftRow,
 } from "../drawer-tree";
 import type { FilesWorkspace } from "../open-file-watches";
 import { changeBadge, foldersWithChanges, type FileChange } from "../file-changes";
@@ -51,12 +56,12 @@ type FileDrawerProps = {
   changes: WorkspaceChanges | null;
   /** The pane's open file, workspace-relative; its folders start open. */
   openFile: string | null;
-  /** Offer "+" (new file), Rename and Delete. Not on the phone, which only reads. */
+  /** Offer New file, New folder, Rename and Delete. Not on the phone, which only reads. */
   canWrite: boolean;
   /** Take the keyboard on mounting: it was just opened, not remounted open. */
   autoFocus: boolean;
-  /** The open file has unsaved edits: it can't be renamed from under them. */
-  openFileDirty: boolean;
+  /** Whether a file at `path` or under it is open with unsaved edits: it can't be moved from under them. */
+  hasUnsavedUnder: (path: string) => boolean;
   onPick: (path: string) => void;
   /**
    * A folder to show in the tree (Reveal in Files), until `onRevealed`;
@@ -64,7 +69,7 @@ type FileDrawerProps = {
    */
   reveal?: { folder: string | null; n: number };
   onRevealed?: () => void;
-  /** A file was renamed from the tree; the pane follows its open file. */
+  /** A file or folder was renamed from the tree; open files follow it. */
   onRenamed: (from: string, to: string) => void;
   onClose: () => void;
   /** Its edge: resizes it, and collapses it into the strip. */
@@ -93,7 +98,7 @@ export function FileDrawer({
   openFile,
   canWrite,
   autoFocus,
-  openFileDirty,
+  hasUnsavedUnder,
   onPick,
   reveal,
   onRevealed,
@@ -115,7 +120,9 @@ export function FileDrawer({
     enabled: mode === "files",
   });
   const queryClient = useQueryClient();
-  const [creating, setCreating] = useState(false);
+  // A name being typed for a new file or folder, in the tree.
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const refreshList = () => void queryClient.invalidateQueries({ queryKey });
 
   // Opened, it takes the keyboard: Search's query, selected; the tree's
   // arrows, if it is listed already; and Escape wherever focus was.
@@ -167,34 +174,13 @@ export function FileDrawer({
         {mode === "scm" && scmHead}
         {mode === "search" && searchHead}
         {canWrite && mode === "files" && (
-          <Tooltip label="New file">
-            <button
-              type="button"
-              className={styles.headBtn}
-              aria-label="New file"
-              data-testid="file-pane-new-file"
-              onClick={() => setCreating(true)}
-            >
-              <Plus size={13} />
-            </button>
-          </Tooltip>
+          <CreateButtons
+            className={styles.headBtn}
+            testId="file-pane"
+            onCreate={(makes) => setDraft({ makes, folder: "" })}
+          />
         )}
       </div>
-      {creating && (
-        <NewFileInput
-          workspace={workspace}
-          initial={folderOf(openFile)}
-          onCreated={(path) => {
-            setCreating(false);
-            void queryClient.invalidateQueries({ queryKey });
-            onPick(path);
-          }}
-          onCancel={() => {
-            setCreating(false);
-            drawerRef.current?.focus({ preventScroll: true });
-          }}
-        />
-      )}
       {mode === "scm" ? (
         scm
       ) : mode === "search" ? (
@@ -205,13 +191,16 @@ export function FileDrawer({
           onRevealed={onRevealed}
           workspace={workspace}
           canWrite={canWrite}
-          openFileDirty={openFileDirty}
+          hasUnsavedUnder={hasUnsavedUnder}
+          draft={draft}
+          onDraft={setDraft}
+          onChanged={refreshList}
           onRenamed={(from, to) => {
-            void queryClient.invalidateQueries({ queryKey });
+            refreshList();
             onRenamed(from, to);
           }}
-          onDeleted={() => void queryClient.invalidateQueries({ queryKey })}
           paths={listing.data.paths}
+          emptyFolders={listing.data.emptyFolders ?? NO_FOLDERS}
           truncated={listing.data.truncated}
           changes={changes?.files ?? null}
           openFile={openFile}
@@ -230,10 +219,13 @@ export function FileDrawer({
 function TreeList({
   workspace,
   canWrite,
-  openFileDirty,
+  hasUnsavedUnder,
+  draft,
+  onDraft,
+  onChanged,
   onRenamed,
-  onDeleted,
   paths,
+  emptyFolders,
   truncated,
   changes,
   openFile,
@@ -245,18 +237,22 @@ function TreeList({
   onRevealed?: () => void;
   workspace: FilesWorkspace;
   canWrite: boolean;
-  openFileDirty: boolean;
+  hasUnsavedUnder: (path: string) => boolean;
+  draft: Draft | null;
+  onDraft: (draft: Draft | null) => void;
+  /** Something was created or deleted: list again. */
+  onChanged: () => void;
   onRenamed: (from: string, to: string) => void;
-  onDeleted: () => void;
   paths: string[];
+  emptyFolders: readonly string[];
   truncated: boolean;
   changes: ReadonlyMap<string, FileChange> | null;
   openFile: string | null;
   onPick: (path: string) => void;
 }) {
   const tree = useMemo(
-    () => buildFileTree(paths.map((path) => ({ path }))),
-    [paths],
+    () => buildFileTree(paths.map((path) => ({ path })), emptyFolders),
+    [paths, emptyFolders],
   );
   // Null until the user toggles a folder: until then, the folders of the
   // open file and of the changed files.
@@ -273,6 +269,8 @@ function TreeList({
     [changes],
   );
   const rows = useMemo(() => visibleTreeRows(tree, expanded), [tree, expanded]);
+  // What the tree draws: the keyboard moves over `rows`, which the draft is not one of.
+  const shown = useMemo(() => withDraft(rows, draft), [rows, draft]);
   // The row the keyboard is on: the open file's (or the revealed folder's), until it moves.
   const [cursor, setCursor] = useState<string | null>(openFile);
   // A reveal asked for (a new `n`) opens its folder in the tree as it stands,
@@ -292,7 +290,7 @@ function TreeList({
   const scrollRef = useRef<HTMLDivElement>(null);
   const rowHeight = useLayoutMode() === "phone" ? PHONE_ROW_HEIGHT : ROW_HEIGHT;
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: shown.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => rowHeight,
     overscan: 12,
@@ -319,26 +317,43 @@ function TreeList({
     onRevealed?.();
   };
 
-  // The row right-clicked, while its menu is open; the file being renamed in
-  // its row; the file waiting on Delete's confirmation.
+  // The row right-clicked, while its menu is open; what is being renamed in
+  // its row; what is waiting on Delete's confirmation.
   const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
-  // Rename picked from the menu: its input mounts once the menu has closed,
-  // or the menu's focus handling takes the focus back from it.
-  const pendingRename = useRef<string | null>(null);
+  const [deleting, setDeleting] = useState<MenuTarget | null>(null);
+  // The dialog keeps its words while it fades out after an answer.
+  const lastDeleting = useRef<MenuTarget>({ kind: "file", path: "" });
+  if (deleting) lastDeleting.current = deleting;
+  // Rename or New picked from the menu: its input mounts once the menu has
+  // closed, or the menu's focus handling takes the focus back from it.
+  const afterMenu = useRef<(() => void) | null>(null);
 
-  const deleteFile = async (path: string) => {
+  const deleteTarget = async ({ kind, path }: MenuTarget) => {
+    const files = window.electronAPI.files;
+    const failed = `Couldn't delete the ${NOUN[kind]}`;
     try {
-      const result = await window.electronAPI.files.delete(workspace, path);
-      if (!result.ok)
-        toast.error("Couldn't delete the file", { detail: result.message });
-      else onDeleted();
+      const result = await (kind === "dir"
+        ? files.deleteFolder(workspace, path)
+        : files.delete(workspace, path));
+      if (!result.ok) toast.error(failed, { detail: result.message });
+      else onChanged();
     } catch (err) {
-      toast.error("Couldn't delete the file", { error: err });
+      toast.error(failed, { error: err });
     }
     setDeleting(null);
   };
+
+  /** Open `folder` and start a new file or folder's name in it. */
+  const startDraft = (makes: Draft["makes"], folder: string) => {
+    setRenaming(null);
+    if (folder !== "" && !expanded.has(folder)) {
+      setToggled(new Set([...expanded, folder]));
+      setRevealedOpen(EMPTY);
+    }
+    onDraft({ makes, folder });
+  };
+  const focusTree = () => scrollRef.current?.focus({ preventScroll: true });
 
   const pick = (path: string) => {
     setCursor(path);
@@ -373,7 +388,7 @@ function TreeList({
     <RevealDone key={revealN} onDone={finishReveal} />
   );
 
-  if (rows.length === 0) {
+  if (shown.length === 0) {
     return (
       <div className={styles.note}>
         No files
@@ -419,11 +434,44 @@ function TreeList({
             style={{ height: virtualizer.getTotalSize(), position: "relative" }}
           >
             {virtualizer.getVirtualItems().map((item) => {
-              const row = rows[item.index];
+              const row = shown[item.index];
+              if (row.kind === "draft") {
+                return (
+                  <div
+                    key="draft"
+                    className={styles.row}
+                    style={{
+                      transform: `translateY(${item.start}px)`,
+                      height: rowHeight,
+                    }}
+                  >
+                    <DraftInput
+                      // Another draft asked for while this one shows starts over.
+                      key={`${row.makes}:${row.folder}`}
+                      workspace={workspace}
+                      draft={row}
+                      onCreated={(path) => {
+                        onDraft(null);
+                        onChanged();
+                        if (row.makes === "file") {
+                          pick(path);
+                          return;
+                        }
+                        setCursor(path);
+                        focusTree();
+                      }}
+                      onCancel={(refocus) => {
+                        onDraft(null);
+                        if (refocus) focusTree();
+                      }}
+                    />
+                  </div>
+                );
+              }
               return (
                 <div
                   key={`${row.kind}:${row.path}`}
-                  className={`${styles.row} ${menuTarget?.path === row.path ? styles.rowMenuOpen : ""} ${item.index === cursorAt ? styles.rowCursor : ""}`}
+                  className={`${styles.row} ${menuTarget?.path === row.path ? styles.rowMenuOpen : ""} ${row.path === rows[cursorAt]?.path ? styles.rowCursor : ""}`}
                   style={{
                     transform: `translateY(${item.start}px)`,
                     height: rowHeight,
@@ -432,7 +480,26 @@ function TreeList({
                   data-kind={row.kind}
                   data-path={row.path}
                 >
-                  {row.kind === "dir" ? (
+                  {row.path === renaming ? (
+                    <RenameInput
+                      workspace={workspace}
+                      kind={row.kind}
+                      path={row.path}
+                      name={row.name}
+                      depth={row.depth}
+                      onRenamed={(to) => {
+                        setRenaming(null);
+                        if (row.kind === "dir") {
+                          // Its folders stay open, or folded, under their new names.
+                          setToggled(new Set([...expanded].map((p) => movedPath(p, row.path, to))));
+                          setRevealedOpen(EMPTY);
+                        }
+                        setCursor(to);
+                        onRenamed(row.path, to);
+                      }}
+                      onCancel={() => setRenaming(null)}
+                    />
+                  ) : row.kind === "dir" ? (
                     <DirRow
                       name={row.name}
                       depth={row.depth}
@@ -449,18 +516,6 @@ function TreeList({
                         ) : undefined
                       }
                     />
-                  ) : row.path === renaming ? (
-                    <RenameInput
-                      workspace={workspace}
-                      path={row.path}
-                      name={row.name}
-                      depth={row.depth}
-                      onRenamed={(to) => {
-                        setRenaming(null);
-                        onRenamed(row.path, to);
-                      }}
-                      onCancel={() => setRenaming(null)}
-                    />
                   ) : (
                     <FileRow
                       path={row.path}
@@ -470,6 +525,16 @@ function TreeList({
                       selected={row.path === openFile}
                       onPick={pick}
                     />
+                  )}
+                  {canWrite && row.kind === "dir" && row.path !== renaming && (
+                    <span className={styles.rowActions}>
+                      <CreateButtons
+                        className={styles.headBtn}
+                        testId="file-pane-row"
+                        folder={row.path}
+                        onCreate={(makes) => startDraft(makes, row.path)}
+                      />
+                    </span>
                   )}
                 </div>
               );
@@ -497,29 +562,33 @@ function TreeList({
               target={menuTarget}
               canWrite={canWrite}
               renameBlocked={
-                menuTarget.path === openFile && openFileDirty
+                hasUnsavedUnder(menuTarget.path)
                   ? "Save or discard your edits first"
                   : null
               }
+              onCreate={(makes, folder) => {
+                afterMenu.current = () => startDraft(makes, folder);
+              }}
               onRename={(path) => {
-                pendingRename.current = path;
+                afterMenu.current = () => {
+                  onDraft(null);
+                  setRenaming(path);
+                };
               }}
               onDelete={setDeleting}
               onClosed={() => {
-                if (pendingRename.current === null) return;
-                setRenaming(pendingRename.current);
-                pendingRename.current = null;
+                afterMenu.current?.();
+                afterMenu.current = null;
               }}
             />
           )}
         </ContextMenu.Portal>
         <ConfirmDialog
           open={deleting !== null}
-          title={`Delete ${deleting?.slice(deleting.lastIndexOf("/") + 1) ?? ""}?`}
-          description={`${deleting ?? ""} is deleted from the workspace. This can't be undone.`}
+          {...deleteCopy(lastDeleting.current, paths, truncated)}
           confirmLabel="Delete"
           confirmVariant="danger"
-          onConfirm={() => (deleting ? deleteFile(deleting) : undefined)}
+          onConfirm={() => (deleting ? deleteTarget(deleting) : undefined)}
           onCancel={() => setDeleting(null)}
         />
       </div>
@@ -528,6 +597,67 @@ function TreeList({
 }
 
 const EMPTY: ReadonlySet<string> = new Set();
+const NO_FOLDERS: readonly string[] = [];
+
+/** What a tree row is, in words. */
+const NOUN = { file: "file", dir: "folder" } as const;
+
+/** A new file or folder being named, and the folder it goes in ("" for the workspace itself). */
+type Draft = Pick<DraftRow, "makes" | "folder">;
+
+/** Delete's question. A folder's says how much goes with it, listed or not. */
+function deleteCopy(
+  { kind, path }: MenuTarget,
+  paths: readonly string[],
+  truncated: boolean,
+): { title: string; description: string } {
+  const title = `Delete ${path.slice(path.lastIndexOf("/") + 1)}?`;
+  if (kind === "file") {
+    return { title, description: `${path} is deleted from the workspace. This can't be undone.` };
+  }
+  const count = paths.filter((p) => p.startsWith(`${path}/`)).length;
+  const files = `${truncated ? "at least " : ""}${count.toLocaleString()} ${count === 1 ? "file" : "files"}`;
+  return {
+    title,
+    description: `${path}${count > 0 ? ` and the ${files} in it are` : " is"} deleted from the workspace, along with anything in it that git ignores, such as node_modules or .env. This can't be undone.`,
+  };
+}
+
+/** New file and New folder: in the drawer's head, and on a folder's row. */
+function CreateButtons({
+  className,
+  testId,
+  folder,
+  onCreate,
+}: {
+  className: string;
+  testId: string;
+  /** The folder they create in; absent for the workspace itself. */
+  folder?: string;
+  onCreate: (makes: Draft["makes"]) => void;
+}) {
+  const button = (makes: Draft["makes"], icon: ReactNode) => (
+    <Tooltip label={`New ${NOUN[makes]}`}>
+      <button
+        type="button"
+        className={className}
+        aria-label={`New ${NOUN[makes]}${folder === undefined ? "" : ` in ${folder}`}`}
+        data-testid={`${testId}-new-${NOUN[makes]}`}
+        // On a row, the tree's keyboard is not theirs; its menu has both.
+        tabIndex={folder === undefined ? undefined : -1}
+        onClick={() => onCreate(makes)}
+      >
+        {icon}
+      </button>
+    </Tooltip>
+  );
+  return (
+    <>
+      {button("file", <FilePlus size={13} />)}
+      {button("dir", <FolderPlus size={13} />)}
+    </>
+  );
+}
 
 /**
  * Renders nothing; once mounted (the reveal's folders open in the same
@@ -583,89 +713,77 @@ function ChangeBadge({ change }: { change: FileChange }) {
   );
 }
 
-/**
- * A file's row turned into its name, editable: Enter moves it with
- * `files.rename` (a name with `/` in it moves it into that folder, relative to
- * its own), Escape or leaving the row lets it go.
- */
-function RenameInput({
-  workspace,
-  path,
-  name,
+/** A row turned into a name to type: Enter submits it, Escape or leaving the row lets it go. */
+function NameInput({
+  icon,
+  prefix,
   depth,
-  onRenamed,
+  initial,
+  selectTo,
+  label,
+  placeholder,
+  testId,
+  onSubmit,
   onCancel,
 }: {
-  workspace: FilesWorkspace;
-  path: string;
-  name: string;
+  icon: ReactNode;
+  /** The folders a compressed row's name starts with, which stay as they are. */
+  prefix?: string;
   depth: number;
-  onRenamed: (to: string) => void;
-  onCancel: () => void;
+  initial: string;
+  /** How much of `initial` starts selected. */
+  selectTo: number;
+  label: string;
+  placeholder?: string;
+  testId: string;
+  /** False keeps the row, to fix the name or Escape from. */
+  onSubmit: (value: string) => Promise<boolean>;
+  /** `refocus`: let go with Escape, so the keyboard is nowhere now. */
+  onCancel: (refocus: boolean) => void;
 }) {
-  const [value, setValue] = useState(name);
+  const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
 
-  const rename = async () => {
+  const submit = async () => {
     const next = value.trim();
     if (busy) return;
-    if (!next || next === name) {
-      onCancel();
+    if (!next || next === initial) {
+      onCancel(true);
       return;
     }
-    if (next.endsWith("/")) return;
-    const to = folderOf(path) + next;
     setBusy(true);
-    try {
-      const result = await window.electronAPI.files.rename(workspace, path, to);
-      if (result.ok) {
-        onRenamed(to);
-        return;
-      }
-      toast.error("Couldn't rename the file", { detail: result.message });
-    } catch (err) {
-      toast.error("Couldn't rename the file", { error: err });
-    }
-    setBusy(false);
+    if (!(await onSubmit(next))) setBusy(false);
   };
 
   return (
-    <div
-      className={styles.renameRow}
-      style={{ paddingLeft: treeRowIndent(depth) }}
-    >
-      {createElement(fileIconFor(path), {
-        size: 12,
-        className: styles.fileIcon,
-      })}
+    <div className={styles.renameRow} style={{ paddingLeft: treeRowIndent(depth) }}>
+      {icon}
+      {prefix && <span className={styles.namePrefix}>{prefix}</span>}
       <input
         className={styles.renameInput}
-        data-testid="file-pane-rename-input"
-        aria-label={`Rename ${name}`}
+        data-testid={testId}
+        aria-label={label}
+        placeholder={placeholder}
         value={value}
         spellCheck={false}
         autoFocus
         // Read-only, not disabled, while it tries: a disabled input drops the
         // keyboard, and a refused name is fixed or Escaped from right here.
         readOnly={busy}
-        onFocus={(e) => {
-          // The name without its extension, as Finder and VS Code select it.
-          const dot = name.lastIndexOf(".");
-          e.currentTarget.setSelectionRange(0, dot > 0 ? dot : name.length);
-        }}
+        onFocus={(e) => e.currentTarget.setSelectionRange(0, selectTo)}
         onChange={(e) => setValue(e.target.value)}
         onBlur={() => {
-          if (!busy) onCancel();
+          if (!busy) onCancel(false);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            void rename();
+            void submit();
           } else if (e.key === "Escape") {
-            // The drawer would close on it; here it only drops the rename.
+            // The drawer would close on it; here it only drops the name.
             e.preventDefault();
             e.stopPropagation();
-            onCancel();
+            onCancel(true);
           }
         }}
       />
@@ -673,91 +791,136 @@ function RenameInput({
   );
 }
 
-/** "src/app/" for "src/app/main.ts"; empty at the root or with nothing open. */
-function folderOf(path: string | null): string {
-  if (!path) return "";
-  const slash = path.lastIndexOf("/");
-  return slash < 0 ? "" : path.slice(0, slash + 1);
+const rowIcon = (kind: "file" | "dir", path: string) =>
+  createElement(kind === "dir" ? Folder : fileIconFor(path), {
+    size: 12,
+    className: styles.fileIcon,
+  });
+
+/** A folder may be typed with a slash after it; a file may not. */
+const folderName = (typed: string) => typed.replace(/\/+$/, "");
+
+/**
+ * A row's rename: Enter moves it with `files.rename` or `files.renameFolder`
+ * (a name with `/` in it moves it into that folder, relative to its own).
+ */
+function RenameInput({
+  workspace,
+  kind,
+  path,
+  name,
+  depth,
+  onRenamed,
+  onCancel,
+}: {
+  workspace: FilesWorkspace;
+  kind: "file" | "dir";
+  path: string;
+  /** As its row shows it: a compressed folder's starts with those it is in. */
+  name: string;
+  depth: number;
+  onRenamed: (to: string) => void;
+  onCancel: () => void;
+}) {
+  const own = name.slice(name.lastIndexOf("/") + 1);
+  const dot = kind === "file" ? own.lastIndexOf(".") : -1;
+
+  const rename = async (typed: string): Promise<boolean> => {
+    const next = kind === "dir" ? folderName(typed) : typed;
+    if (!next || next.endsWith("/")) return false;
+    if (next === own) {
+      onCancel();
+      return true;
+    }
+    const to = folderOf(path) + next;
+    const files = window.electronAPI.files;
+    const failed = `Couldn't rename the ${NOUN[kind]}`;
+    try {
+      const result = await (kind === "dir"
+        ? files.renameFolder(workspace, path, to)
+        : files.rename(workspace, path, to));
+      if (result.ok) {
+        onRenamed(to);
+        return true;
+      }
+      toast.error(failed, { detail: result.message });
+    } catch (err) {
+      toast.error(failed, { error: err });
+    }
+    return false;
+  };
+
+  return (
+    <NameInput
+      icon={rowIcon(kind, path)}
+      prefix={name.slice(0, name.length - own.length)}
+      depth={depth}
+      initial={own}
+      // The name without its extension, as Finder and VS Code select it.
+      selectTo={dot > 0 ? dot : own.length}
+      label={`Rename ${own}`}
+      testId="file-pane-rename-input"
+      onSubmit={rename}
+      onCancel={onCancel}
+    />
+  );
+}
+
+/** "src/app/" for "src/app/main.ts"; empty at the root. */
+function folderOf(path: string): string {
+  return path.slice(0, path.lastIndexOf("/") + 1);
 }
 
 /**
- * The new-file row at the top of the tree: a workspace-relative path, made
- * empty on Enter with `files.create`, then opened. Escape lets it go.
+ * A new file or folder's name, typed in the folder it goes in (one with `/`
+ * in it makes the folders on the way): Enter makes it empty.
  */
-function NewFileInput({
+function DraftInput({
   workspace,
-  initial,
+  draft,
   onCreated,
   onCancel,
 }: {
   workspace: FilesWorkspace;
-  initial: string;
+  draft: DraftRow;
   onCreated: (path: string) => void;
-  onCancel: () => void;
+  onCancel: (refocus: boolean) => void;
 }) {
-  const [value, setValue] = useState(initial);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const noun = NOUN[draft.makes];
 
-  const create = async () => {
-    const path = value.trim();
-    if (!path || path.endsWith("/") || busy) return;
-    setBusy(true);
-    setError(null);
+  const create = async (typed: string): Promise<boolean> => {
+    const name = draft.makes === "dir" ? folderName(typed) : typed;
+    if (!name || name.endsWith("/")) return false;
+    const path = draft.folder === "" ? name : `${draft.folder}/${name}`;
+    const files = window.electronAPI.files;
+    const failed = `Couldn't create the ${noun}`;
     try {
-      const result = await window.electronAPI.files.create(workspace, path);
+      const result = await (draft.makes === "dir"
+        ? files.createFolder(workspace, path)
+        : files.create(workspace, path));
       if (result.ok) {
         onCreated(path);
-        return;
+        return true;
       }
-      setError(result.message);
+      toast.error(failed, { detail: result.message });
     } catch (err) {
-      setError(ipcErrorMessage(err));
+      toast.error(failed, { error: err });
     }
-    setBusy(false);
+    return false;
   };
 
   return (
-    <div className={styles.newFile}>
-      <input
-        className={styles.newFileInput}
-        data-testid="file-pane-new-file-input"
-        aria-label="New file path"
-        placeholder="path/to/file"
-        value={value}
-        spellCheck={false}
-        autoFocus
-        disabled={busy}
-        onFocus={(e) => {
-          const end = e.currentTarget.value.length;
-          e.currentTarget.setSelectionRange(end, end);
-        }}
-        onChange={(e) => {
-          setValue(e.target.value);
-          setError(null);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            void create();
-          } else if (e.key === "Escape") {
-            // The drawer would close on it; here it only drops the row.
-            e.preventDefault();
-            e.stopPropagation();
-            onCancel();
-          }
-        }}
-      />
-      {error !== null && (
-        <div
-          className={styles.newFileError}
-          data-testid="file-pane-new-file-error"
-          role="alert"
-        >
-          {error}
-        </div>
-      )}
-    </div>
+    <NameInput
+      icon={rowIcon(draft.makes, "")}
+      depth={draft.depth}
+      initial=""
+      selectTo={0}
+      label={`New ${noun} name`}
+      placeholder={`New ${noun}`}
+      testId={`file-pane-new-${noun}-input`}
+      onSubmit={create}
+      onCancel={onCancel}
+    />
   );
 }
 

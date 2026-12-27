@@ -134,26 +134,7 @@
   color: var(--fg);
 }
 
-.newFile {
-  flex: none;
-  padding: 0 8px 6px;
-}
-
-.newFileInput {
-  width: 100%;
-  box-sizing: border-box;
-  height: 24px;
-  padding: 0 6px;
-  font-size: 12px;
-  font-family: var(--font-mono);
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  outline: none;
-}
-
-/* A file's row while it is being renamed: its icon, then its name to edit. */
+/* A row while its name is typed (Rename, New file, New folder): icon, then the name. */
 .renameRow {
   display: flex;
   align-items: center;
@@ -175,6 +156,33 @@
   border: 1px solid var(--accent);
   border-radius: 3px;
   outline: none;
+}
+
+.namePrefix {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: -6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+/* New file and New folder, at a folder row's end while it is pointed at. */
+.rowActions {
+  flex: none;
+  display: none;
+  align-items: center;
+  padding-right: 6px;
+  background: var(--hover);
+}
+
+.row:hover > .rowActions {
+  display: flex;
+}
+
+.rowActions .headBtn:hover {
+  background: var(--surface);
 }
 
 /* The row a context menu is open for; and, while the tree has the keyboard,
@@ -237,12 +245,6 @@
   height: 1px;
   margin: 4px 0;
   background: var(--border);
-}
-
-.newFileError {
-  padding-top: 4px;
-  color: var(--red);
-  line-height: 1.35;
 }
 
 /* A changed file: its name tinted, and its letter at the row's end. */

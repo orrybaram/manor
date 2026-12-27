@@ -1,6 +1,6 @@
 /**
  * A workspace's files, for the file pane: list, read, write, create, rename
- * and delete.
+ * and delete, and its folders: create, rename and delete.
  *
  * Everything runs through the host's `ShellBackend`, never `fs`, so a remote
  * host's workspace is read and written on its own machine exactly as a local
@@ -78,6 +78,10 @@ export type FileFailureReason =
   | "not-found"
   /** Something at the path, but not a regular file (a directory). */
   | "not-a-file"
+  /** Something at the path, but not a folder (a symlink to one included). */
+  | "not-a-folder"
+  /** Git's own data (`.git`, or in it), or a folder moved into itself. */
+  | "not-allowed"
   /** Over `MAX_FILE_BYTES` (or `MAX_FILE_BYTES_SHOWN`); `size` says by how much. */
   | "too-large"
   /** A NUL byte in its first `BINARY_SNIFF_BYTES`, or not UTF-8. */
@@ -104,6 +108,11 @@ export interface FileFailure {
 export interface FileListResult {
   /** Every file, relative to the workspace, `/`-separated, sorted. */
   paths: string[];
+  /**
+   * The folders with nothing in them, which no path names: `/`-separated,
+   * sorted, less the ignored ones. Absent from a server older than they are.
+   */
+  emptyFolders?: string[];
   /** More files than `MAX_LISTED_FILES` (or than the walk reached): some are missing. */
   truncated: boolean;
   /** `git`: tracked and untracked-not-ignored; `walk`: a directory walk outside git. */
@@ -160,6 +169,11 @@ const EXIT = {
   deleted: 17,
   /** A write's `expectedHash` check: the file hashes to something else (printed). */
   changed: 18,
+  notAFolder: 19,
+  /** A folder moved into itself. */
+  intoItself: 20,
+  /** Reaches git's own data through a symlink; by its shape, `folderRefusal`. */
+  gitData: 21,
 } as const;
 
 /**
@@ -301,6 +315,74 @@ const DELETE_SCRIPT = `${CONTAIN_SOURCE}
 rm -f -- "$src" || exit 1
 `;
 
+/** Contain, and refuse a path that a symlink inside the workspace leads into `.git`. */
+const CONTAIN_OFF_GIT = `${CONTAIN}
+case "\${d#"$root"}/" in */.git/*) exit ${EXIT.gitData} ;; esac
+`;
+
+/** Contain, then make a folder and those on the way to it, failing if anything is already there. */
+const CREATE_FOLDER_SCRIPT = `${CONTAIN_OFF_GIT}
+if [ -e "$f" ] || [ -L "$f" ]; then exit ${EXIT.exists}; fi
+mkdir -p -- "$f" || exit 1
+`;
+
+/**
+ * Contain `$2`, which must be a folder itself: a symlink to one is refused,
+ * being a file to the tree. Keeps it as `src`.
+ */
+const CONTAIN_FOLDER = `${CONTAIN_OFF_GIT}
+[ -e "$f" ] || [ -L "$f" ] || exit ${EXIT.notFound}
+if [ -L "$f" ] || [ ! -d "$f" ]; then exit ${EXIT.notAFolder}; fi
+src=$f
+`;
+
+/**
+ * As `RENAME_SCRIPT`, for a folder. The move is checked by its source being
+ * gone: `mv -n` onto a folder that appears meanwhile would move into it, so
+ * the target is looked at once more right before.
+ */
+const RENAME_FOLDER_SCRIPT = `${CONTAIN_FOLDER}
+srcd=$(cd -P -- "$src" 2>/dev/null && pwd -P && echo x) || exit 1
+srcd=\${srcd%??}
+set -- "$1" "$3"
+${CONTAIN_OFF_GIT}
+same=
+if [ -e "$f" ] || [ -L "$f" ]; then
+  [ "$src" -ef "$f" ] || exit ${EXIT.exists}
+  same=1
+fi
+if [ -n "$same" ]; then
+  mv -- "$src" "$src.manor-$$" || exit 1
+  mv -- "$src.manor-$$" "$f" || { mv -- "$src.manor-$$" "$src"; exit 1; }
+  exit 0
+fi
+case "$d/" in "$srcd"/*) exit ${EXIT.intoItself} ;; esac
+dir=$(dirname -- "$f"; echo x); dir=\${dir%??}
+mkdir -p -- "$dir" || exit 1
+d=$(cd -P -- "$dir" 2>/dev/null && pwd -P && echo x) || exit ${EXIT.outside}
+d=\${d%??}
+case "$d/" in "$root"/*) ;; *) exit ${EXIT.outside} ;; esac
+if [ -e "$f" ] || [ -L "$f" ]; then exit ${EXIT.exists}; fi
+mv -n -- "$src" "$f" || exit 1
+if [ -e "$src" ]; then exit ${EXIT.exists}; fi
+`;
+
+/** Contain, then remove the folder and all in it. `rm -r` removes a symlink in it, not what it points at. */
+const DELETE_FOLDER_SCRIPT = `${CONTAIN_FOLDER}
+rm -rf -- "$src" || exit 1
+`;
+
+/**
+ * The empty folders under its arguments (relative to the working directory),
+ * and each `.git`, which marks a nested repo; NUL-separated.
+ */
+const EMPTY_FOLDERS_SCRIPT = `
+find "$@" -name .git -prune -print0 -o -type d -empty -print0 2>/dev/null | head -c ${1024 * 1024}
+exit 0`;
+
+/** Which of its arguments git ignores, NUL-separated (`-z` needs them on stdin); exits 1 when none. */
+const CHECK_IGNORED_SCRIPT = `printf '%s\\0' "$@" | git check-ignore -z --stdin`;
+
 /** Print each absolute argument that exists as a regular file, NUL-separated. */
 const RESOLVE_FILES_SCRIPT = `for p in "$@"; do
   if [ -f "$p" ]; then printf '%s\\0' "$p"; fi
@@ -315,6 +397,9 @@ export const HOST_SCRIPTS = {
   create: CREATE_SCRIPT,
   rename: RENAME_SCRIPT,
   delete: DELETE_SCRIPT,
+  createFolder: CREATE_FOLDER_SCRIPT,
+  renameFolder: RENAME_FOLDER_SCRIPT,
+  deleteFolder: DELETE_FOLDER_SCRIPT,
   /** The exit code for a path that leaves the workspace. */
   outsideExit: EXIT.outside,
 } as const;
@@ -342,6 +427,12 @@ function refusal(err: unknown, relPath: string, limit = MAX_FILE_BYTES): FileFai
       return failure("not-found", `${relPath} does not exist`);
     case EXIT.notAFile:
       return failure("not-a-file", `${relPath} is not a file`);
+    case EXIT.notAFolder:
+      return failure("not-a-folder", `${relPath} is not a folder`);
+    case EXIT.intoItself:
+      return failure("not-allowed", `${relPath} can't be moved into itself`);
+    case EXIT.gitData:
+      return failure("not-allowed", `${relPath} belongs to git`);
     case EXIT.outside:
       return failure("outside-workspace", `${relPath} is outside the workspace`);
     case EXIT.tooLarge: {
@@ -580,6 +671,66 @@ export async function deleteWorkspaceFile(
   return { ok: true };
 }
 
+/** `shapeRefusal`, and git's own data: no folder call touches `.git` or anything in it. */
+function folderRefusal(relPath: string): FileFailure | null {
+  const refused = shapeRefusal(relPath);
+  if (refused) return refused;
+  // Whatever its case: on a case-insensitive disk `.GIT` is `.git`.
+  return relPath.split("/").some((seg) => seg.toLowerCase() === ".git")
+    ? failure("not-allowed", `${relPath} belongs to git`)
+    : null;
+}
+
+/** Create an empty folder (and those on the way to it); `exists` if anything is already there. */
+export async function createWorkspaceFolder(
+  backend: FilesBackend,
+  workspace: string,
+  relPath: string,
+): Promise<FileMoveResult> {
+  const refused = folderRefusal(relPath);
+  if (refused) return refused;
+  try {
+    await sh(backend, CREATE_FOLDER_SCRIPT, [workspace, relPath]);
+  } catch (err) {
+    return refusal(err, relPath);
+  }
+  return { ok: true };
+}
+
+/** Move a folder of `workspace`, with all in it, to another path in it; `exists` if anything is there already. */
+export async function renameWorkspaceFolder(
+  backend: FilesBackend,
+  workspace: string,
+  fromRelPath: string,
+  toRelPath: string,
+): Promise<FileMoveResult> {
+  const refused = folderRefusal(fromRelPath) ?? folderRefusal(toRelPath);
+  if (refused) return refused;
+  try {
+    await sh(backend, RENAME_FOLDER_SCRIPT, [workspace, fromRelPath, toRelPath]);
+  } catch (err) {
+    const failed = refusal(err, fromRelPath);
+    return failed.reason === "exists" ? failure("exists", `${toRelPath} already exists`) : failed;
+  }
+  return { ok: true };
+}
+
+/** Delete a folder of `workspace` and everything in it, ignored files included, for good. */
+export async function deleteWorkspaceFolder(
+  backend: FilesBackend,
+  workspace: string,
+  relPath: string,
+): Promise<FileMoveResult> {
+  const refused = folderRefusal(relPath);
+  if (refused) return refused;
+  try {
+    await sh(backend, DELETE_FOLDER_SCRIPT, [workspace, relPath]);
+  } catch (err) {
+    return refusal(err, relPath);
+  }
+  return { ok: true };
+}
+
 /** `\0`-separated output as entries; a cut-off last one is dropped. */
 function splitNul(output: string, cutOff: boolean): string[] {
   const parts = output.split("\0");
@@ -625,7 +776,11 @@ export async function listWorkspaceFiles(backend: FilesBackend, workspace: strin
     if (/not a git repository/i.test(errorMessage(err))) return walkWorkspace(backend, workspace);
     throw err;
   }
-  const deleted = new Set(splitNul(await git(["ls-files", "--deleted", "-z"]).catch(() => ""), false));
+  const [deletedOutput, emptyFolders] = await Promise.all([
+    git(["ls-files", "--deleted", "-z"]).catch(() => ""),
+    listEmptyFolders(backend, workspace).catch(() => []),
+  ]);
+  const deleted = new Set(splitNul(deletedOutput, false));
   // A remote host's daemon cuts output off at `maxBuffer` rather than failing.
   const cachedCutOff = cached.length >= MAX_LISTING_BYTES;
   const othersCutOff = others.length >= MAX_LISTING_BYTES;
@@ -635,23 +790,76 @@ export async function listWorkspaceFiles(backend: FilesBackend, workspace: strin
   });
   // An untracked nested repo is listed as its folder, with a trailing `/`.
   const untracked = splitNul(others, othersCutOff).filter((p) => !p.endsWith("/"));
-  return capped(
-    [...tracked, ...untracked].filter((p) => !deleted.has(p) && isSafeRelPath(p)),
-    cachedCutOff || othersCutOff,
-    "git",
+  return {
+    ...capped(
+      [...tracked, ...untracked].filter((p) => !deleted.has(p) && isSafeRelPath(p)),
+      cachedCutOff || othersCutOff,
+      "git",
+    ),
+    emptyFolders,
+  };
+}
+
+/** At most this many untracked folders are looked through for empty ones, and this many empty ones listed. */
+const MAX_FOLDERS_SEARCHED = 500;
+const MAX_EMPTY_FOLDERS = 5_000;
+
+/**
+ * The empty folders of a git `workspace`, which git's file listing never
+ * names, less the ignored ones. Git names each untracked folder once, empty or
+ * not; only those are searched, so an ignored `node_modules` is never walked.
+ */
+async function listEmptyFolders(backend: FilesBackend, workspace: string): Promise<string[]> {
+  const opts = { cwd: workspace, timeout: COMMAND_TIMEOUT_MS, maxBuffer: MAX_LISTING_BYTES };
+  const git = (args: string[]) => backend.shell.exec("git", ["-c", "core.quotePath=false", ...args], opts);
+  const named = splitNul(
+    await git(["ls-files", "--others", "--exclude-standard", "--directory", "-z"]),
+    false,
   );
+  const roots = named
+    .filter((p) => p.endsWith("/") && isSafeRelPath(p.slice(0, -1)))
+    .slice(0, MAX_FOLDERS_SEARCHED)
+    .map((p) => `./${p.slice(0, -1)}`);
+  if (roots.length === 0) return [];
+  const found = await backend.shell.exec("sh", ["-c", EMPTY_FOLDERS_SCRIPT, "sh", ...roots], opts);
+  const entries = splitNul(found, true).map((p) => p.replace(/^\.\//, ""));
+  // A nested repo is left out of the files; so are its folders.
+  const repos = entries.filter((p) => p.endsWith("/.git")).map((p) => p.slice(0, -".git".length));
+  const empty = entries
+    .filter((p) => isSafeRelPath(p) && !p.endsWith("/.git") && !repos.some((repo) => `${p}/`.startsWith(repo)))
+    .slice(0, MAX_EMPTY_FOLDERS);
+  if (empty.length === 0) return [];
+  // An ignored folder inside an untracked one. None ignored exits 1.
+  const ignored = new Set<string>();
+  for (let i = 0; i < empty.length; i += MAX_FOLDERS_SEARCHED) {
+    const batch = empty.slice(i, i + MAX_FOLDERS_SEARCHED);
+    const out = await backend.shell
+      .exec("sh", ["-c", CHECK_IGNORED_SCRIPT, "sh", ...batch.map((p) => `${p}/`)], opts)
+      .catch((err: unknown) => {
+        if (exitCodeOf(err) === 1) return "";
+        throw err;
+      });
+    for (const p of splitNul(out, false)) ignored.add(p.replace(/\/$/, ""));
+  }
+  return empty.filter((p) => !ignored.has(p)).sort();
 }
 
 async function walkWorkspace(backend: FilesBackend, workspace: string): Promise<FileListResult> {
   // One past the cap's worth of output, so a cut-off says "truncated".
   const script = `cd -- "$1" || exit ${EXIT.noWorkspace}
 find . -mindepth 1 -maxdepth ${WALK_MAX_DEPTH} \\( -type d \\( -name '.*' -o -name node_modules \\) -prune \\) -o -type f -print0 | head -c ${MAX_LISTING_BYTES}`;
-  let output: string;
-  try {
-    output = await backend.shell.exec("sh", ["-c", script, "sh", workspace], {
+  const emptyScript = `cd -- "$1" || exit ${EXIT.noWorkspace}
+find . -mindepth 1 -maxdepth ${WALK_MAX_DEPTH} \\( -type d \\( -name '.*' -o -name node_modules \\) -prune \\) -o -type d -empty -print0 2>/dev/null | head -c ${1024 * 1024}`;
+  const run = (text: string) =>
+    backend.shell.exec("sh", ["-c", text, "sh", workspace], {
       timeout: COMMAND_TIMEOUT_MS,
       maxBuffer: MAX_LISTING_BYTES + 1024,
     });
+  const relative = (p: string) => p.replace(/^\.\//, "");
+  let output: string;
+  let empty: string;
+  try {
+    [output, empty] = await Promise.all([run(script), run(emptyScript).catch(() => "")]);
   } catch (err) {
     if (exitCodeOf(err) === EXIT.noWorkspace) {
       throw new Error("The workspace folder does not exist", { cause: err });
@@ -659,13 +867,14 @@ find . -mindepth 1 -maxdepth ${WALK_MAX_DEPTH} \\( -type d \\( -name '.*' -o -na
     throw err;
   }
   const cutOff = output.length >= MAX_LISTING_BYTES;
-  return capped(
-    splitNul(output, cutOff)
-      .map((p) => p.replace(/^\.\//, ""))
-      .filter(isSafeRelPath),
-    cutOff,
-    "walk",
-  );
+  return {
+    ...capped(splitNul(output, cutOff).map(relative).filter(isSafeRelPath), cutOff, "walk"),
+    emptyFolders: splitNul(empty, true)
+      .map(relative)
+      .filter(isSafeRelPath)
+      .sort()
+      .slice(0, MAX_EMPTY_FOLDERS),
+  };
 }
 
 /**

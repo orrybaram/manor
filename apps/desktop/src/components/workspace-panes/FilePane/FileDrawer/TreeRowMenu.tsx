@@ -1,7 +1,9 @@
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import Copy from "lucide-react/dist/esm/icons/copy";
 import ExternalLink from "lucide-react/dist/esm/icons/external-link";
+import FilePlus from "lucide-react/dist/esm/icons/file-plus";
 import FolderOpen from "lucide-react/dist/esm/icons/folder-open";
+import FolderPlus from "lucide-react/dist/esm/icons/folder-plus";
 import Pencil from "lucide-react/dist/esm/icons/pencil";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2";
 import { editorIsManor, openInEditor } from "../../../../lib/editor";
@@ -17,13 +19,14 @@ export type MenuTarget = { kind: "file" | "dir"; path: string };
 type TreeRowMenuProps = {
   workspace: FilesWorkspace;
   target: MenuTarget;
-  /** Offer Rename and Delete. Not on the phone, which only reads. */
+  /** Offer Rename and Delete, and New File and New Folder on a folder. Not on the phone, which only reads. */
   canWrite: boolean;
-  /** Why Rename is off for this file (the open file has unsaved edits), or null. */
+  /** Why Rename is off (an open file it would move has unsaved edits), or null. */
   renameBlocked: string | null;
+  onCreate: (makes: "file" | "dir", folder: string) => void;
   onRename: (path: string) => void;
-  onDelete: (path: string) => void;
-  /** The menu has closed and given focus back: Rename's input can take it now. */
+  onDelete: (target: MenuTarget) => void;
+  /** The menu has closed and given focus back: a name's input can take it now. */
   onClosed: () => void;
 };
 
@@ -33,31 +36,52 @@ const REVEAL_LABEL =
 /**
  * The drawer tree's context menu for one row. Open in Editor and Reveal need
  * the file on this machine, so a remote host's workspace (and the phone) is
- * offered only the paths; Rename and Delete are files', not folders'.
+ * offered only the paths, and what changes them where the tree can write.
  */
 export function TreeRowMenu({
   workspace,
   target,
   canWrite,
   renameBlocked,
+  onCreate,
   onRename,
   onDelete,
   onClosed,
 }: TreeRowMenuProps) {
   const absolute = `${workspace.path}/${target.path}`;
   const onThisMachine = !isWebApp() && workspace.hostId === LOCAL_HOST_ID;
-  const editable = canWrite && target.kind === "file";
 
   return (
     <ContextMenu.Content
       className={styles.contextMenu}
       data-testid="file-pane-tree-menu"
-      // Not back to the tree: Rename's input, mounting now, takes it.
+      // Not back to the tree: a name's input, mounting now, takes it.
       onCloseAutoFocus={(e) => {
         e.preventDefault();
         onClosed();
       }}
     >
+      {canWrite && target.kind === "dir" && (
+        <>
+          <ContextMenu.Item
+            className={styles.contextMenuItem}
+            data-testid="file-pane-tree-new-file"
+            onSelect={() => onCreate("file", target.path)}
+          >
+            <FilePlus size={14} />
+            New File…
+          </ContextMenu.Item>
+          <ContextMenu.Item
+            className={styles.contextMenuItem}
+            data-testid="file-pane-tree-new-folder"
+            onSelect={() => onCreate("dir", target.path)}
+          >
+            <FolderPlus size={14} />
+            New Folder…
+          </ContextMenu.Item>
+          <ContextMenu.Separator className={styles.contextMenuSeparator} />
+        </>
+      )}
       {onThisMachine && (
         <>
           {/* Manor as the editor: the file is open in it already. */}
@@ -98,7 +122,7 @@ export function TreeRowMenu({
         <Copy size={14} />
         Copy Relative Path
       </ContextMenu.Item>
-      {editable && (
+      {canWrite && (
         <>
           <ContextMenu.Separator className={styles.contextMenuSeparator} />
           <ContextMenu.Item
@@ -114,7 +138,7 @@ export function TreeRowMenu({
           <ContextMenu.Item
             className={`${styles.contextMenuItem} ${styles.contextMenuItemDanger}`}
             data-testid="file-pane-tree-delete"
-            onSelect={() => onDelete(target.path)}
+            onSelect={() => onDelete(target)}
           >
             <Trash2 size={14} />
             Delete…

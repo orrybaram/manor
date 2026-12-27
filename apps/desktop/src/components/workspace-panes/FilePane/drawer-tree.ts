@@ -153,3 +153,25 @@ export function treeKey(
       return null;
   }
 }
+
+/** A name being typed for a new file or folder, in `folder` ("" for the workspace itself). */
+export type DraftRow = { kind: "draft"; makes: "file" | "dir"; folder: string; depth: number };
+
+/** `rows` with the draft's right under its folder's own row, or first when it is the workspace's. */
+export function withDraft(
+  rows: readonly DrawerRow[],
+  draft: Pick<DraftRow, "makes" | "folder"> | null,
+): (DrawerRow | DraftRow)[] {
+  if (!draft) return [...rows];
+  const at = draft.folder === "" ? -1 : rows.findIndex((r) => r.path === draft.folder);
+  // Its folder is gone from the list, or folded away: nowhere to show it.
+  if (draft.folder !== "" && at < 0) return [...rows];
+  const depth = at < 0 ? 0 : rows[at].depth + 1;
+  return [...rows.slice(0, at + 1), { kind: "draft", ...draft, depth }, ...rows.slice(at + 1)];
+}
+
+/** `path` once `from` has moved to `to`: itself, or anything under it. Others stay. */
+export function movedPath(path: string, from: string, to: string): string {
+  if (path === from) return to;
+  return path.startsWith(`${from}/`) ? to + path.slice(from.length) : path;
+}

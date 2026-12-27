@@ -32,6 +32,7 @@ import {
   withDraft,
   type DraftRow,
 } from "../drawer-tree";
+import type { FileListResult } from "../../../../electron.d";
 import type { FilesWorkspace } from "../open-file-watches";
 import { changeBadge, foldersWithChanges, type FileChange } from "../file-changes";
 import type { WorkspaceChanges } from "../workspace-changes";
@@ -122,7 +123,15 @@ export function FileDrawer({
   const queryClient = useQueryClient();
   // A name being typed for a new file or folder, in the tree.
   const [draft, setDraft] = useState<Draft | null>(null);
-  const refreshList = () => void queryClient.invalidateQueries({ queryKey });
+  const refreshList = () => queryClient.invalidateQueries({ queryKey });
+  /** List again after making the folder at `path`. One that git ignores never shows: say so. */
+  const folderCreated = async (path: string) => {
+    await refreshList();
+    const listed = queryClient.getQueryData<FileListResult>(queryKey);
+    if (listed?.emptyFolders && !listed.truncated && !listed.emptyFolders.includes(path)) {
+      toast.success(`Created ${path}. It isn't listed because git ignores it.`);
+    }
+  };
 
   // Opened, it takes the keyboard: Search's query, selected; the tree's
   // arrows, if it is listed already; and Escape wherever focus was.
@@ -194,9 +203,10 @@ export function FileDrawer({
           hasUnsavedUnder={hasUnsavedUnder}
           draft={draft}
           onDraft={setDraft}
-          onChanged={refreshList}
+          onChanged={() => void refreshList()}
+          onFolderCreated={(path) => void folderCreated(path)}
           onRenamed={(from, to) => {
-            refreshList();
+            void refreshList();
             onRenamed(from, to);
           }}
           paths={listing.data.paths}
@@ -223,6 +233,7 @@ function TreeList({
   draft,
   onDraft,
   onChanged,
+  onFolderCreated,
   onRenamed,
   paths,
   emptyFolders,
@@ -242,6 +253,7 @@ function TreeList({
   onDraft: (draft: Draft | null) => void;
   /** Something was created or deleted: list again. */
   onChanged: () => void;
+  onFolderCreated: (path: string) => void;
   onRenamed: (from: string, to: string) => void;
   paths: string[];
   emptyFolders: readonly string[];
@@ -464,11 +476,12 @@ function TreeList({
                       draft={row}
                       onCreated={(path) => {
                         onDraft(null);
-                        onChanged();
                         if (row.makes === "file") {
+                          onChanged();
                           pick(path);
                           return;
                         }
+                        onFolderCreated(path);
                         setCursor(path);
                         focusTree();
                       }}

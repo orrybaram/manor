@@ -112,7 +112,7 @@ test("the Files tree creates, renames and deletes folders", async ({ app, window
   installLightTheme(tempHome);
   await bootWorkspaceWithTerminal(app, window, tempHome, "ws-tree-dirs");
   const ws = await seed(window, tempHome, {
-    ".gitignore": "*.log\n",
+    ".gitignore": "*.log\nlogs/\n",
     "src/app/main.ts": "main\n",
     "src/app/other.ts": "other\n",
     "src/top.ts": "top\n",
@@ -146,6 +146,12 @@ test("the Files tree creates, renames and deletes folders", async ({ app, window
   await expect(input).toHaveCount(0);
   await expect(drawer).toBeVisible();
   expect(isDir("nope")).toBe(false);
+  // One git ignores is made, and says why it isn't listed.
+  await drawer.locator('[data-testid="file-pane-new-folder"]').click();
+  await input.fill("logs");
+  await window.keyboard.press("Enter");
+  await expect(window.getByText("Created logs. It isn't listed because git ignores it.")).toBeVisible();
+  expect(isDir("logs")).toBe(true);
   // A click on another row while a name is open lands on that row.
   await drawer.locator('[data-testid="file-pane-new-folder"]').click();
   await expect(input).toBeFocused();

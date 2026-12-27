@@ -146,6 +146,12 @@ test("the Files tree creates, renames and deletes folders", async ({ app, window
   await expect(input).toHaveCount(0);
   await expect(drawer).toBeVisible();
   expect(isDir("nope")).toBe(false);
+  // A click on another row while a name is open lands on that row.
+  await drawer.locator('[data-testid="file-pane-new-folder"]').click();
+  await expect(input).toBeFocused();
+  await treeRow(window, "zed.md").click();
+  await expect(input).toHaveCount(0);
+  await expect(pane(window).locator('[data-testid="file-pane-breadcrumb"]')).toContainText("zed.md");
   // From the head, at the top level; from the menu, on a folded folder.
   await drawer.locator('[data-testid="file-pane-new-folder"]').click();
   await input.fill("docs/");

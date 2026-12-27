@@ -146,6 +146,23 @@ describe.each(backends)("workspace files on a %s host", (_name, makeBackend) => 
       expect(result.emptyFolders).toEqual(["new/deep/er", "src/a/b c", "top"]);
     });
 
+    it("lists a folder whose tracked files were all deleted, while it is there", async () => {
+      git(ws, "init", "-q", "-b", "main");
+      for (const dir of ["d", "gone", "half"]) {
+        await mkdir(path.join(ws, dir));
+        await writeFile(path.join(ws, dir, "a"), "a");
+      }
+      await writeFile(path.join(ws, "half/b"), "b");
+      git(ws, "add", ".");
+      await rm(path.join(ws, "d/a"));
+      await rm(path.join(ws, "half/a"));
+      await rm(path.join(ws, "gone"), { recursive: true });
+
+      const result = await listWorkspaceFiles(backend, ws);
+
+      expect(result).toMatchObject({ paths: ["half/b"], emptyFolders: ["d"] });
+    });
+
     it("walks a folder outside git, skipping dot-folders and node_modules", async () => {
       await mkdir(path.join(ws, "a"), { recursive: true });
       await writeFile(path.join(ws, "a/one.txt"), "1");

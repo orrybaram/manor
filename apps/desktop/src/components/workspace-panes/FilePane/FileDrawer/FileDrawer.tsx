@@ -274,7 +274,7 @@ function TreeList({
   // The row the keyboard is on: the open file's (or the revealed folder's), until it moves.
   const [cursor, setCursor] = useState<string | null>(openFile);
   // A reveal asked for (a new `n`) opens its folder in the tree as it stands,
-  // and puts the cursor on it; `RevealDone` then scrolls to it and focuses.
+  // and puts the cursor on it; `OnShown` then scrolls to it and focuses.
   const [revealN, setRevealN] = useState<number | null>(null);
   const [revealRow, setRevealRow] = useState<string | null>(null);
   if (reveal && reveal.n !== revealN) {
@@ -299,7 +299,7 @@ function TreeList({
   // mounted rather than passed as `initialOffset`: an offset past the end of
   // a short tree has the browser clamp the scroll while the virtualizer keeps
   // the offset, and it leaves the rows above blank, the list floating mid-way.
-  // A reveal waiting at mount scrolls there itself (`RevealDone`).
+  // A reveal waiting at mount scrolls there itself (`OnShown`).
   useMountEffect(() => {
     if (reveal) return;
     const index = openFile ? rows.findIndex((r) => r.path === openFile) : -1;
@@ -385,7 +385,18 @@ function TreeList({
   };
 
   const revealDone = revealN !== null && (
-    <RevealDone key={revealN} onDone={finishReveal} />
+    <OnShown key={revealN} onShown={finishReveal} />
+  );
+
+  // The head's buttons start one at the top, wherever the tree is scrolled to.
+  const draftDone = draft && (
+    <OnShown
+      key={`draft:${draft.makes}:${draft.folder}`}
+      onShown={() => {
+        const index = shown.findIndex((r) => r.kind === "draft");
+        if (index >= 0) virtualizer.scrollToIndex(index);
+      }}
+    />
   );
 
   if (shown.length === 0) {
@@ -430,6 +441,7 @@ function TreeList({
           }}
         >
           {revealDone}
+          {draftDone}
           <div
             style={{ height: virtualizer.getTotalSize(), position: "relative" }}
           >
@@ -660,12 +672,12 @@ function CreateButtons({
 }
 
 /**
- * Renders nothing; once mounted (the reveal's folders open in the same
- * commit), scrolls to the revealed row and takes the keyboard. Keyed by the
- * reveal, it runs once for each.
+ * Renders nothing; once mounted (a reveal's folders open, and a draft's row
+ * is added, in the same commit), scrolls to the row. Keyed by the reveal or
+ * the draft, it runs once for each.
  */
-function RevealDone({ onDone }: { onDone: () => void }) {
-  useMountEffect(onDone);
+function OnShown({ onShown }: { onShown: () => void }) {
+  useMountEffect(onShown);
   return null;
 }
 
@@ -744,6 +756,32 @@ function NameInput({
   const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
 
+  // A press elsewhere takes the focus before it is a click. Letting go right
+  // then would move the rows below up from under the pointer, so it waits for
+  // the click to land.
+  const press = useRef({ down: false, leaving: false });
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+  useMountEffect(() => {
+    let timer: number | undefined;
+    const down = () => {
+      press.current.down = true;
+    };
+    const up = () => {
+      press.current.down = false;
+      if (press.current.leaving) timer = window.setTimeout(() => onCancelRef.current(false));
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  });
+
   const submit = async () => {
     const next = value.trim();
     if (busy) return;
@@ -770,10 +808,15 @@ function NameInput({
         // Read-only, not disabled, while it tries: a disabled input drops the
         // keyboard, and a refused name is fixed or Escaped from right here.
         readOnly={busy}
-        onFocus={(e) => e.currentTarget.setSelectionRange(0, selectTo)}
+        onFocus={(e) => {
+          press.current.leaving = false;
+          e.currentTarget.setSelectionRange(0, selectTo);
+        }}
         onChange={(e) => setValue(e.target.value)}
         onBlur={() => {
-          if (!busy) onCancel(false);
+          if (busy) return;
+          if (press.current.down) press.current.leaving = true;
+          else onCancel(false);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") {

@@ -776,11 +776,7 @@ export async function listWorkspaceFiles(backend: FilesBackend, workspace: strin
     if (/not a git repository/i.test(errorMessage(err))) return walkWorkspace(backend, workspace);
     throw err;
   }
-  const [deletedOutput, emptyFolders] = await Promise.all([
-    git(["ls-files", "--deleted", "-z"]).catch(() => ""),
-    listEmptyFolders(backend, workspace).catch(() => []),
-  ]);
-  const deleted = new Set(splitNul(deletedOutput, false));
+  const deleted = new Set(splitNul(await git(["ls-files", "--deleted", "-z"]).catch(() => ""), false));
   // A remote host's daemon cuts output off at `maxBuffer` rather than failing.
   const cachedCutOff = cached.length >= MAX_LISTING_BYTES;
   const othersCutOff = others.length >= MAX_LISTING_BYTES;
@@ -790,14 +786,23 @@ export async function listWorkspaceFiles(backend: FilesBackend, workspace: strin
   });
   // An untracked nested repo is listed as its folder, with a trailing `/`.
   const untracked = splitNul(others, othersCutOff).filter((p) => !p.endsWith("/"));
+  const files = [...tracked, ...untracked].filter((p) => !deleted.has(p) && isSafeRelPath(p));
+  const emptied = foldersEmptiedOf(deleted, files);
   return {
-    ...capped(
-      [...tracked, ...untracked].filter((p) => !deleted.has(p) && isSafeRelPath(p)),
-      cachedCutOff || othersCutOff,
-      "git",
-    ),
-    emptyFolders,
+    ...capped(files, cachedCutOff || othersCutOff, "git"),
+    emptyFolders: await listEmptyFolders(backend, workspace, emptied).catch(() => []),
   };
+}
+
+/** The folders `deleted` files were in that hold none of `files` now. */
+function foldersEmptiedOf(deleted: ReadonlySet<string>, files: readonly string[]): string[] {
+  if (deleted.size === 0) return [];
+  const holding = new Set<string>();
+  for (const file of files) {
+    for (let dir = posix.dirname(file); dir !== "." && !holding.has(dir); dir = posix.dirname(dir)) holding.add(dir);
+  }
+  const emptied = new Set([...deleted].map((p) => posix.dirname(p)));
+  return [...emptied].filter((dir) => !holding.has(dir) && isSafeRelPath(dir));
 }
 
 /** At most this many untracked folders are looked through for empty ones, and this many empty ones listed. */
@@ -808,24 +813,28 @@ const MAX_EMPTY_FOLDERS = 5_000;
  * The empty folders of a git `workspace`, which git's file listing never
  * names, less the ignored ones. Git names each untracked folder once, empty or
  * not; only those are searched, so an ignored `node_modules` is never walked.
+ * A folder whose tracked files were all deleted from disk is still the
+ * index's, and git doesn't name it: those are `emptied`.
  */
-async function listEmptyFolders(backend: FilesBackend, workspace: string): Promise<string[]> {
+async function listEmptyFolders(
+  backend: FilesBackend,
+  workspace: string,
+  emptied: readonly string[],
+): Promise<string[]> {
   const opts = { cwd: workspace, timeout: COMMAND_TIMEOUT_MS, maxBuffer: MAX_LISTING_BYTES };
   const git = (args: string[]) => backend.shell.exec("git", ["-c", "core.quotePath=false", ...args], opts);
   const named = splitNul(
     await git(["ls-files", "--others", "--exclude-standard", "--directory", "-z"]),
     false,
   );
-  const roots = named
-    .filter((p) => p.endsWith("/") && isSafeRelPath(p.slice(0, -1)))
-    .slice(0, MAX_FOLDERS_SEARCHED)
-    .map((p) => `./${p.slice(0, -1)}`);
+  const untracked = named.filter((p) => p.endsWith("/") && isSafeRelPath(p.slice(0, -1))).map((p) => p.slice(0, -1));
+  const roots = [...new Set([...untracked, ...emptied])].slice(0, MAX_FOLDERS_SEARCHED).map((p) => `./${p}`);
   if (roots.length === 0) return [];
   const found = await backend.shell.exec("sh", ["-c", EMPTY_FOLDERS_SCRIPT, "sh", ...roots], opts);
   const entries = splitNul(found, true).map((p) => p.replace(/^\.\//, ""));
   // A nested repo is left out of the files; so are its folders.
   const repos = entries.filter((p) => p.endsWith("/.git")).map((p) => p.slice(0, -".git".length));
-  const empty = entries
+  const empty = [...new Set(entries)]
     .filter((p) => isSafeRelPath(p) && !p.endsWith("/.git") && !repos.some((repo) => `${p}/`.startsWith(repo)))
     .slice(0, MAX_EMPTY_FOLDERS);
   if (empty.length === 0) return [];

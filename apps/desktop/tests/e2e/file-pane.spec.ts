@@ -17,47 +17,19 @@ import {
 } from "./helpers/terminal";
 import {
   header,
+  installLightTheme,
   openFileFromPalette,
   openFromTree,
   pane,
   treeRow,
   typeAtEnd,
+  useLightTheme,
 } from "./helpers/file-pane";
 
 /**
  * The file pane (#449): opened from the palette, it lists the workspace's
  * files in a drawer, minus what .gitignore hides, and shows the one you pick.
  */
-
-const LIGHT_THEME = "E2E Light";
-
-function installLightTheme(tempHome: string): void {
-  const dir = path.join(tempHome, "Library", "Application Support", "ghostty", "themes");
-  fs.mkdirSync(dir, { recursive: true });
-  const palette = [
-    "#24292f", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#6e7781",
-    "#57606a", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#8c959f",
-  ];
-  fs.writeFileSync(
-    path.join(dir, LIGHT_THEME),
-    [
-      ...palette.map((c, i) => `palette = ${i}=${c}`),
-      "background = #ffffff",
-      "foreground = #1f2328",
-      "cursor-color = #0969da",
-      "selection-background = #dbe9f9",
-      "selection-foreground = #1f2328",
-      "",
-    ].join("\n"),
-  );
-}
-
-async function useLightTheme(window: Page): Promise<void> {
-  await window.evaluate((name) => window.electronAPI.theme.setSelected(name), LIGHT_THEME);
-  await expect
-    .poll(() => window.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()))
-    .not.toBe("#1e1e2e");
-}
 
 function shot(testInfo: TestInfo, name: string): string {
   return testInfo.outputPath(`${name}.png`);
@@ -285,15 +257,16 @@ test("the file pane edits, saves, asks before swapping, creates files and settle
   await openFromTree(window, ["src", "other.ts"]);
   await expect(editor).toContainText("// saved on swap");
 
-  // "+" makes a new file, prefilled with the open file's folder, and opens it.
+  // New file, named at the top of the tree, makes the file and opens it.
   const drawer = pane(window).locator('[data-testid="file-pane-drawer"]');
   await drawer.locator('[data-testid="file-pane-new-file"]').click();
   const input = drawer.locator('[data-testid="file-pane-new-file-input"]');
-  await expect(input).toHaveValue("src/");
-  // One that exists is refused inline.
+  await expect(input).toBeFocused();
+  // One that exists is refused, and the name stays to fix.
   await input.fill("src/other.ts");
   await input.press("Enter");
-  await expect(drawer.locator('[data-testid="file-pane-new-file-error"]')).toBeVisible();
+  await expect(window.getByText("src/other.ts already exists")).toBeVisible();
+  await expect(input).toHaveValue("src/other.ts");
   await window.screenshot({ path: shot(testInfo, "new-file-exists") });
   // Escape drops the row and keeps the drawer.
   await input.press("Escape");
@@ -1413,11 +1386,11 @@ test("the Files tree's context menu copies paths, renames and deletes files", as
   await menu.locator('[data-testid="file-pane-tree-copy-path"]').click();
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(`${ws}/src/widget.ts`);
 
-  // A folder's: no Rename or Delete.
+  // A folder's has New File and New Folder too (`file-pane-folders.spec.ts` drives them).
   await treeRow(window, "src").click({ button: "right" });
-  await expect(menu.getByRole("menuitem", { name: "Copy Path" })).toBeVisible();
-  await expect(menu.locator('[data-testid="file-pane-tree-rename"]')).toHaveCount(0);
-  await expect(menu.locator('[data-testid="file-pane-tree-delete"]')).toHaveCount(0);
+  for (const item of ["New File…", "New Folder…", "Copy Path", "Rename…", "Delete…"]) {
+    await expect(menu.getByRole("menuitem", { name: item, exact: true })).toBeVisible();
+  }
   await window.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
 

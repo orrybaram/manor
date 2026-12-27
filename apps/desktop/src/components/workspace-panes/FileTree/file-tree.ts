@@ -53,14 +53,16 @@ function finalize<T extends FileTreeEntry>(
   return [...dirs.sort(byName), ...files.sort(byName)];
 }
 
+/** `entries` as a tree. `emptyFolders` are paths of folders that hold none of them. */
 export function buildFileTree<T extends FileTreeEntry>(
   entries: T[],
+  emptyFolders: readonly string[] = [],
 ): FileTreeNode<T>[] {
   const root = makeDir<T>("", "");
-  for (const entry of entries) {
-    const segments = entry.path.split("/");
+  /** The folder `depth` segments deep, made if need be. */
+  const folderAt = (segments: string[], depth: number): MutableDir<T> => {
     let dir = root;
-    for (let i = 0; i < segments.length - 1; i++) {
+    for (let i = 0; i < depth; i++) {
       const segment = segments[i];
       let next = dir.dirs.get(segment);
       if (!next) {
@@ -69,7 +71,15 @@ export function buildFileTree<T extends FileTreeEntry>(
       }
       dir = next;
     }
-    dir.files.push(entry);
+    return dir;
+  };
+  for (const entry of entries) {
+    const segments = entry.path.split("/");
+    folderAt(segments, segments.length - 1).files.push(entry);
+  }
+  for (const path of emptyFolders) {
+    const segments = path.split("/");
+    folderAt(segments, segments.length);
   }
   return finalize(root);
 }

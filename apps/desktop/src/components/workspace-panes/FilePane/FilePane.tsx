@@ -88,6 +88,8 @@ import {
   type OpenFileState,
 } from "./open-file-state";
 import { useFileDrawerState, type DrawerState } from "./drawer-state";
+import { movedPath } from "./drawer-tree";
+import { openFilesUnder } from "./open-files-under";
 import {
   onFilesDrawerRequest,
   takeFilesDrawerRequest,
@@ -320,7 +322,6 @@ export function FilePane({ paneId, workspacePath, hostId }: FilePaneProps) {
   // The file as the tree and Source Control know it: one outside the workspace is neither's.
   const workspaceFile = filePath && !isOutsideWorkspace(filePath) ? filePath : null;
   const media = filePath ? fileMedia(filePath) : null;
-  const openFileDirty = useOpenFileStore((s) => s.byPane[paneId]?.dirty ?? false);
   const changeCount = changes?.files.size ?? 0;
 
   // Branch diffs are fetched as Source Control fetches its Branch list, under
@@ -640,12 +641,15 @@ export function FilePane({ paneId, workspacePath, hostId }: FilePaneProps) {
           openFile={workspaceFile}
           canWrite={!readOnly}
           autoFocus={drawerOpened}
-          openFileDirty={openFileDirty}
+          hasUnsavedUnder={(path) =>
+            openFilesUnder(workspace, path).some((open) => hasUnsavedEdits(open.paneId))
+          }
           onPick={pickFile}
           reveal={reveal}
           onRevealed={() => setReveal((r) => ({ ...r, folder: null }))}
           onRenamed={(from, to) => {
-            if (from === filePath) setPaneFilePath(paneId, to);
+            for (const open of openFilesUnder(workspace, from))
+              setPaneFilePath(open.paneId, movedPath(open.path, from, to));
           }}
           onClose={() => {
             setDrawer(null);

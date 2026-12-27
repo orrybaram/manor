@@ -18,6 +18,16 @@ describe("buildFileTree", () => {
     expect(src.children.map((n) => n.name)).toEqual(["a.ts", "b.ts"]);
   });
 
+  it("shows empty folders, nested ones as one compressed row", () => {
+    const tree = buildFileTree([f("src/a.ts")], ["src/empty", "new/deep"]);
+    expect(tree.map((n) => n.name)).toEqual(["new/deep", "src"]);
+    expect(tree[0]).toMatchObject({ kind: "dir", path: "new/deep", children: [] });
+    const src = tree[1];
+    if (src.kind !== "dir") throw new Error("expected dir");
+    expect(src.children.map((n) => n.name)).toEqual(["empty", "a.ts"]);
+    expect(flattenFileTree(tree)).toEqual([f("src/a.ts")]);
+  });
+
   it("compresses single-child directory chains", () => {
     const tree = buildFileTree([f("src/components/tabbar/TabBar/TabBar.tsx")]);
     expect(tree).toHaveLength(1);

@@ -9,7 +9,10 @@ import { DESKTOP_TABLE } from "../../handlers";
 import { localCtx } from "../../method";
 import {
   filesCreate,
+  filesCreateFolder,
   filesDelete,
+  filesDeleteFolder,
+  filesRenameFolder,
   filesList,
   filesRead,
   filesResolve,
@@ -51,6 +54,9 @@ describe("files handlers", () => {
     expect(await filesCreate(ctx, ws, "b.ts")).toMatchObject({ ok: true });
     expect(await filesRename(ctx, ws, "b.ts", "c.ts")).toMatchObject({ ok: true });
     expect(await filesDelete(ctx, ws, "c.ts")).toMatchObject({ ok: true });
+    expect(await filesCreateFolder(ctx, ws, "d")).toMatchObject({ ok: true });
+    expect(await filesRenameFolder(ctx, ws, "d", "e")).toMatchObject({ ok: true });
+    expect(await filesDeleteFolder(ctx, ws, "e")).toMatchObject({ ok: true });
 
     expect(get.mock.calls.every(([hostId]) => hostId === "box")).toBe(true);
     expect(await readFile(path.join(tmp, "a.ts"), "utf-8")).toBe("bye");
@@ -120,6 +126,9 @@ describe("files handlers", () => {
     expect(DESKTOP_TABLE.mutating.has("files.create")).toBe(true);
     expect(DESKTOP_TABLE.mutating.has("files.rename")).toBe(true);
     expect(DESKTOP_TABLE.mutating.has("files.delete")).toBe(true);
+    expect(DESKTOP_TABLE.mutating.has("files.createFolder")).toBe(true);
+    expect(DESKTOP_TABLE.mutating.has("files.renameFolder")).toBe(true);
+    expect(DESKTOP_TABLE.mutating.has("files.deleteFolder")).toBe(true);
     expect(DESKTOP_TABLE.mutating.has("files.list")).toBe(false);
     expect(DESKTOP_TABLE.mutating.has("files.resolve")).toBe(false);
     expect(DESKTOP_TABLE.mutating.has("files.read")).toBe(false);

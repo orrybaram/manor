@@ -10,7 +10,9 @@ import {
   checkWorkspaceFileBytes,
   contentHash,
   createWorkspaceFile,
+  createWorkspaceFolder,
   deleteWorkspaceFile,
+  deleteWorkspaceFolder,
   FILE_BYTES_CHUNK,
   HOST_SCRIPTS,
   isSafeRelPath,
@@ -20,6 +22,7 @@ import {
   readWorkspaceFile,
   readWorkspaceFileBytes,
   renameWorkspaceFile,
+  renameWorkspaceFolder,
   resolveHostFiles,
   writeWorkspaceFile,
   type FileBytesResult,
@@ -103,6 +106,7 @@ describe.each(backends)("workspace files on a %s host", (_name, makeBackend) => 
         paths: [".gitignore", "new.ts", "src/deep/x y.ts", "tracked.ts"],
         truncated: false,
         source: "git",
+        emptyFolders: [],
       });
     });
 
@@ -119,10 +123,44 @@ describe.each(backends)("workspace files on a %s host", (_name, makeBackend) => 
       await mkdir(path.join(ws, "nested"));
       git(path.join(ws, "nested"), "init", "-q", "-b", "main");
       await writeFile(path.join(ws, "nested/y.ts"), "y\n");
+      await mkdir(path.join(ws, "nested/empty"));
 
       const result = await listWorkspaceFiles(backend, ws);
 
-      expect(result).toEqual({ paths: [".gitmodules", "a.ts"], truncated: false, source: "git" });
+      expect(result).toEqual({ paths: [".gitmodules", "a.ts"], truncated: false, source: "git", emptyFolders: [] });
+    });
+
+    it("lists empty folders apart, leaving out ignored ones", async () => {
+      git(ws, "init", "-q", "-b", "main");
+      await writeFile(path.join(ws, ".gitignore"), "dist/\n");
+      for (const dir of ["top", "src/a/b c", "new/deep/er", "dist/out", "new/dist"]) {
+        await mkdir(path.join(ws, dir), { recursive: true });
+      }
+      await writeFile(path.join(ws, "src/x.ts"), "x\n");
+      git(ws, "add", "src/x.ts");
+      await writeFile(path.join(ws, "new/y.ts"), "y\n");
+
+      const result = await listWorkspaceFiles(backend, ws);
+
+      expect(result.paths).toEqual([".gitignore", "new/y.ts", "src/x.ts"]);
+      expect(result.emptyFolders).toEqual(["new/deep/er", "src/a/b c", "top"]);
+    });
+
+    it("lists a folder whose tracked files were all deleted, while it is there", async () => {
+      git(ws, "init", "-q", "-b", "main");
+      for (const dir of ["d", "gone", "half"]) {
+        await mkdir(path.join(ws, dir));
+        await writeFile(path.join(ws, dir, "a"), "a");
+      }
+      await writeFile(path.join(ws, "half/b"), "b");
+      git(ws, "add", ".");
+      await rm(path.join(ws, "d/a"));
+      await rm(path.join(ws, "half/a"));
+      await rm(path.join(ws, "gone"), { recursive: true });
+
+      const result = await listWorkspaceFiles(backend, ws);
+
+      expect(result).toMatchObject({ paths: ["half/b"], emptyFolders: ["d"] });
     });
 
     it("walks a folder outside git, skipping dot-folders and node_modules", async () => {
@@ -133,10 +171,12 @@ describe.each(backends)("workspace files on a %s host", (_name, makeBackend) => 
       await writeFile(path.join(ws, ".cache/x"), "3");
       await mkdir(path.join(ws, "node_modules"));
       await writeFile(path.join(ws, "node_modules/y"), "4");
+      await mkdir(path.join(ws, "node_modules/empty"));
+      await mkdir(path.join(ws, "b/empty"), { recursive: true });
 
       const result = await listWorkspaceFiles(backend, ws);
 
-      expect(result).toEqual({ paths: [".env", "a/one.txt"], truncated: false, source: "walk" });
+      expect(result).toEqual({ paths: [".env", "a/one.txt"], truncated: false, source: "walk", emptyFolders: ["b/empty"] });
     });
   });
 
@@ -529,6 +569,98 @@ describe.each(backends)("workspace files on a %s host", (_name, makeBackend) => 
       await symlink(tmp, path.join(ws, "up"));
       expect(await deleteWorkspaceFile(backend, ws, "up/outside.ts")).toMatchObject({ reason: "outside-workspace" });
       expect(await readFile(path.join(tmp, "outside.ts"), "utf-8")).toBe("keep");
+    });
+  });
+
+  describe("folders", () => {
+    const exists = (p: string) => stat(path.join(ws, p)).then(() => true, () => false);
+
+    it("creates an empty folder and those on the way to it, once", async () => {
+      expect(await createWorkspaceFolder(backend, ws, "a/b c/d")).toEqual({ ok: true });
+      expect((await stat(path.join(ws, "a/b c/d"))).isDirectory()).toBe(true);
+      expect(await createWorkspaceFolder(backend, ws, "a/b c")).toMatchObject({ ok: false, reason: "exists" });
+      await writeFile(path.join(ws, "f"), "");
+      expect(await createWorkspaceFolder(backend, ws, "f")).toMatchObject({ ok: false, reason: "exists" });
+    });
+
+    it("moves a folder with all in it, making the target's folders", async () => {
+      await mkdir(path.join(ws, "a/in"), { recursive: true });
+      await writeFile(path.join(ws, "a/in/x.ts"), "x");
+      expect(await renameWorkspaceFolder(backend, ws, "a", "to/b")).toEqual({ ok: true });
+      expect(await readFile(path.join(ws, "to/b/in/x.ts"), "utf-8")).toBe("x");
+      expect(await exists("a")).toBe(false);
+    });
+
+    it("refuses a move onto something, into itself, of a file, and of what is missing", async () => {
+      await mkdir(path.join(ws, "a/in"), { recursive: true });
+      await mkdir(path.join(ws, "b"));
+      await writeFile(path.join(ws, "f"), "");
+      expect(await renameWorkspaceFolder(backend, ws, "a", "b")).toMatchObject({
+        reason: "exists",
+        message: "b already exists",
+      });
+      expect(await renameWorkspaceFolder(backend, ws, "a", "a/in/c")).toMatchObject({ reason: "not-allowed" });
+      expect(await renameWorkspaceFolder(backend, ws, "a", "a/new/c")).toMatchObject({ reason: "not-allowed" });
+      expect(await renameWorkspaceFolder(backend, ws, "f", "g")).toMatchObject({ reason: "not-a-folder" });
+      expect(await renameWorkspaceFolder(backend, ws, "nope", "g")).toMatchObject({ reason: "not-found" });
+      expect(await exists("a/in")).toBe(true);
+      expect(await exists("a/new")).toBe(false);
+      expect(await readdir(path.join(ws, "b"))).toEqual([]);
+    });
+
+    it("deletes a folder and what is in it, but not what a symlink in it points at", async () => {
+      await mkdir(path.join(ws, "a/in"), { recursive: true });
+      await writeFile(path.join(ws, "a/in/x.ts"), "x");
+      await mkdir(path.join(tmp, "elsewhere"));
+      await writeFile(path.join(tmp, "elsewhere/keep"), "k");
+      await symlink(path.join(tmp, "elsewhere"), path.join(ws, "a/link"));
+      expect(await deleteWorkspaceFolder(backend, ws, "a")).toEqual({ ok: true });
+      expect(await readdir(ws)).toEqual([]);
+      expect(await readdir(path.join(tmp, "elsewhere"))).toEqual(["keep"]);
+    });
+
+    it("refuses to delete a file, a symlink to a folder, the workspace and what is missing", async () => {
+      await writeFile(path.join(ws, "f"), "");
+      await mkdir(path.join(ws, "real"));
+      await symlink("real", path.join(ws, "link"));
+      expect(await deleteWorkspaceFolder(backend, ws, "f")).toMatchObject({ reason: "not-a-folder" });
+      expect(await deleteWorkspaceFolder(backend, ws, "link")).toMatchObject({ reason: "not-a-folder" });
+      expect(await deleteWorkspaceFolder(backend, ws, "nope")).toMatchObject({ reason: "not-found" });
+      for (const rel of ["", ".", "real/..", "/", "real/"]) {
+        expect(await deleteWorkspaceFolder(backend, ws, rel)).toMatchObject({ reason: "outside-workspace" });
+      }
+      expect((await readdir(ws)).sort()).toEqual(["f", "link", "real"]);
+    });
+
+    it("refuses a path outside, by its shape or through a symlink", async () => {
+      await mkdir(path.join(tmp, "outside/in"), { recursive: true });
+      await mkdir(path.join(ws, "a"));
+      await symlink(path.join(tmp, "outside"), path.join(ws, "up"));
+      const outside = { ok: false, reason: "outside-workspace" };
+      for (const rel of ["../outside/in", "up/in"]) {
+        expect(await deleteWorkspaceFolder(backend, ws, rel)).toMatchObject(outside);
+        expect(await renameWorkspaceFolder(backend, ws, rel, "b")).toMatchObject(outside);
+      }
+      for (const rel of ["../outside/new", "up/new"]) {
+        expect(await createWorkspaceFolder(backend, ws, rel)).toMatchObject(outside);
+        expect(await renameWorkspaceFolder(backend, ws, "a", rel)).toMatchObject(outside);
+      }
+      expect(await readdir(path.join(tmp, "outside"))).toEqual(["in"]);
+      expect(await exists("a")).toBe(true);
+    });
+
+    it("leaves .git alone, by name or through a symlink", async () => {
+      await mkdir(path.join(ws, ".git/hooks"), { recursive: true });
+      await mkdir(path.join(ws, "a"));
+      await symlink(".git", path.join(ws, "g"));
+      const refused = { ok: false, reason: "not-allowed" };
+      for (const rel of [".git", ".git/hooks", ".GIT", "g/hooks"]) {
+        expect(await deleteWorkspaceFolder(backend, ws, rel)).toMatchObject(refused);
+        expect(await renameWorkspaceFolder(backend, ws, rel, "b")).toMatchObject(refused);
+      }
+      expect(await createWorkspaceFolder(backend, ws, "g/new")).toMatchObject(refused);
+      expect(await renameWorkspaceFolder(backend, ws, "a", "g/a")).toMatchObject(refused);
+      expect(await readdir(path.join(ws, ".git"))).toEqual(["hooks"]);
     });
   });
 });

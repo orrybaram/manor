@@ -6,7 +6,9 @@ import {
   expandedForOpenFile,
   revealFolder,
   treeKey,
+  movedPath,
   visibleTreeRows,
+  withDraft,
 } from "./drawer-tree";
 
 const tree = buildFileTree(
@@ -191,5 +193,30 @@ describe("revealFolder", () => {
   it("has nothing to open for the root or a folder it doesn't know", () => {
     expect(revealFolder(tree, "")).toBeNull();
     expect(revealFolder(tree, "apps/nope")).toBeNull();
+  });
+});
+
+describe("withDraft", () => {
+  const rows = visibleTreeRows(tree, new Set(["apps"]));
+
+  it("puts the draft under its folder, one level in, or first at the top level", () => {
+    const at = rows.findIndex((r) => r.path === "apps");
+    const inApps = withDraft(rows, { makes: "dir", folder: "apps" });
+    expect(inApps[at + 1]).toEqual({ kind: "draft", makes: "dir", folder: "apps", depth: rows[at].depth + 1 });
+    expect(inApps).toHaveLength(rows.length + 1);
+    expect(withDraft(rows, { makes: "file", folder: "" })[0]).toMatchObject({ kind: "draft", depth: 0 });
+  });
+
+  it("leaves the rows as they are with no draft, or one whose folder isn't shown", () => {
+    expect(withDraft(rows, null)).toEqual(rows);
+    expect(withDraft(rows, { makes: "dir", folder: "gone" })).toEqual(rows);
+  });
+});
+
+describe("movedPath", () => {
+  it("moves the folder and what is under it, not its namesakes", () => {
+    expect(movedPath("src/a", "src/a", "lib/b")).toBe("lib/b");
+    expect(movedPath("src/a/x.ts", "src/a", "lib/b")).toBe("lib/b/x.ts");
+    expect(movedPath("src/ab/x.ts", "src/a", "lib/b")).toBe("src/ab/x.ts");
   });
 });

@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.30.3] - 2026-12-27
+
+### Features
+
+- Source Control: Stage, unstage or discard a whole folder from its row.
+- **Files tree**
+  - Create, rename and delete folders. Files you have open follow a folder rename in every file pane, and unsaved edits under the folder hold the rename.
+  - Empty folders are now shown. If a new folder isn't listed because git ignores it, Manor tells you.
+
+### Fixes
+
+- The phone drawer now lists only agents whose host is connected.
+- The installed web app now opens the version you last used, or the latest release, instead of always the version it was installed from. Tapping a notification while the app is closed does the same.
+
+### Improvements
+
+- **Files tree**
+  - New files are now named directly in the tree, and creating one from the header puts it at the top level.
+  - Renaming a file now also updates any other panes that have it open.
+
 ## [0.30.2] - 2026-12-24
 
 ### Fixes
